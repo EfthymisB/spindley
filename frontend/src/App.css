@@ -1,20 +1,3 @@
 .App {
   position: relative;
 }
-
-.logout-button {
-  position: absolute;
-  top: 1rem;
-  right: 1rem;
-  padding: 0.5rem 1rem;
-  background: #e74c3c;
-  color: white;
-  border: none;
-  border-radius: 5px;
-  cursor: pointer;
-  z-index: 1000;
-}
-
-.logout-button:hover {
-  background: #c0392b;
-}

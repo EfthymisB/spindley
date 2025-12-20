@@ -1,3 +1,15 @@
+from dotenv import load_dotenv
+import os
+
+load_dotenv()
+
+from encryption import (
+    encrypt_message,
+    decrypt_message,
+    get_encryption_status,
+    ENCRYPTION_ENABLED,
+)
+
 from fastapi import FastAPI, Depends, HTTPException, status
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.security import OAuth2PasswordRequestForm
@@ -176,6 +188,13 @@ async def login(
         "user_id": user.id,
         "username": user.username,
     }
+
+
+# Add endpoint to check encryption status
+@app.get("/encryption-status")
+async def encryption_status():
+    """Check if encryption is enabled (for debugging)"""
+    return get_encryption_status()
 
 
 @app.get("/users/me")
@@ -380,10 +399,29 @@ async def get_users(
 @app.get("/messages")
 async def get_messages(
     room: str = "general",
-    limit: int = 50,
+    limit: int = 25,
     current_user: User = Depends(get_current_user),
     session: AsyncSession = Depends(get_session),
 ):
+    # Get the room to find last_read_message_id
+    room_result = await session.execute(select(Room).where(Room.name == room))
+    room_obj = room_result.scalar_one_or_none()
+
+    last_read_message_id = None
+    if room_obj:
+        # Get current user's last read message in this room
+        member_result = await session.execute(
+            select(RoomMember).where(
+                and_(
+                    RoomMember.room_id == room_obj.id,
+                    RoomMember.user_id == current_user.id,
+                )
+            )
+        )
+        member = member_result.scalar_one_or_none()
+        if member:
+            last_read_message_id = member.last_read_message_id
+
     result = await session.execute(
         select(Message)
         .options(selectinload(Message.sender))
@@ -393,17 +431,20 @@ async def get_messages(
     )
     messages = result.scalars().all()
 
-    return [
-        {
-            "id": msg.id,
-            "content": msg.content,
-            "sender_id": msg.sender_id,
-            "sender_username": msg.sender.username,
-            "timestamp": msg.timestamp.isoformat(),
-            "room": msg.room,
-        }
-        for msg in reversed(messages)
-    ]
+    return {
+        "messages": [
+            {
+                "id": msg.id,
+                "content": decrypt_message(msg.content),
+                "sender_id": msg.sender_id,
+                "sender_username": msg.sender.username,
+                "timestamp": msg.timestamp.isoformat(),
+                "room": msg.room,
+            }
+            for msg in reversed(messages)
+        ],
+        "last_read_message_id": last_read_message_id,
+    }
 
 
 @app.post("/messages/{room_name}/mark_read")
@@ -486,13 +527,15 @@ async def send_message(sid, data):
         print(f"User not found for sid: {sid}")
         return
 
-    print(f"Saving message from {user_data['username']}: {data['message']}")
+    message_content = data["message"]
+    encrypted_content = encrypt_message(message_content)
+    print(f"Saving message from {user_data['username']}: {encrypted_content}")
 
     from database import async_session_maker
 
     async with async_session_maker() as session:
         msg = Message(
-            content=data["message"],
+            content=encrypted_content,
             sender_id=user_data["user_id"],
             room=data.get("room", "general"),
         )
@@ -510,8 +553,8 @@ async def send_message(sid, data):
                 "id": msg.id,
                 "username": user_data["username"],
                 "sender_username": user_data["username"],
-                "message": data["message"],
-                "content": data["message"],
+                "message": message_content,
+                "content": message_content,
                 "timestamp": msg.timestamp.isoformat(),
                 "sender_id": user_data["user_id"],
                 "room": msg.room,

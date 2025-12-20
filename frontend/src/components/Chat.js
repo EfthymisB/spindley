@@ -1,11 +1,15 @@
 import React, { useState, useEffect, useRef } from 'react'
 import io from 'socket.io-client'
+import ReactMarkdown from 'react-markdown'
+import remarkGfm from 'remark-gfm'
+
 import { getMessages, markRoomAsRead } from '../services/api'
 import VoiceCall from './VoiceCall'
 import RoomList from './RoomList'
+import formatDate, { parseEmojis } from './Utils'
 import './Chat.css'
 
-function Chat ({ username, userId, token }) {
+function Chat ({ username, userId, token, onLogout }) {
   const [messages, setMessages] = useState([])
   const [inputMessage, setInputMessage] = useState('')
   const [onlineUsers, setOnlineUsers] = useState([])
@@ -13,6 +17,7 @@ function Chat ({ username, userId, token }) {
   const [loading, setLoading] = useState(true)
   const [currentRoom, setCurrentRoom] = useState('general')
   const [currentRoomDisplay, setCurrentRoomDisplay] = useState('general')
+  const [lastReadMessageId, setLastReadMessageId] = useState(null)
   const messagesEndRef = useRef(null)
   const roomListRef = useRef(null)
 
@@ -85,7 +90,8 @@ function Chat ({ username, userId, token }) {
       setLoading(true)
       const response = await getMessages(room)
       console.log('Loaded messages:', response.data)
-      setMessages(response.data)
+      setMessages(response.data.messages)
+      setLastReadMessageId(response.data.last_read_message_id)
 
       // Mark room as read
       await markRoomAsRead(room)
@@ -130,6 +136,24 @@ function Chat ({ username, userId, token }) {
     }
   }
 
+  // Determine if we should show the "New Messages" divider
+  const shouldShowNewMessagesDivider = currentIndex => {
+    if (!lastReadMessageId) return false
+
+    const currentMsg = messages[currentIndex]
+    const previousMsg = currentIndex > 0 ? messages[currentIndex - 1] : null
+
+    // Show divider if:
+    // - Current message is after last read
+    // - Previous message is before or equal to last read (or doesn't exist)
+    // - Current message is not from the current user
+    return (
+      currentMsg.id > lastReadMessageId &&
+      currentMsg.sender_id !== userId &&
+      (!previousMsg || previousMsg.id <= lastReadMessageId)
+    )
+  }
+
   if (loading && messages.length === 0) {
     return (
       <div className='chat-container'>
@@ -143,9 +167,14 @@ function Chat ({ username, userId, token }) {
       <div className='sidebar'>
         <h3>Chat App</h3>
         <div className='user-info'>
-          <p>
-            Logged in as: <strong>{username}</strong>
-          </p>
+          <div className='user-info-header'>
+            <p>
+              Logged in as: <strong>{username}</strong>
+            </p>
+            <button onClick={onLogout} className='logout-button-inline'>
+              Logout
+            </button>
+          </div>
         </div>
         <h4>Online ({onlineUsers.length})</h4>
         <div className='online-users'>
@@ -185,25 +214,32 @@ function Chat ({ username, userId, token }) {
             </div>
           ) : (
             messages.map((msg, i) => (
-              <div
-                key={msg.id || i}
-                className={`message ${
-                  msg.sender_id === userId ? 'own-message' : ''
-                }`}
-              >
-                <div className='message-header'>
-                  <strong>{msg.sender_username || msg.username}</strong>
-                  <span className='timestamp'>
-                    {new Date(msg.timestamp).toLocaleTimeString([], {
-                      hour: '2-digit',
-                      minute: '2-digit'
-                    })}
-                  </span>
+              <React.Fragment key={msg.id || i}>
+                {shouldShowNewMessagesDivider(i) && (
+                  <div className='new-messages-divider'>
+                    <span className='divider-line left'></span>
+                    <span className='divider-text'>New Messages</span>
+                    <span className='divider-line right'></span>
+                  </div>
+                )}
+                <div
+                  className={`message ${
+                    msg.sender_id === userId ? 'own-message' : ''
+                  }`}
+                >
+                  <div className='message-header'>
+                    <strong>{msg.sender_username || msg.username}</strong>
+                    <span className='timestamp'>
+                      {formatDate(new Date(msg.timestamp))}
+                    </span>
+                  </div>
+                  <div className='message-content'>
+                    <ReactMarkdown remarkPlugins={[remarkGfm]}>
+                      {parseEmojis(msg.message || msg.content)}
+                    </ReactMarkdown>
+                  </div>
                 </div>
-                <div className='message-content'>
-                  {msg.message || msg.content}
-                </div>
-              </div>
+              </React.Fragment>
             ))
           )}
           <div ref={messagesEndRef} />

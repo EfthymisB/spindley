@@ -1,10 +1,42 @@
+:root {
+  /* Backgrounds */
+  --bg-app: #0f1115;
+  --bg-sidebar: #161a22;
+  --bg-surface: #1e2430;
+  --bg-elevated: #262c3a;
+
+  /* Text */
+  --text-primary: #e6e8eb;
+  --text-secondary: #b2b7c2;
+  --text-muted: #7c8290;
+
+  /* Borders / dividers */
+  --border-subtle: #262c3a;
+  --border-strong: #2f3747;
+
+  /* Accent (Blue) */
+  --accent-primary: #4f7fff;
+  --accent-hover: #6a93ff;
+  --accent-muted: #1a2440;
+
+  /* Status */
+  --success: #3ddc97;
+  --warning: #f4c152;
+  --error: #ff5c5c;
+
+  /* Shadows */
+  --shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.4);
+}
+
 .chat-container {
   display: flex;
   height: 100vh;
   font-family: Arial, sans-serif;
+  background: var(--bg-app);
+  color: var(--text-primary);
 }
 
-/* Room list takes first position */
+/* Room list */
 .room-list {
   width: 250px;
   flex-shrink: 0;
@@ -12,8 +44,8 @@
 
 .sidebar {
   width: 250px;
-  background: #2c3e50;
-  color: white;
+  background: var(--bg-sidebar);
+  color: var(--text-primary);
   padding: 1rem;
   overflow-y: auto;
   flex-shrink: 0;
@@ -21,14 +53,14 @@
 
 .sidebar h3 {
   margin-top: 0;
-  border-bottom: 2px solid #34495e;
+  border-bottom: 1px solid var(--border-strong);
   padding-bottom: 0.5rem;
 }
 
 .user-info {
-  background: #34495e;
+  background: var(--bg-surface);
   padding: 0.75rem;
-  border-radius: 5px;
+  border-radius: 6px;
   margin-bottom: 1rem;
 }
 
@@ -39,8 +71,8 @@
 .user-item {
   padding: 0.5rem;
   margin: 0.25rem 0;
-  background: #34495e;
-  border-radius: 5px;
+  background: var(--bg-surface);
+  border-radius: 6px;
   display: flex;
   align-items: center;
 }
@@ -48,37 +80,36 @@
 .status-dot {
   width: 8px;
   height: 8px;
-  background: #2ecc71;
+  background: var(--success);
   border-radius: 50%;
   margin-right: 0.5rem;
-  display: inline-block;
 }
 
+/* Main chat */
 .chat-main {
   flex: 1;
   display: flex;
   flex-direction: column;
-  background: #ecf0f1;
+  background: var(--bg-app);
 }
 
 .chat-header {
   display: flex;
   justify-content: space-between;
   align-items: center;
-  background: white;
+  background: var(--bg-sidebar);
   padding: 1rem;
-  border-bottom: 1px solid #bdc3c7;
+  border-bottom: 1px solid var(--border-subtle);
 }
 
 .chat-header h2 {
   margin: 0;
-  color: #2c3e50;
+  color: var(--text-primary);
 }
 
 .message-count {
-  color: #7f8c8d;
+  color: var(--text-muted);
   font-size: 0.9rem;
-  font-weight: normal;
 }
 
 .messages {
@@ -87,19 +118,23 @@
   padding: 1rem;
 }
 
+/* Messages */
 .message {
   margin-bottom: 1rem;
   padding: 0.75rem;
-  background: white;
+  background: var(--bg-surface);
   border-radius: 8px;
-  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.1);
-  max-width: 70%;
+  box-shadow: var(--shadow-sm);
+  max-width: 400px;
+  min-width: 150px;
+  width: fit-content;
+  color: var(--text-primary);
 }
 
 .message.own-message {
   margin-left: auto;
-  background: #667eea;
-  color: white;
+  background: var(--accent-primary);
+  color: #ffffff;
 }
 
 .message-header {
@@ -110,7 +145,7 @@
 }
 
 .timestamp {
-  color: #7f8c8d;
+  color: var(--text-muted);
   font-size: 0.75rem;
 }
 
@@ -122,55 +157,155 @@
   word-wrap: break-word;
 }
 
+/* Input */
 .input-area {
   display: flex;
   padding: 1rem;
-  background: white;
-  border-top: 1px solid #bdc3c7;
+  background: var(--bg-sidebar);
+  border-top: 1px solid var(--border-subtle);
 }
 
 .input-area textarea {
   flex: 1;
   padding: 0.75rem;
-  border: 1px solid #bdc3c7;
-  border-radius: 5px;
+  background: var(--bg-surface);
+  border: 1px solid var(--border-subtle);
+  border-radius: 6px;
   resize: none;
   font-family: Arial, sans-serif;
   font-size: 1rem;
+  color: var(--text-primary);
+}
+
+.input-area textarea::placeholder {
+  color: var(--text-muted);
 }
 
 .input-area button {
   margin-left: 0.5rem;
   padding: 0.75rem 1.5rem;
-  background: #667eea;
-  color: white;
+  background: var(--accent-primary);
+  color: #ffffff;
   border: none;
-  border-radius: 5px;
+  border-radius: 6px;
   cursor: pointer;
-  transition: background 0.3s;
+  transition: background 0.2s ease;
 }
 
 .input-area button:hover:not(:disabled) {
-  background: #5568d3;
+  background: var(--accent-hover);
 }
 
 .input-area button:disabled {
-  background: #bdc3c7;
+  background: var(--bg-elevated);
+  color: var(--text-muted);
   cursor: not-allowed;
 }
 
+/* States */
 .loading {
   display: flex;
   justify-content: center;
   align-items: center;
   height: 100vh;
   font-size: 1.2rem;
-  color: #7f8c8d;
+  color: var(--text-muted);
 }
 
 .no-messages {
   text-align: center;
-  color: #95a5a6;
+  color: var(--text-muted);
   padding: 2rem;
   font-style: italic;
+}
+
+/* New messages divider */
+.new-messages-divider {
+  display: flex;
+  align-items: center;
+  margin: 1.5rem 0;
+  padding: 0 1rem;
+}
+
+.divider-line {
+  flex: 1;
+  height: 1px;
+}
+
+.divider-line.left {
+  background: linear-gradient(to left, var(--error), transparent);
+}
+
+.divider-line.right {
+  background: linear-gradient(to right, var(--error), transparent);
+}
+
+.divider-text {
+  padding: 0 1rem;
+  font-size: 0.75rem;
+  font-weight: 600;
+  color: var(--error);
+  text-transform: uppercase;
+  letter-spacing: 0.5px;
+  white-space: nowrap;
+}
+
+.user-info {
+  background: var(--bg-surface);
+  padding: 0.75rem;
+  border-radius: 5px;
+  margin-bottom: 1rem;
+}
+
+.user-info-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.user-info-header p {
+  margin: 0;
+  flex: 1;
+}
+
+.logout-button-inline {
+  padding: 0.4rem 0.8rem;
+  background: var(--accent-primary);
+  color: var(--text-primary);
+  border: none;
+  border-radius: 4px;
+  cursor: pointer;
+  font-size: 0.85rem;
+  transition: background 0.3s;
+  white-space: nowrap;
+}
+
+.logout-button-inline:hover {
+  background: var(--accent-hover);
+}
+
+.message-content p {
+  padding-bottom: 0.5rem;
+  margin: 0;
+}
+
+.message-content p {
+  margin: 0.25em 0;
+}
+
+.message-content ul,
+.message-content ol {
+  margin: 0.25em 0;
+  padding-left: 1.25em;
+}
+
+.message-content li {
+  margin: 0.1em 0;
+}
+
+/* change colour of hyperlinks in messages */
+.message-content a {
+  color: var(--text-primary);
+  font-weight: bold;
 }

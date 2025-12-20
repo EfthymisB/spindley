@@ -38,10 +38,8 @@ function App () {
             username={user.username}
             userId={user.userId}
             token={user.token}
+            onLogout={handleLogout}
           />
-          <button onClick={handleLogout} className='logout-button'>
-            Logout
-          </button>
         </>
       )}
     </div>
