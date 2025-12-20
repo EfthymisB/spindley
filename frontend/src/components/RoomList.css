@@ -1,0 +1,196 @@
+.room-list {
+  display: flex;
+  flex-direction: column;
+  /* height: 100%; */
+  background: #2c3e50;
+  color: white;
+}
+
+.room-list-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding: 1rem;
+  border-bottom: 1px solid #34495e;
+}
+
+.room-list-header h3 {
+  margin: 0;
+}
+
+.room-actions {
+  display: flex;
+  gap: 0.5rem;
+}
+
+.new-chat-btn,
+.new-group-btn {
+  background: #34495e;
+  border: none;
+  padding: 0.5rem;
+  border-radius: 5px;
+  cursor: pointer;
+  font-size: 1.2rem;
+  transition: background 0.3s;
+}
+
+.new-chat-btn:hover,
+.new-group-btn:hover {
+  background: #4a5f7f;
+}
+
+.rooms {
+  flex: 1;
+  overflow-y: auto;
+}
+
+.room-item {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding: 0.75rem 1rem;
+  cursor: pointer;
+  transition: background 0.2s;
+  border-left: 3px solid transparent;
+}
+
+.room-item:hover {
+  background: #34495e;
+}
+
+.room-item.active {
+  background: #34495e;
+  border-left-color: #667eea;
+}
+
+.room-info {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.room-icon {
+  font-size: 1.2rem;
+}
+
+.room-name {
+  font-weight: 500;
+}
+
+.unread-badge {
+  background: #e74c3c;
+  color: white;
+  padding: 0.2rem 0.5rem;
+  border-radius: 10px;
+  font-size: 0.75rem;
+  font-weight: bold;
+  min-width: 20px;
+  text-align: center;
+}
+
+.new-chat-panel,
+.new-group-panel {
+  background: #34495e;
+  padding: 1rem;
+  border-bottom: 1px solid #2c3e50;
+  max-height: 300px;
+  overflow-y: auto;
+}
+
+.new-chat-panel h4,
+.new-group-panel h4 {
+  margin-top: 0;
+  margin-bottom: 0.75rem;
+}
+
+.user-list {
+  margin: 0.5rem 0;
+}
+
+.user-item-selectable {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  padding: 0.5rem;
+  margin: 0.25rem 0;
+  border-radius: 5px;
+  cursor: pointer;
+  transition: background 0.2s;
+}
+
+.user-item-selectable:hover {
+  background: #2c3e50;
+}
+
+.user-item-selectable.selected {
+  background: #667eea;
+}
+
+.user-avatar {
+  width: 30px;
+  height: 30px;
+  border-radius: 50%;
+  background: #667eea;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-weight: bold;
+}
+
+.checkmark {
+  margin-left: auto;
+  font-weight: bold;
+}
+
+.group-name-input {
+  width: 100%;
+  padding: 0.5rem;
+  margin-bottom: 0.75rem;
+  border: 1px solid #2c3e50;
+  border-radius: 5px;
+  background: #2c3e50;
+  color: white;
+  font-size: 1rem;
+}
+
+.group-actions {
+  display: flex;
+  gap: 0.5rem;
+  margin-top: 0.75rem;
+}
+
+.create-btn,
+.cancel-btn {
+  flex: 1;
+  padding: 0.5rem;
+  border: none;
+  border-radius: 5px;
+  cursor: pointer;
+  font-size: 0.9rem;
+}
+
+.create-btn {
+  background: #27ae60;
+  color: white;
+}
+
+.create-btn:hover {
+  background: #229954;
+}
+
+.cancel-btn {
+  background: #95a5a6;
+  color: white;
+}
+
+.cancel-btn:hover {
+  background: #7f8c8d;
+}
+
+.room-list-loading {
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  /* height: 100%; */
+  color: #95a5a6;
+}

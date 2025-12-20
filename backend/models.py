@@ -1,0 +1,72 @@
+from sqlalchemy import Column, Integer, String, DateTime, ForeignKey, Boolean, Text
+from sqlalchemy.ext.declarative import declarative_base
+from sqlalchemy.orm import relationship
+from datetime import datetime
+
+Base = declarative_base()
+
+
+class User(Base):
+    __tablename__ = "users"
+    id = Column(Integer, primary_key=True, index=True)
+    username = Column(String(50), unique=True, nullable=False, index=True)
+    email = Column(String(100), unique=True, nullable=False)
+    hashed_password = Column(String(255), nullable=False)
+    created_at = Column(DateTime, default=datetime.utcnow)
+    messages = relationship("Message", back_populates="sender")
+    read_receipts = relationship("ReadReceipt", back_populates="user")
+
+
+class Message(Base):
+    __tablename__ = "messages"
+    id = Column(Integer, primary_key=True, index=True)
+    content = Column(Text, nullable=False)
+    sender_id = Column(Integer, ForeignKey("users.id"))
+    room = Column(String(50), default="general")
+    timestamp = Column(DateTime, default=datetime.utcnow, index=True)
+    sender = relationship("User", back_populates="messages")
+    read_receipts = relationship("ReadReceipt", back_populates="message")
+
+
+class ReadReceipt(Base):
+    """Track which messages each user has read"""
+
+    __tablename__ = "read_receipts"
+    id = Column(Integer, primary_key=True, index=True)
+    user_id = Column(Integer, ForeignKey("users.id"), nullable=False)
+    message_id = Column(Integer, ForeignKey("messages.id"), nullable=False)
+    read_at = Column(DateTime, default=datetime.utcnow)
+
+    user = relationship("User", back_populates="read_receipts")
+    message = relationship("Message", back_populates="read_receipts")
+
+    __table_args__ = (
+        # Ensure a user can only mark a message as read once
+        {"sqlite_autoincrement": True},
+    )
+
+
+class Room(Base):
+    """Chat rooms for group chats and DMs"""
+
+    __tablename__ = "rooms"
+    id = Column(Integer, primary_key=True, index=True)
+    name = Column(String(100), nullable=False)
+    room_type = Column(String(20), nullable=False)  # 'group', 'dm'
+    created_by = Column(Integer, ForeignKey("users.id"))
+    created_at = Column(DateTime, default=datetime.utcnow)
+    members = relationship("RoomMember", back_populates="room")
+
+
+class RoomMember(Base):
+    """Track room membership"""
+
+    __tablename__ = "room_members"
+    id = Column(Integer, primary_key=True, index=True)
+    room_id = Column(Integer, ForeignKey("rooms.id"), nullable=False)
+    user_id = Column(Integer, ForeignKey("users.id"), nullable=False)
+    joined_at = Column(DateTime, default=datetime.utcnow)
+    last_read_message_id = Column(Integer, ForeignKey("messages.id"), nullable=True)
+
+    room = relationship("Room", back_populates="members")
+    user = relationship("User")

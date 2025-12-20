@@ -1,0 +1,44 @@
+import axios from 'axios'
+
+const API_URL = 'http://localhost:8000'
+
+const api = axios.create({
+  baseURL: API_URL
+})
+
+// Add token to requests
+api.interceptors.request.use(config => {
+  const token = localStorage.getItem('token')
+  if (token) {
+    config.headers.Authorization = `Bearer ${token}`
+  }
+  return config
+})
+
+export const register = (username, email, password) =>
+  api.post('/register', { username, email, password })
+
+export const login = (username, password) => {
+  const formData = new FormData()
+  formData.append('username', username)
+  formData.append('password', password)
+  return api.post('/token', formData)
+}
+
+export const getMessages = (room = 'general') =>
+  api.get(`/messages?room=${room}`)
+
+export const getRooms = () => api.get('/rooms')
+
+export const getUsers = () => api.get('/users')
+
+export const createRoom = (name, room_type, member_ids) =>
+  api.post('/rooms', { name, room_type, member_ids })
+
+export const createDM = target_user_id =>
+  api.post('/rooms/dm', { target_user_id })
+
+export const markRoomAsRead = room_name =>
+  api.post(`/messages/${room_name}/mark_read`)
+
+export default api

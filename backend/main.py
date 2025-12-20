@@ -1,0 +1,568 @@
+from fastapi import FastAPI, Depends, HTTPException, status
+from fastapi.middleware.cors import CORSMiddleware
+from fastapi.security import OAuth2PasswordRequestForm
+import socketio
+from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy import select, and_, or_, func
+from sqlalchemy.orm import selectinload
+from typing import Dict, List
+from datetime import timedelta, datetime
+from pydantic import BaseModel
+
+from database import init_db, get_session
+from models import User, Message, Room, RoomMember
+from auth import (
+    get_password_hash,
+    verify_password,
+    create_access_token,
+    get_current_user,
+    ACCESS_TOKEN_EXPIRE_MINUTES,
+)
+
+# Initialize FastAPI
+app = FastAPI(title="Family Chat API")
+
+# CORS for local development
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=["http://localhost:3000"],
+    allow_credentials=True,
+    allow_methods=["*"],
+    allow_headers=["*"],
+)
+
+# Socket.IO setup
+sio = socketio.AsyncServer(
+    async_mode="asgi",
+    cors_allowed_origins=["http://localhost:3000"],
+    logger=True,
+    engineio_logger=True,
+)
+socket_app = socketio.ASGIApp(sio, app)
+
+# In-memory storage
+active_users: Dict[str, dict] = {}  # sid -> {username, user_id}
+online_users: set = set()
+
+
+@app.on_event("startup")
+async def startup():
+    await init_db()
+
+    # Create default general room if it doesn't exist
+    from database import async_session_maker
+
+    async with async_session_maker() as session:
+        result = await session.execute(select(Room).where(Room.name == "general"))
+        general_room = result.scalar_one_or_none()
+        if not general_room:
+            general_room = Room(
+                name="general",
+                room_type="group",
+                created_by=1,  # We'll assume first user or system
+            )
+            session.add(general_room)
+            await session.commit()
+            print("Created default 'general' room")
+
+    print("Database initialized")
+
+
+# Pydantic models for requests
+class UserCreate(BaseModel):
+    username: str
+    email: str
+    password: str
+
+
+class Token(BaseModel):
+    access_token: str
+    token_type: str
+    user_id: int
+    username: str
+
+
+class RoomCreate(BaseModel):
+    name: str
+    room_type: str  # 'group' or 'dm'
+    member_ids: List[int]
+
+
+class DMCreate(BaseModel):
+    target_user_id: int
+
+
+# Authentication endpoints (keeping existing ones)
+@app.post("/register", response_model=Token)
+async def register(user_data: UserCreate, session: AsyncSession = Depends(get_session)):
+    try:
+        result = await session.execute(
+            select(User).where(
+                (User.username == user_data.username) | (User.email == user_data.email)
+            )
+        )
+        if result.scalar_one_or_none():
+            raise HTTPException(
+                status_code=400, detail="Username or email already registered"
+            )
+
+        try:
+            hashed_password = get_password_hash(user_data.password)
+        except Exception as e:
+            print(f"Password hashing error: {e}")
+            raise HTTPException(status_code=400, detail="Invalid password format")
+
+        new_user = User(
+            username=user_data.username,
+            email=user_data.email,
+            hashed_password=hashed_password,
+        )
+        session.add(new_user)
+        await session.commit()
+        await session.refresh(new_user)
+
+        # Add user to general room
+        result = await session.execute(select(Room).where(Room.name == "general"))
+        general_room = result.scalar_one_or_none()
+        if general_room:
+            room_member = RoomMember(room_id=general_room.id, user_id=new_user.id)
+            session.add(room_member)
+            await session.commit()
+
+        access_token_expires = timedelta(minutes=ACCESS_TOKEN_EXPIRE_MINUTES)
+        access_token = create_access_token(
+            data={"sub": new_user.username}, expires_delta=access_token_expires
+        )
+
+        return {
+            "access_token": access_token,
+            "token_type": "bearer",
+            "user_id": new_user.id,
+            "username": new_user.username,
+        }
+    except HTTPException:
+        raise
+    except Exception as e:
+        print(f"Registration error: {e}")
+        await session.rollback()
+        raise HTTPException(status_code=500, detail=f"Registration failed: {str(e)}")
+
+
+@app.post("/token", response_model=Token)
+async def login(
+    form_data: OAuth2PasswordRequestForm = Depends(),
+    session: AsyncSession = Depends(get_session),
+):
+    result = await session.execute(
+        select(User).where(User.username == form_data.username)
+    )
+    user = result.scalar_one_or_none()
+
+    if not user or not verify_password(form_data.password, user.hashed_password):
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Incorrect username or password",
+            headers={"WWW-Authenticate": "Bearer"},
+        )
+
+    access_token_expires = timedelta(minutes=ACCESS_TOKEN_EXPIRE_MINUTES)
+    access_token = create_access_token(
+        data={"sub": user.username}, expires_delta=access_token_expires
+    )
+
+    return {
+        "access_token": access_token,
+        "token_type": "bearer",
+        "user_id": user.id,
+        "username": user.username,
+    }
+
+
+@app.get("/users/me")
+async def read_users_me(current_user: User = Depends(get_current_user)):
+    return {
+        "id": current_user.id,
+        "username": current_user.username,
+        "email": current_user.email,
+    }
+
+
+# Room endpoints
+@app.get("/rooms")
+async def get_rooms(
+    current_user: User = Depends(get_current_user),
+    session: AsyncSession = Depends(get_session),
+):
+    """Get all rooms the current user is a member of"""
+    result = await session.execute(
+        select(Room)
+        .join(RoomMember)
+        .where(RoomMember.user_id == current_user.id)
+        .options(selectinload(Room.members))
+    )
+    rooms = result.scalars().all()
+
+    room_list = []
+    for room in rooms:
+        # Get unread count
+        last_read = None
+        for member in room.members:
+            if member.user_id == current_user.id:
+                last_read = member.last_read_message_id
+                break
+
+        # Count unread messages
+        if last_read:
+            unread_query = select(func.count(Message.id)).where(
+                and_(
+                    Message.room == room.name,
+                    Message.id > last_read,
+                    Message.sender_id != current_user.id,
+                )
+            )
+        else:
+            unread_query = select(func.count(Message.id)).where(
+                and_(Message.room == room.name, Message.sender_id != current_user.id)
+            )
+
+        unread_result = await session.execute(unread_query)
+        unread_count = unread_result.scalar()
+
+        # For DM rooms, get the other user's name
+        display_name = room.name
+        if room.room_type == "dm":
+            for member in room.members:
+                if member.user_id != current_user.id:
+                    other_user_result = await session.execute(
+                        select(User).where(User.id == member.user_id)
+                    )
+                    other_user = other_user_result.scalar_one_or_none()
+                    if other_user:
+                        display_name = other_user.username
+                    break
+
+        room_list.append(
+            {
+                "id": room.id,
+                "name": room.name,
+                "display_name": display_name,
+                "room_type": room.room_type,
+                "unread_count": unread_count,
+                "member_count": len(room.members),
+            }
+        )
+
+    return room_list
+
+
+@app.post("/rooms")
+async def create_room(
+    room_data: RoomCreate,
+    current_user: User = Depends(get_current_user),
+    session: AsyncSession = Depends(get_session),
+):
+    """Create a new group chat room"""
+    if room_data.room_type not in ["group", "dm"]:
+        raise HTTPException(status_code=400, detail="Invalid room type")
+
+    # Check if room name already exists for group chats
+    if room_data.room_type == "group":
+        result = await session.execute(select(Room).where(Room.name == room_data.name))
+        if result.scalar_one_or_none():
+            raise HTTPException(status_code=400, detail="Room name already exists")
+
+    # Create room
+    new_room = Room(
+        name=room_data.name, room_type=room_data.room_type, created_by=current_user.id
+    )
+    session.add(new_room)
+    await session.flush()
+
+    # Add creator as member
+    creator_member = RoomMember(room_id=new_room.id, user_id=current_user.id)
+    session.add(creator_member)
+
+    # Add other members
+    for user_id in room_data.member_ids:
+        if user_id != current_user.id:
+            member = RoomMember(room_id=new_room.id, user_id=user_id)
+            session.add(member)
+
+    await session.commit()
+    await session.refresh(new_room)
+
+    return {"id": new_room.id, "name": new_room.name, "room_type": new_room.room_type}
+
+
+@app.post("/rooms/dm")
+async def create_dm(
+    dm_data: DMCreate,
+    current_user: User = Depends(get_current_user),
+    session: AsyncSession = Depends(get_session),
+):
+    """Create or get existing DM room with another user"""
+    if dm_data.target_user_id == current_user.id:
+        raise HTTPException(status_code=400, detail="Cannot create DM with yourself")
+
+    # Check if target user exists
+    target_result = await session.execute(
+        select(User).where(User.id == dm_data.target_user_id)
+    )
+    target_user = target_result.scalar_one_or_none()
+    if not target_user:
+        raise HTTPException(status_code=404, detail="User not found")
+
+    # Check if DM already exists
+    existing_dm_query = (
+        select(Room)
+        .where(
+            and_(
+                Room.room_type == "dm",
+                Room.id.in_(
+                    select(RoomMember.room_id).where(
+                        RoomMember.user_id == current_user.id
+                    )
+                ),
+                Room.id.in_(
+                    select(RoomMember.room_id).where(
+                        RoomMember.user_id == dm_data.target_user_id
+                    )
+                ),
+            )
+        )
+        .options(selectinload(Room.members))
+    )
+
+    result = await session.execute(existing_dm_query)
+    existing_room = result.scalar_one_or_none()
+
+    if existing_room:
+        return {
+            "id": existing_room.id,
+            "name": existing_room.name,
+            "display_name": target_user.username,
+            "room_type": "dm",
+        }
+
+    # Create new DM room
+    dm_name = f"dm_{min(current_user.id, target_user.id)}_{max(current_user.id, target_user.id)}"
+    new_room = Room(name=dm_name, room_type="dm", created_by=current_user.id)
+    session.add(new_room)
+    await session.flush()
+
+    # Add both users as members
+    session.add(RoomMember(room_id=new_room.id, user_id=current_user.id))
+    session.add(RoomMember(room_id=new_room.id, user_id=target_user.id))
+
+    await session.commit()
+    await session.refresh(new_room)
+
+    return {
+        "id": new_room.id,
+        "name": new_room.name,
+        "display_name": target_user.username,
+        "room_type": "dm",
+    }
+
+
+@app.get("/users")
+async def get_users(
+    current_user: User = Depends(get_current_user),
+    session: AsyncSession = Depends(get_session),
+):
+    """Get all users except current user"""
+    result = await session.execute(select(User).where(User.id != current_user.id))
+    users = result.scalars().all()
+
+    return [{"id": user.id, "username": user.username} for user in users]
+
+
+@app.get("/messages")
+async def get_messages(
+    room: str = "general",
+    limit: int = 50,
+    current_user: User = Depends(get_current_user),
+    session: AsyncSession = Depends(get_session),
+):
+    result = await session.execute(
+        select(Message)
+        .options(selectinload(Message.sender))
+        .where(Message.room == room)
+        .order_by(Message.timestamp.desc())
+        .limit(limit)
+    )
+    messages = result.scalars().all()
+
+    return [
+        {
+            "id": msg.id,
+            "content": msg.content,
+            "sender_id": msg.sender_id,
+            "sender_username": msg.sender.username,
+            "timestamp": msg.timestamp.isoformat(),
+            "room": msg.room,
+        }
+        for msg in reversed(messages)
+    ]
+
+
+@app.post("/messages/{room_name}/mark_read")
+async def mark_room_as_read(
+    room_name: str,
+    current_user: User = Depends(get_current_user),
+    session: AsyncSession = Depends(get_session),
+):
+    """Mark all messages in a room as read"""
+    # Get the room
+    room_result = await session.execute(select(Room).where(Room.name == room_name))
+    room = room_result.scalar_one_or_none()
+    if not room:
+        raise HTTPException(status_code=404, detail="Room not found")
+
+    # Get latest message in room
+    msg_result = await session.execute(
+        select(Message)
+        .where(Message.room == room_name)
+        .order_by(Message.timestamp.desc())
+        .limit(1)
+    )
+    latest_message = msg_result.scalar_one_or_none()
+
+    if latest_message:
+        # Update room member's last_read_message_id
+        member_result = await session.execute(
+            select(RoomMember).where(
+                and_(
+                    RoomMember.room_id == room.id, RoomMember.user_id == current_user.id
+                )
+            )
+        )
+        member = member_result.scalar_one_or_none()
+        if member:
+            member.last_read_message_id = latest_message.id
+            await session.commit()
+
+    return {"status": "success"}
+
+
+# Socket.IO events
+@sio.event
+async def connect(sid, environ, auth):
+    print(f"Client connected: {sid}")
+    if not auth or "token" not in auth:
+        return False
+    return True
+
+
+@sio.event
+async def disconnect(sid):
+    user_data = active_users.pop(sid, None)
+    if user_data:
+        username = user_data["username"]
+        online_users.discard(username)
+        await sio.emit(
+            "user_left", {"username": username, "online_users": list(online_users)}
+        )
+    print(f"Client disconnected: {sid}")
+
+
+@sio.event
+async def join_room(sid, data):
+    username = data.get("username")
+    user_id = data.get("user_id")
+    active_users[sid] = {"username": username, "user_id": user_id}
+    online_users.add(username)
+
+    await sio.emit(
+        "user_joined", {"username": username, "online_users": list(online_users)}
+    )
+    print(f"User {username} joined")
+
+
+@sio.event
+async def send_message(sid, data):
+    user_data = active_users.get(sid)
+    if not user_data:
+        print(f"User not found for sid: {sid}")
+        return
+
+    print(f"Saving message from {user_data['username']}: {data['message']}")
+
+    from database import async_session_maker
+
+    async with async_session_maker() as session:
+        msg = Message(
+            content=data["message"],
+            sender_id=user_data["user_id"],
+            room=data.get("room", "general"),
+        )
+        session.add(msg)
+        await session.commit()
+        await session.refresh(msg)
+        await session.refresh(msg, ["sender"])
+
+        print(f"Message saved with ID: {msg.id}")
+
+        # Broadcast to all clients in this room
+        await sio.emit(
+            "new_message",
+            {
+                "id": msg.id,
+                "username": user_data["username"],
+                "sender_username": user_data["username"],
+                "message": data["message"],
+                "content": data["message"],
+                "timestamp": msg.timestamp.isoformat(),
+                "sender_id": user_data["user_id"],
+                "room": msg.room,
+            },
+            # room=data.get("room", "general"),
+        )
+
+
+# WebRTC signaling (keeping existing)
+@sio.event
+async def call_user(sid, data):
+    target_username = data.get("target_username")
+    target_sid = None
+    for s, u in active_users.items():
+        if u["username"] == target_username:
+            target_sid = s
+            break
+
+    if target_sid:
+        await sio.emit(
+            "incoming_call",
+            {
+                "from_sid": sid,
+                "from_username": active_users[sid]["username"],
+                "signal": data.get("signal"),
+            },
+            room=target_sid,
+        )
+
+
+@sio.event
+async def accept_call(sid, data):
+    target_sid = data.get("target_sid")
+    await sio.emit(
+        "call_accepted",
+        {"signal": data.get("signal"), "from_sid": sid},
+        room=target_sid,
+    )
+
+
+@sio.event
+async def ice_candidate(sid, data):
+    target_sid = data.get("target_sid")
+    await sio.emit(
+        "ice_candidate",
+        {"candidate": data.get("candidate"), "from_sid": sid},
+        room=target_sid,
+    )
+
+
+if __name__ == "__main__":
+    import uvicorn
+
+    uvicorn.run(socket_app, host="0.0.0.0", port=8000)
