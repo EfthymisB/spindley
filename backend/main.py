@@ -473,15 +473,6 @@ async def get_messages(
     result = await session.execute(query)
     messages = result.scalars().all()
 
-    # result = await session.execute(
-    #     select(Message)
-    #     .options(selectinload(Message.sender))
-    #     .where(Message.room == room)
-    #     .order_by(Message.timestamp.desc())
-    #     .limit(limit)
-    # )
-    # messages = result.scalars().all()
-
     return {
         "messages": [
             {
@@ -703,11 +694,34 @@ async def ice_candidate(sid, data):
     )
 
 
+# Add this Socket.IO event handler
+@sio.event
+async def typing(sid, data):
+    """Handle typing indicator"""
+    room = data.get("room")
+    username = data.get("username")
+    is_typing = data.get("is_typing", False)
+
+    print(
+        f"{'⌨️' if is_typing else '⏸️'} {username} {'typing' if is_typing else 'stopped typing'} in {room}"
+    )
+
+    # Broadcast to all users in the room except sender
+    await sio.emit(
+        "user_typing",
+        {"room": room, "username": username, "is_typing": is_typing},
+        skip_sid=sid,
+    )
+
+
 app.include_router(api)
 
-BASE_DIR = Path(__file__).resolve().parent
-FRONTEND_BUILD_DIR = BASE_DIR.parent / "frontend" / "build"
-app.mount("/", StaticFiles(directory=FRONTEND_BUILD_DIR, html=True), name="frontend")
+if not os.environ.get("DEV_MODE") == "true":
+    BASE_DIR = Path(__file__).resolve().parent
+    FRONTEND_BUILD_DIR = BASE_DIR.parent / "frontend" / "build"
+    app.mount(
+        "/", StaticFiles(directory=FRONTEND_BUILD_DIR, html=True), name="frontend"
+    )
 
 
 if __name__ == "__main__":

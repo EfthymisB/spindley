@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useRef } from 'react'
+import React, { useState, useEffect, useRef, useCallback } from 'react'
 import io from 'socket.io-client'
 import ReactMarkdown from 'react-markdown'
 import remarkGfm from 'remark-gfm'
@@ -20,11 +20,33 @@ function Chat ({ username, userId, token, onLogout }) {
   const [currentRoom, setCurrentRoom] = useState('general')
   const [currentRoomDisplay, setCurrentRoomDisplay] = useState('general')
   const [lastReadMessageId, setLastReadMessageId] = useState(null)
+  const [typingUsers, setTypingUsers] = useState({})
+  const [soundEnabled, setSoundEnabled] = useState(true)
+
   const messagesEndRef = useRef(null)
   const messagesContainerRef = useRef(null)
   const roomListRef = useRef(null)
   const previousScrollHeightRef = useRef(0)
   const isInitialLoadRef = useRef(true)
+  const notificationSoundRef = useRef(null)
+  const isTypingRef = useRef(false)
+  const typingTimeoutRef = useRef(null)
+
+  // Initialize notification sound
+  useEffect(() => {
+    notificationSoundRef.current = new Audio('/message_received.mp3')
+    notificationSoundRef.current.volume = 0.5 // 50% volume
+  }, [])
+
+  // Play notification sound - wrapped in useCallback
+  const playNotificationSound = useCallback(() => {
+    if (soundEnabled && notificationSoundRef.current) {
+      notificationSoundRef.current.currentTime = 0
+      notificationSoundRef.current.play().catch(err => {
+        console.log('Could not play notification sound:', err)
+      })
+    }
+  }, [soundEnabled])
 
   useEffect(() => {
     loadAllUsers()
@@ -65,6 +87,31 @@ function Chat ({ username, userId, token, onLogout }) {
       setAllUsers(data.users)
     })
 
+    // Listen for typing events
+    newSocket.on('user_typing', data => {
+      console.log('User typing:', data)
+      const { room, username: typingUsername, is_typing } = data
+
+      setTypingUsers(prev => {
+        const roomTyping = prev[room] || []
+
+        if (is_typing) {
+          // Add user if not already in list
+          if (!roomTyping.includes(typingUsername)) {
+            return { ...prev, [room]: [...roomTyping, typingUsername] }
+          }
+        } else {
+          // Remove user from typing list
+          return {
+            ...prev,
+            [room]: roomTyping.filter(u => u !== typingUsername)
+          }
+        }
+
+        return prev
+      })
+    })
+
     newSocket.on('connect_error', error => {
       console.error('Socket connection error:', error)
     })
@@ -80,6 +127,7 @@ function Chat ({ username, userId, token, onLogout }) {
       newSocket.off('connect')
       newSocket.off('new_message')
       newSocket.off('users_updated')
+      newSocket.off('user_typing')
       newSocket.off('connect_error')
       newSocket.off('disconnect')
       newSocket.close()
@@ -104,7 +152,26 @@ function Chat ({ username, userId, token, onLogout }) {
         markRoomAsRead(currentRoom).catch(err =>
           console.error('Failed to mark as read:', err)
         )
+
+        // Play sound if message is from someone else
+        if (data.sender_id !== userId && !document.hasFocus()) {
+          playNotificationSound()
+        }
+      } else {
+        // Message in another room - always play sound (unless it's from you)
+        if (data.sender_id !== userId) {
+          playNotificationSound()
+        }
       }
+
+      // Clear typing indicator for this user
+      setTypingUsers(prev => {
+        const roomTyping = prev[data.room] || []
+        return {
+          ...prev,
+          [data.room]: roomTyping.filter(u => u !== data.username)
+        }
+      })
 
       // Always refresh room list
       if (roomListRef.current) {
@@ -119,7 +186,7 @@ function Chat ({ username, userId, token, onLogout }) {
     return () => {
       socket.off('new_message', handleNewMessage)
     }
-  }, [socket, currentRoom])
+  }, [socket, currentRoom, userId, playNotificationSound])
 
   // Load messages when room changes
   useEffect(() => {
@@ -174,6 +241,29 @@ function Chat ({ username, userId, token, onLogout }) {
     return () => container.removeEventListener('scroll', handleScroll)
   }, [messages, loadingMore, hasMoreMessages, currentRoom])
 
+  // Get typing users for current room (excluding self) - MOVED HERE before useEffect
+  const currentRoomTyping = (typingUsers[currentRoom] || []).filter(
+    u => u !== username
+  )
+
+  // Auto-scroll when typing indicator appears
+  useEffect(() => {
+    const container = messagesContainerRef.current
+    if (!container) return
+
+    // Check if user is near the bottom
+    const isNearBottom =
+      container.scrollHeight - container.scrollTop - container.clientHeight <
+      150
+
+    // If near bottom and someone starts typing, scroll to show indicator
+    if (isNearBottom && currentRoomTyping.length > 0) {
+      setTimeout(() => {
+        messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' })
+      }, 100)
+    }
+  }, [currentRoomTyping.length]) // Watch the count, not the array itself
+
   const loadAllUsers = async () => {
     try {
       const response = await getAllUsersStatus()
@@ -226,47 +316,92 @@ function Chat ({ username, userId, token, onLogout }) {
     }
   }
 
-  const loadMoreMessages = async beforeMessageId => {
-    if (loadingMore) return
+  // Load more messages - wrapped in useCallback
+  const loadMoreMessages = useCallback(
+    async beforeMessageId => {
+      if (loadingMore) return
 
-    setLoadingMore(true)
-    const container = messagesContainerRef.current
+      setLoadingMore(true)
+      const container = messagesContainerRef.current
 
-    // Save current scroll position
-    previousScrollHeightRef.current = container.scrollHeight
+      previousScrollHeightRef.current = container.scrollHeight
 
-    try {
-      const response = await getMessages(currentRoom, 25, beforeMessageId)
-      console.log('Loaded more messages:', response.data.messages.length)
+      try {
+        const response = await getMessages(currentRoom, 25, beforeMessageId)
+        console.log('Loaded more messages:', response.data.messages.length)
 
-      if (response.data.messages.length > 0) {
-        setMessages(prev => [...response.data.messages, ...prev])
-        setHasMoreMessages(response.data.messages.length === 25)
+        if (response.data.messages.length > 0) {
+          setMessages(prev => [...response.data.messages, ...prev])
+          setHasMoreMessages(response.data.messages.length === 25)
 
-        // Restore scroll position after new messages are added
-        setTimeout(() => {
-          const newScrollHeight = container.scrollHeight
-          const heightDifference =
-            newScrollHeight - previousScrollHeightRef.current
-          container.scrollTop = heightDifference
-        }, 0)
-      } else {
-        setHasMoreMessages(false)
+          setTimeout(() => {
+            const newScrollHeight = container.scrollHeight
+            const heightDifference =
+              newScrollHeight - previousScrollHeightRef.current
+            container.scrollTop = heightDifference
+          }, 0)
+        } else {
+          setHasMoreMessages(false)
+        }
+      } catch (err) {
+        console.error('Failed to load more messages:', err)
+      } finally {
+        setLoadingMore(false)
       }
-    } catch (err) {
-      console.error('Failed to load more messages:', err)
-    } finally {
-      setLoadingMore(false)
-    }
-  }
+    },
+    [currentRoom, loadingMore]
+  )
 
   const handleRoomChange = async (roomName, displayName) => {
     setCurrentRoom(roomName)
     setCurrentRoomDisplay(displayName)
   }
 
+  // Handle typing indicator
+  const handleTyping = () => {
+    if (!socket) return
+
+    // Emit "typing" only once when typing starts
+    if (!isTypingRef.current) {
+      socket.emit('typing', {
+        room: currentRoom,
+        username: username,
+        user_id: userId,
+        is_typing: true
+      })
+      isTypingRef.current = true
+    }
+
+    // Clear previous timeout
+    if (typingTimeoutRef.current) {
+      clearTimeout(typingTimeoutRef.current)
+    }
+
+    // Set timeout to stop typing after 2 seconds of inactivity
+    typingTimeoutRef.current = setTimeout(() => {
+      socket.emit('typing', {
+        room: currentRoom,
+        username: username,
+        user_id: userId,
+        is_typing: false
+      })
+      isTypingRef.current = false
+      typingTimeoutRef.current = null
+    }, 42000)
+  }
+
   const sendMessage = () => {
     if (inputMessage.trim() && socket) {
+      if (typingTimeoutRef.current) {
+        clearTimeout(typingTimeoutRef.current)
+      }
+      socket.emit('typing', {
+        room: currentRoom,
+        username: username,
+        user_id: userId,
+        is_typing: false
+      })
+
       socket.emit('send_message', {
         message: inputMessage,
         user_id: userId,
@@ -281,6 +416,11 @@ function Chat ({ username, userId, token, onLogout }) {
       e.preventDefault()
       sendMessage()
     }
+  }
+
+  const handleInputChange = e => {
+    setInputMessage(e.target.value)
+    handleTyping()
   }
 
   // Determine if we should show the "New Messages" divider
@@ -363,6 +503,18 @@ function Chat ({ username, userId, token, onLogout }) {
         {socket && (
           <VoiceCall socket={socket} username={username} userId={userId} />
         )}
+
+        {/* Sound toggle */}
+        <div className='sound-toggle'>
+          <label>
+            <input
+              type='checkbox'
+              checked={soundEnabled}
+              onChange={e => setSoundEnabled(e.target.checked)}
+            />
+            🔔 Sound notifications
+          </label>
+        </div>
       </div>
 
       <div className='chat-main'>
@@ -425,13 +577,32 @@ function Chat ({ username, userId, token, onLogout }) {
               </React.Fragment>
             ))
           )}
+
+          {/* Typing indicator in messages */}
+          {currentRoomTyping.length > 0 && (
+            <div className='typing-indicator-message'>
+              <div className='typing-dots'>
+                <span></span>
+                <span></span>
+                <span></span>
+              </div>
+              <span className='typing-text'>
+                {currentRoomTyping.length === 1
+                  ? `${currentRoomTyping[0]} is typing`
+                  : currentRoomTyping.length === 2
+                  ? `${currentRoomTyping[0]} and ${currentRoomTyping[1]} are typing`
+                  : `${currentRoomTyping.length} people are typing`}
+              </span>
+            </div>
+          )}
+
           <div ref={messagesEndRef} />
         </div>
 
         <div className='input-area'>
           <textarea
             value={inputMessage}
-            onChange={e => setInputMessage(e.target.value)}
+            onChange={handleInputChange}
             onKeyPress={handleKeyPress}
             placeholder={`Message ${currentRoomDisplay}...`}
             rows='1'
