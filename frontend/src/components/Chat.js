@@ -3,7 +3,7 @@ import io from 'socket.io-client'
 import ReactMarkdown from 'react-markdown'
 import remarkGfm from 'remark-gfm'
 
-import { getMessages, markRoomAsRead } from '../services/api'
+import { getMessages, markRoomAsRead, getAllUsersStatus } from '../services/api'
 import VoiceCall from './VoiceCall'
 import RoomList from './RoomList'
 import formatDate, { parseEmojis } from './Utils'
@@ -12,7 +12,7 @@ import './Chat.css'
 function Chat ({ username, userId, token, onLogout }) {
   const [messages, setMessages] = useState([])
   const [inputMessage, setInputMessage] = useState('')
-  const [onlineUsers, setOnlineUsers] = useState([])
+  const [allUsers, setAllUsers] = useState([])
   const [socket, setSocket] = useState(null)
   const [loading, setLoading] = useState(true)
   const [currentRoom, setCurrentRoom] = useState('general')
@@ -22,11 +22,21 @@ function Chat ({ username, userId, token, onLogout }) {
   const roomListRef = useRef(null)
 
   useEffect(() => {
-    loadMessages(currentRoom)
+    loadAllUsers()
+
+    // Detect environment
+    const isDevelopment = window.location.hostname === 'localhost'
+    const socketUrl = isDevelopment
+      ? 'http://localhost:8000'
+      : window.location.hostname
 
     // Connect to Socket.IO
-    const newSocket = io('http://localhost:8000', {
-      auth: { token }
+    const newSocket = io(socketUrl, {
+      auth: { token },
+      transports: ['websocket', 'polling'], // Prefer WebSocket
+      reconnection: true,
+      reconnectionAttempts: 5,
+      reconnectionDelay: 1000
     })
 
     newSocket.on('connect', () => {
@@ -37,53 +47,92 @@ function Chat ({ username, userId, token, onLogout }) {
     newSocket.on('new_message', data => {
       console.log('New message received:', data)
 
-      // If message is for current room, add it to messages
-      if (data.room === currentRoom) {
-        setMessages(prev => {
-          // Prevent duplicates by checking if message ID already exists
-          if (prev.some(msg => msg.id === data.id)) {
-            return prev
-          }
-          return [...prev, data]
-        })
-
-        // Mark as read since we're viewing this room
-        markRoomAsRead(currentRoom).catch(err =>
-          console.error('Failed to mark as read:', err)
-        )
-      }
-
-      // Always refresh room list to update unread counts
+      // Check if message is for current room using closure
+      // Note: This will use the currentRoom value at the time of connection
+      // We'll handle this differently below
       if (roomListRef.current) {
         roomListRef.current.loadRooms()
       }
     })
 
-    newSocket.on('user_joined', data => {
-      console.log('User joined:', data)
-      setOnlineUsers(data.online_users)
-    })
-
-    newSocket.on('user_left', data => {
-      console.log('User left:', data)
-      setOnlineUsers(data.online_users)
+    newSocket.on('users_updated', data => {
+      console.log('Users updated:', data)
+      setAllUsers(data.users)
     })
 
     newSocket.on('connect_error', error => {
       console.error('Socket connection error:', error)
     })
 
+    newSocket.on('disconnect', reason => {
+      console.log('Disconnected:', reason)
+    })
+
     setSocket(newSocket)
 
     return () => {
-      console.log('Disconnecting socket')
+      console.log('🔌 Cleaning up socket connection')
+      newSocket.off('connect')
+      newSocket.off('new_message')
+      newSocket.off('users_updated')
+      newSocket.off('connect_error')
+      newSocket.off('disconnect')
       newSocket.close()
     }
-  }, [username, userId, token, currentRoom])
+  }, [username, userId, token])
+
+  useEffect(() => {
+    if (!socket) return
+
+    const handleNewMessage = data => {
+      console.log('New message received:', data)
+
+      // Update messages if it's for the current room
+      if (data.room === currentRoom) {
+        setMessages(prev => {
+          if (prev.some(msg => msg.id === data.id)) {
+            return prev
+          }
+          return [...prev, data]
+        })
+
+        markRoomAsRead(currentRoom).catch(err =>
+          console.error('Failed to mark as read:', err)
+        )
+      }
+
+      // Always refresh room list
+      if (roomListRef.current) {
+        roomListRef.current.loadRooms()
+      }
+    }
+
+    // Remove old listener and add new one with current room
+    socket.off('new_message')
+    socket.on('new_message', handleNewMessage)
+
+    return () => {
+      socket.off('new_message', handleNewMessage)
+    }
+  }, [socket, currentRoom])
+
+  // Load messages when room changes
+  useEffect(() => {
+    loadMessages(currentRoom)
+  }, [currentRoom])
 
   useEffect(() => {
     messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' })
   }, [messages])
+
+  const loadAllUsers = async () => {
+    try {
+      const response = await getAllUsersStatus()
+      setAllUsers(response.data)
+    } catch (err) {
+      console.error('Failed to load users:', err)
+    }
+  }
 
   const loadMessages = async room => {
     try {
@@ -115,7 +164,7 @@ function Chat ({ username, userId, token, onLogout }) {
   const handleRoomChange = async (roomName, displayName) => {
     setCurrentRoom(roomName)
     setCurrentRoomDisplay(displayName)
-    await loadMessages(roomName)
+    // loadMessages will be called by useEffect when currentRoom changes
   }
 
   const sendMessage = () => {
@@ -154,6 +203,9 @@ function Chat ({ username, userId, token, onLogout }) {
     )
   }
 
+  // Get online count
+  const onlineCount = allUsers.filter(user => user.is_online).length
+
   if (loading && messages.length === 0) {
     return (
       <div className='chat-container'>
@@ -176,14 +228,33 @@ function Chat ({ username, userId, token, onLogout }) {
             </button>
           </div>
         </div>
-        <h4>Online ({onlineUsers.length})</h4>
+        <h4>
+          Users ({onlineCount}/{allUsers.length} online)
+        </h4>
         <div className='online-users'>
-          {onlineUsers.map((user, i) => (
-            <div key={i} className='user-item'>
-              <span className='status-dot'></span>
-              {user}
-            </div>
-          ))}
+          {allUsers
+            .sort((a, b) => {
+              // Sort: online first, then alphabetically
+              if (a.is_online === b.is_online) {
+                return a.username.localeCompare(b.username)
+              }
+              return a.is_online ? -1 : 1
+            })
+            .map(user => (
+              <div key={user.id} className='user-item'>
+                <span
+                  className={`status-dot ${
+                    user.is_online ? 'online' : 'offline'
+                  }`}
+                  title={user.is_online ? 'Online' : 'Offline'}
+                ></span>
+                <span className={user.is_online ? '' : 'offline-username'}>
+                  {user.username === username
+                    ? `${user.username} (you)`
+                    : user.username}
+                </span>
+              </div>
+            ))}
         </div>
         <RoomList
           ref={roomListRef}

@@ -1,5 +1,6 @@
 from dotenv import load_dotenv
 import os
+from pathlib import Path
 
 load_dotenv()
 
@@ -10,9 +11,12 @@ from encryption import (
     ENCRYPTION_ENABLED,
 )
 
-from fastapi import FastAPI, Depends, HTTPException, status
+from fastapi import FastAPI, APIRouter, Depends, HTTPException, status
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.middleware.trustedhost import TrustedHostMiddleware
 from fastapi.security import OAuth2PasswordRequestForm
+from fastapi.staticfiles import StaticFiles
+
 import socketio
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import select, and_, or_, func
@@ -31,13 +35,22 @@ from auth import (
     ACCESS_TOKEN_EXPIRE_MINUTES,
 )
 
+BASE_DIR = Path(__file__).resolve().parent
+FRONTEND_BUILD_DIR = BASE_DIR.parent / "frontend" / "build"
+
 # Initialize FastAPI
+api = APIRouter(prefix="/api")
 app = FastAPI(title="Family Chat API")
+
+app.add_middleware(
+    TrustedHostMiddleware,
+    allowed_hosts=["*"],
+)
 
 # CORS for local development
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["http://localhost:3000"],
+    allow_origins=["*"],
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],
@@ -46,7 +59,7 @@ app.add_middleware(
 # Socket.IO setup
 sio = socketio.AsyncServer(
     async_mode="asgi",
-    cors_allowed_origins=["http://localhost:3000"],
+    cors_allowed_origins=["*"],
     logger=True,
     engineio_logger=True,
 )
@@ -105,7 +118,7 @@ class DMCreate(BaseModel):
 
 
 # Authentication endpoints (keeping existing ones)
-@app.post("/register", response_model=Token)
+@api.post("/register", response_model=Token)
 async def register(user_data: UserCreate, session: AsyncSession = Depends(get_session)):
     try:
         result = await session.execute(
@@ -160,7 +173,7 @@ async def register(user_data: UserCreate, session: AsyncSession = Depends(get_se
         raise HTTPException(status_code=500, detail=f"Registration failed: {str(e)}")
 
 
-@app.post("/token", response_model=Token)
+@api.post("/token", response_model=Token)
 async def login(
     form_data: OAuth2PasswordRequestForm = Depends(),
     session: AsyncSession = Depends(get_session),
@@ -191,13 +204,13 @@ async def login(
 
 
 # Add endpoint to check encryption status
-@app.get("/encryption-status")
+@api.get("/encryption-status")
 async def encryption_status():
     """Check if encryption is enabled (for debugging)"""
     return get_encryption_status()
 
 
-@app.get("/users/me")
+@api.get("/users/me")
 async def read_users_me(current_user: User = Depends(get_current_user)):
     return {
         "id": current_user.id,
@@ -207,7 +220,7 @@ async def read_users_me(current_user: User = Depends(get_current_user)):
 
 
 # Room endpoints
-@app.get("/rooms")
+@api.get("/rooms")
 async def get_rooms(
     current_user: User = Depends(get_current_user),
     session: AsyncSession = Depends(get_session),
@@ -274,7 +287,7 @@ async def get_rooms(
     return room_list
 
 
-@app.post("/rooms")
+@api.post("/rooms")
 async def create_room(
     room_data: RoomCreate,
     current_user: User = Depends(get_current_user),
@@ -313,7 +326,7 @@ async def create_room(
     return {"id": new_room.id, "name": new_room.name, "room_type": new_room.room_type}
 
 
-@app.post("/rooms/dm")
+@api.post("/rooms/dm")
 async def create_dm(
     dm_data: DMCreate,
     current_user: User = Depends(get_current_user),
@@ -384,7 +397,7 @@ async def create_dm(
     }
 
 
-@app.get("/users")
+@api.get("/users")
 async def get_users(
     current_user: User = Depends(get_current_user),
     session: AsyncSession = Depends(get_session),
@@ -396,7 +409,26 @@ async def get_users(
     return [{"id": user.id, "username": user.username} for user in users]
 
 
-@app.get("/messages")
+@api.get("/all-users-status")
+async def get_all_users_status(
+    current_user: User = Depends(get_current_user),
+    session: AsyncSession = Depends(get_session),
+):
+    """Get all users with their online status"""
+    result = await session.execute(select(User))
+    all_users = result.scalars().all()
+
+    return [
+        {
+            "id": user.id,
+            "username": user.username,
+            "is_online": user.username in online_users,
+        }
+        for user in all_users
+    ]
+
+
+@api.get("/messages")
 async def get_messages(
     room: str = "general",
     limit: int = 25,
@@ -447,7 +479,7 @@ async def get_messages(
     }
 
 
-@app.post("/messages/{room_name}/mark_read")
+@api.post("/messages/{room_name}/mark_read")
 async def mark_room_as_read(
     room_name: str,
     current_user: User = Depends(get_current_user),
@@ -489,9 +521,11 @@ async def mark_room_as_read(
 # Socket.IO events
 @sio.event
 async def connect(sid, environ, auth):
-    print(f"Client connected: {sid}")
+    print(f"🔌 Client attempting connection: {sid}")
     if not auth or "token" not in auth:
+        print(f"❌ Connection rejected (no auth): {sid}")
         return False
+    print(f"✓ Connection accepted: {sid}")
     return True
 
 
@@ -501,23 +535,67 @@ async def disconnect(sid):
     if user_data:
         username = user_data["username"]
         online_users.discard(username)
-        await sio.emit(
-            "user_left", {"username": username, "online_users": list(online_users)}
-        )
-    print(f"Client disconnected: {sid}")
+
+        # Get all users and update status
+        from database import async_session_maker
+
+        async with async_session_maker() as session:
+            result = await session.execute(select(User))
+            all_users = result.scalars().all()
+
+            all_users_list = [
+                {
+                    "id": user.id,
+                    "username": user.username,
+                    "is_online": user.username in online_users,
+                }
+                for user in all_users
+            ]
+
+        await sio.emit("users_updated", {"users": all_users_list})
+        print(f"👋 User {username} went offline (sid: {sid})")
+        print(f"   📊 Now {len(online_users)} users online: {list(online_users)}")
+    else:
+        print(f"🔌 Client disconnected: {sid} (no user data)")
 
 
 @sio.event
 async def join_room(sid, data):
     username = data.get("username")
     user_id = data.get("user_id")
+    print(f"📥 join_room event: {username} (sid: {sid})")
+
     active_users[sid] = {"username": username, "user_id": user_id}
+
+    # Check if this user is already online (reconnecting or switching rooms)
+    # Only broadcast if user wasn't already online
+    if username in online_users:
+        print(
+            f"   ℹ User {username} already online (switching rooms or duplicate connection)"
+        )
+        return
+
     online_users.add(username)
 
-    await sio.emit(
-        "user_joined", {"username": username, "online_users": list(online_users)}
-    )
-    print(f"User {username} joined")
+    # Get all users from database
+    from database import async_session_maker
+
+    async with async_session_maker() as session:
+        result = await session.execute(select(User))
+        all_users = result.scalars().all()
+
+        all_users_list = [
+            {
+                "id": user.id,
+                "username": user.username,
+                "is_online": user.username in online_users,
+            }
+            for user in all_users
+        ]
+
+    await sio.emit("users_updated", {"users": all_users_list})
+    print(f"✅ User {username} came online")
+    print(f"   📊 Now {len(online_users)} users online: {list(online_users)}")
 
 
 @sio.event
@@ -603,6 +681,11 @@ async def ice_candidate(sid, data):
         {"candidate": data.get("candidate"), "from_sid": sid},
         room=target_sid,
     )
+
+
+app.include_router(api)
+
+app.mount("/", StaticFiles(directory=FRONTEND_BUILD_DIR, html=True), name="frontend")
 
 
 if __name__ == "__main__":
