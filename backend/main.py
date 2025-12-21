@@ -35,8 +35,10 @@ from auth import (
     ACCESS_TOKEN_EXPIRE_MINUTES,
 )
 
-BASE_DIR = Path(__file__).resolve().parent
-FRONTEND_BUILD_DIR = BASE_DIR.parent / "frontend" / "build"
+# Environment configuration
+ALLOWED_ORIGINS = os.getenv("ALLOWED_ORIGINS").split(",")
+ALLOWED_HOSTS = os.getenv("ALLOWED_HOSTS").split(",")
+
 
 # Initialize FastAPI
 api = APIRouter(prefix="/api")
@@ -44,13 +46,13 @@ app = FastAPI(title="Family Chat API")
 
 app.add_middleware(
     TrustedHostMiddleware,
-    allowed_hosts=["*"],
+    allowed_hosts=ALLOWED_HOSTS,
 )
 
 # CORS for local development
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["*"],
+    allow_origins=ALLOWED_ORIGINS,
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],
@@ -59,7 +61,7 @@ app.add_middleware(
 # Socket.IO setup
 sio = socketio.AsyncServer(
     async_mode="asgi",
-    cors_allowed_origins=["*"],
+    cors_allowed_origins=ALLOWED_ORIGINS,
     logger=True,
     engineio_logger=True,
 )
@@ -88,9 +90,11 @@ async def startup():
             )
             session.add(general_room)
             await session.commit()
-            print("Created default 'general' room")
+            print("✓ Created default 'general' room")
 
-    print("Database initialized")
+    print(f"✓ Database initialized")
+    print(f"✓ Encryption: {'Enabled' if ENCRYPTION_ENABLED else 'Disabled'}")
+    print(f"✓ Allowed origins: {ALLOWED_ORIGINS}")
 
 
 # Pydantic models for requests
@@ -432,6 +436,7 @@ async def get_all_users_status(
 async def get_messages(
     room: str = "general",
     limit: int = 25,
+    before: int = None,
     current_user: User = Depends(get_current_user),
     session: AsyncSession = Depends(get_session),
 ):
@@ -454,14 +459,28 @@ async def get_messages(
         if member:
             last_read_message_id = member.last_read_message_id
 
-    result = await session.execute(
+    # Build query with optional "before" filter
+    query = (
         select(Message)
         .options(selectinload(Message.sender))
         .where(Message.room == room)
-        .order_by(Message.timestamp.desc())
-        .limit(limit)
     )
+
+    if before:
+        query = query.where(Message.id < before)
+    query = query.order_by(Message.timestamp.desc()).limit(limit)
+
+    result = await session.execute(query)
     messages = result.scalars().all()
+
+    # result = await session.execute(
+    #     select(Message)
+    #     .options(selectinload(Message.sender))
+    #     .where(Message.room == room)
+    #     .order_by(Message.timestamp.desc())
+    #     .limit(limit)
+    # )
+    # messages = result.scalars().all()
 
     return {
         "messages": [
@@ -476,6 +495,7 @@ async def get_messages(
             for msg in reversed(messages)
         ],
         "last_read_message_id": last_read_message_id,
+        "has_more": len(messages) == limit,  # Hint if there are more messages
     }
 
 
@@ -685,6 +705,8 @@ async def ice_candidate(sid, data):
 
 app.include_router(api)
 
+BASE_DIR = Path(__file__).resolve().parent
+FRONTEND_BUILD_DIR = BASE_DIR.parent / "frontend" / "build"
 app.mount("/", StaticFiles(directory=FRONTEND_BUILD_DIR, html=True), name="frontend")
 
 

@@ -15,11 +15,16 @@ function Chat ({ username, userId, token, onLogout }) {
   const [allUsers, setAllUsers] = useState([])
   const [socket, setSocket] = useState(null)
   const [loading, setLoading] = useState(true)
+  const [loadingMore, setLoadingMore] = useState(false)
+  const [hasMoreMessages, setHasMoreMessages] = useState(true)
   const [currentRoom, setCurrentRoom] = useState('general')
   const [currentRoomDisplay, setCurrentRoomDisplay] = useState('general')
   const [lastReadMessageId, setLastReadMessageId] = useState(null)
   const messagesEndRef = useRef(null)
+  const messagesContainerRef = useRef(null)
   const roomListRef = useRef(null)
+  const previousScrollHeightRef = useRef(0)
+  const isInitialLoadRef = useRef(true)
 
   useEffect(() => {
     loadAllUsers()
@@ -118,12 +123,56 @@ function Chat ({ username, userId, token, onLogout }) {
 
   // Load messages when room changes
   useEffect(() => {
-    loadMessages(currentRoom)
+    isInitialLoadRef.current = true
+    setMessages([])
+    setHasMoreMessages(true)
+    loadMessages(currentRoom, null, true)
   }, [currentRoom])
 
+  // Auto-scroll to bottom for new messages (but not when loading history)
   useEffect(() => {
-    messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' })
+    if (isInitialLoadRef.current && messages.length > 0) {
+      // Scroll to bottom on initial load/room change
+      setTimeout(() => {
+        messagesEndRef.current?.scrollIntoView({ behavior: 'instant' })
+        isInitialLoadRef.current = false
+      }, 0)
+    } else if (messages.length > 0) {
+      // Only auto-scroll if user is near the bottom
+      const container = messagesContainerRef.current
+      if (container) {
+        const isNearBottom =
+          container.scrollHeight -
+            container.scrollTop -
+            container.clientHeight <
+          100
+
+        if (isNearBottom) {
+          messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' })
+        }
+      }
+    }
   }, [messages])
+
+  // Scroll event handler for infinite scroll
+  useEffect(() => {
+    const container = messagesContainerRef.current
+    if (!container) return
+
+    const handleScroll = () => {
+      // Check if scrolled to top (with 50px threshold)
+      if (container.scrollTop < 50 && !loadingMore && hasMoreMessages) {
+        // Get the oldest message ID
+        const oldestMessageId = messages.length > 0 ? messages[0].id : null
+        if (oldestMessageId) {
+          loadMoreMessages(oldestMessageId)
+        }
+      }
+    }
+
+    container.addEventListener('scroll', handleScroll)
+    return () => container.removeEventListener('scroll', handleScroll)
+  }, [messages, loadingMore, hasMoreMessages, currentRoom])
 
   const loadAllUsers = async () => {
     try {
@@ -134,20 +183,34 @@ function Chat ({ username, userId, token, onLogout }) {
     }
   }
 
-  const loadMessages = async room => {
+  const loadMessages = async (
+    room,
+    beforeMessageId = null,
+    isInitial = false
+  ) => {
     try {
-      setLoading(true)
-      const response = await getMessages(room)
+      if (isInitial) {
+        setLoading(true)
+      }
+
+      const response = await getMessages(room, 25, beforeMessageId)
       console.log('Loaded messages:', response.data)
-      setMessages(response.data.messages)
+
+      if (isInitial) {
+        setMessages(response.data.messages)
+      } else {
+        // Prepend older messages
+        setMessages(prev => [...response.data.messages, ...prev])
+      }
+
       setLastReadMessageId(response.data.last_read_message_id)
+      setHasMoreMessages(response.data.messages.length === 25)
 
-      // Mark room as read
-      await markRoomAsRead(room)
-
-      // Refresh room list to clear unread badge
-      if (roomListRef.current) {
-        roomListRef.current.loadRooms()
+      if (isInitial) {
+        await markRoomAsRead(room)
+        if (roomListRef.current) {
+          roomListRef.current.loadRooms()
+        }
       }
     } catch (err) {
       console.error('Failed to load messages:', err)
@@ -157,14 +220,49 @@ function Chat ({ username, userId, token, onLogout }) {
         window.location.reload()
       }
     } finally {
-      setLoading(false)
+      if (isInitial) {
+        setLoading(false)
+      }
+    }
+  }
+
+  const loadMoreMessages = async beforeMessageId => {
+    if (loadingMore) return
+
+    setLoadingMore(true)
+    const container = messagesContainerRef.current
+
+    // Save current scroll position
+    previousScrollHeightRef.current = container.scrollHeight
+
+    try {
+      const response = await getMessages(currentRoom, 25, beforeMessageId)
+      console.log('Loaded more messages:', response.data.messages.length)
+
+      if (response.data.messages.length > 0) {
+        setMessages(prev => [...response.data.messages, ...prev])
+        setHasMoreMessages(response.data.messages.length === 25)
+
+        // Restore scroll position after new messages are added
+        setTimeout(() => {
+          const newScrollHeight = container.scrollHeight
+          const heightDifference =
+            newScrollHeight - previousScrollHeightRef.current
+          container.scrollTop = heightDifference
+        }, 0)
+      } else {
+        setHasMoreMessages(false)
+      }
+    } catch (err) {
+      console.error('Failed to load more messages:', err)
+    } finally {
+      setLoadingMore(false)
     }
   }
 
   const handleRoomChange = async (roomName, displayName) => {
     setCurrentRoom(roomName)
     setCurrentRoomDisplay(displayName)
-    // loadMessages will be called by useEffect when currentRoom changes
   }
 
   const sendMessage = () => {
@@ -275,10 +373,24 @@ function Chat ({ username, userId, token, onLogout }) {
               {currentRoomDisplay}
             </h2>
           </div>
-          <span className='message-count'>{messages.length} messages</span>
+          <span className='message-count'>
+            {messages.length} message{messages.length !== 1 ? 's' : ''}
+            {!hasMoreMessages && messages.length > 0 && ' (all loaded)'}
+          </span>
         </div>
 
-        <div className='messages'>
+        <div className='messages' ref={messagesContainerRef}>
+          {loadingMore && (
+            <div className='loading-more'>
+              <span className='loading-spinner'>⏳</span>
+              Loading older messages...
+            </div>
+          )}
+
+          {!hasMoreMessages && messages.length > 0 && (
+            <div className='no-more-messages'>📜 Beginning of conversation</div>
+          )}
+
           {messages.length === 0 ? (
             <div className='no-messages'>
               No messages yet. Start the conversation!

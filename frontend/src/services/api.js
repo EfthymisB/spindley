@@ -27,8 +27,17 @@ export const login = (username, password) => {
   return api.post('/token', formData)
 }
 
-export const getMessages = (room = 'general') =>
-  api.get(`/messages?room=${encodeURIComponent(room)}`)
+export const getMessages = (
+  room = 'general',
+  limit = 25,
+  beforeMessageId = null
+) => {
+  let url = `/messages?room=${encodeURIComponent(room)}&limit=${limit}`
+  if (beforeMessageId) {
+    url += `&before=${beforeMessageId}`
+  }
+  return api.get(url)
+}
 
 export const getRooms = () => api.get('/rooms')
 

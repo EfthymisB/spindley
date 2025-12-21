@@ -1,3 +1,5 @@
+import os
+
 from datetime import datetime, timedelta
 from typing import Optional
 from jose import JWTError, jwt
@@ -10,7 +12,7 @@ from models import User
 from database import get_session
 
 # Generate a secure key with: python -c "import secrets; print(secrets.token_urlsafe(32))"
-SECRET_KEY = "eVLBY-XqOiz_PvbWBB00U411P9Dr1q-g2lBIiBI1vjw"
+SECRET_KEY = os.getenv("SECRET_KEY")
 ALGORITHM = "HS256"
 ACCESS_TOKEN_EXPIRE_MINUTES = 60 * 24 * 7  # 1 week
 
