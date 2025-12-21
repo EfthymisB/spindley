@@ -1,6 +1,9 @@
-from cryptography.fernet import Fernet
 import os
 import base64
+
+from cryptography.fernet import Fernet
+
+from logger import logger
 
 # Feature flag - set to False during development
 ENCRYPTION_ENABLED = os.getenv("ENABLE_ENCRYPTION", "false").lower() == "true"
@@ -13,10 +16,10 @@ if ENCRYPTION_ENABLED:
     if not ENCRYPTION_KEY:
         # Generate a key - SAVE THIS SOMEWHERE SAFE!
         key = Fernet.generate_key()
-        print("=" * 60)
-        print("GENERATED NEW ENCRYPTION KEY - SAVE THIS!")
-        print(f"ENCRYPTION_KEY={key.decode()}")
-        print("=" * 60)
+        logger.info("=" * 60)
+        logger.info("GENERATED NEW ENCRYPTION KEY - SAVE THIS!")
+        logger.info(f"ENCRYPTION_KEY={key.decode()}")
+        logger.info("=" * 60)
         cipher = Fernet(key)
     else:
         cipher = Fernet(ENCRYPTION_KEY.encode())
@@ -33,7 +36,7 @@ def encrypt_message(content: str) -> str:
         encrypted = cipher.encrypt(content.encode("utf-8"))
         return base64.b64encode(encrypted).decode("utf-8")
     except Exception as e:
-        print(f"Encryption error: {e}")
+        logger.error(f"Encryption error: {e}")
         return content
 
 
@@ -47,7 +50,7 @@ def decrypt_message(encrypted_content: str) -> str:
         decrypted = cipher.decrypt(decoded)
         return decrypted.decode("utf-8")
     except Exception as e:
-        print(f"Decryption error: {e}")
+        logger.error(f"Decryption error: {e}")
         return encrypted_content
 
 

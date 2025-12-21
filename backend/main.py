@@ -10,6 +10,12 @@ from encryption import (
     get_encryption_status,
     ENCRYPTION_ENABLED,
 )
+from logger import logger
+
+# Setup logging based on environment
+LOG_LEVEL = os.getenv("LOG_LEVEL", "INFO")
+VERBOSE_LOGGING = os.getenv("VERBOSE_LOGGING", "false").lower() == "true"
+
 
 from fastapi import FastAPI, APIRouter, Depends, HTTPException, status
 from fastapi.middleware.cors import CORSMiddleware
@@ -39,10 +45,9 @@ from auth import (
 ALLOWED_ORIGINS = os.getenv("ALLOWED_ORIGINS").split(",")
 ALLOWED_HOSTS = os.getenv("ALLOWED_HOSTS").split(",")
 
-
 # Initialize FastAPI
 api = APIRouter(prefix="/api")
-app = FastAPI(title="Family Chat API")
+app = FastAPI(title="Chat App API")
 
 app.add_middleware(
     TrustedHostMiddleware,
@@ -62,8 +67,8 @@ app.add_middleware(
 sio = socketio.AsyncServer(
     async_mode="asgi",
     cors_allowed_origins=ALLOWED_ORIGINS,
-    logger=True,
-    engineio_logger=True,
+    logger=VERBOSE_LOGGING,
+    engineio_logger=VERBOSE_LOGGING,
 )
 socket_app = socketio.ASGIApp(sio, app)
 
@@ -90,11 +95,16 @@ async def startup():
             )
             session.add(general_room)
             await session.commit()
-            print("✓ Created default 'general' room")
+            logger.info("Created default 'general' room")
 
-    print(f"✓ Database initialized")
-    print(f"✓ Encryption: {'Enabled' if ENCRYPTION_ENABLED else 'Disabled'}")
-    print(f"✓ Allowed origins: {ALLOWED_ORIGINS}")
+    logger.info("=" * 60)
+    logger.info("🚀 Chat App Server Started")
+    logger.info("=" * 60)
+    logger.info(f"Encryption: {'✅ Enabled' if ENCRYPTION_ENABLED else '❌ Disabled'}")
+    logger.info(f"Log Level: {LOG_LEVEL}")
+    logger.info(f"Verbose: {VERBOSE_LOGGING}")
+    logger.info(f"Allowed Origins: {', '.join(ALLOWED_ORIGINS)}")
+    logger.info("=" * 60)
 
 
 # Pydantic models for requests
@@ -135,11 +145,11 @@ async def register(user_data: UserCreate, session: AsyncSession = Depends(get_se
                 status_code=400, detail="Username or email already registered"
             )
 
-        try:
-            hashed_password = get_password_hash(user_data.password)
-        except Exception as e:
-            print(f"Password hashing error: {e}")
-            raise HTTPException(status_code=400, detail="Invalid password format")
+        # try:
+        hashed_password = get_password_hash(user_data.password)
+        # except Exception as e:
+        # print(f"Password hashing error: {e}")
+        # raise HTTPException(status_code=400, detail="Invalid password format")
 
         new_user = User(
             username=user_data.username,
@@ -163,6 +173,8 @@ async def register(user_data: UserCreate, session: AsyncSession = Depends(get_se
             data={"sub": new_user.username}, expires_delta=access_token_expires
         )
 
+        logger.info(f"✅ New user registered: {new_user.username}")
+
         return {
             "access_token": access_token,
             "token_type": "bearer",
@@ -172,7 +184,7 @@ async def register(user_data: UserCreate, session: AsyncSession = Depends(get_se
     except HTTPException:
         raise
     except Exception as e:
-        print(f"Registration error: {e}")
+        logger.error(f"❌ Registration error: {e}")
         await session.rollback()
         raise HTTPException(status_code=500, detail=f"Registration failed: {str(e)}")
 
@@ -532,11 +544,11 @@ async def mark_room_as_read(
 # Socket.IO events
 @sio.event
 async def connect(sid, environ, auth):
-    print(f"🔌 Client attempting connection: {sid}")
+    logger.debug(f"🔌 Client attempting connection: {sid}")
     if not auth or "token" not in auth:
-        print(f"❌ Connection rejected (no auth): {sid}")
+        logger.warning(f"❌ Connection rejected (no auth): {sid}")
         return False
-    print(f"✓ Connection accepted: {sid}")
+    logger.debug(f"✅ Connection accepted: {sid}")
     return True
 
 
@@ -564,26 +576,24 @@ async def disconnect(sid):
             ]
 
         await sio.emit("users_updated", {"users": all_users_list})
-        print(f"👋 User {username} went offline (sid: {sid})")
-        print(f"   📊 Now {len(online_users)} users online: {list(online_users)}")
+        logger.info(f"👋 {username} went offline ({len(online_users)} users online)")
     else:
-        print(f"🔌 Client disconnected: {sid} (no user data)")
+        logger.debug(f"🔌 Client disconnected: {sid} (no user data)")
 
 
 @sio.event
 async def join_room(sid, data):
     username = data.get("username")
     user_id = data.get("user_id")
-    print(f"📥 join_room event: {username} (sid: {sid})")
+
+    logger.debug(f"📥 join_room: {username} (sid: {sid})")
 
     active_users[sid] = {"username": username, "user_id": user_id}
 
     # Check if this user is already online (reconnecting or switching rooms)
     # Only broadcast if user wasn't already online
     if username in online_users:
-        print(
-            f"   ℹ User {username} already online (switching rooms or duplicate connection)"
-        )
+        logger.debug(f"   ℹ️  {username} already online (switching rooms)")
         return
 
     online_users.add(username)
@@ -605,20 +615,18 @@ async def join_room(sid, data):
         ]
 
     await sio.emit("users_updated", {"users": all_users_list})
-    print(f"✅ User {username} came online")
-    print(f"   📊 Now {len(online_users)} users online: {list(online_users)}")
+    logger.info(f"✅ {username} came online ({len(online_users)} users online)")
 
 
 @sio.event
 async def send_message(sid, data):
     user_data = active_users.get(sid)
     if not user_data:
-        print(f"User not found for sid: {sid}")
+        logger.warning(f"❌ User not found for sid: {sid}")
         return
 
     message_content = data["message"]
     encrypted_content = encrypt_message(message_content)
-    print(f"Saving message from {user_data['username']}: {encrypted_content}")
 
     from database import async_session_maker
 
@@ -633,7 +641,8 @@ async def send_message(sid, data):
         await session.refresh(msg)
         await session.refresh(msg, ["sender"])
 
-        print(f"Message saved with ID: {msg.id}")
+        room_display = data.get("room", "general")
+        logger.info(f"💬 {user_data['username']} → {room_display}")
 
         # Broadcast to all clients in this room
         await sio.emit(
@@ -652,6 +661,26 @@ async def send_message(sid, data):
         )
 
 
+# Add this Socket.IO event handler
+@sio.event
+async def typing(sid, data):
+    """Handle typing indicator"""
+    room = data.get("room")
+    username = data.get("username")
+    is_typing = data.get("is_typing", False)
+
+    logger.debug(
+        f"{'⌨️' if is_typing else '⏸️'} {username} {'typing' if is_typing else 'stopped'} in {room}"
+    )
+
+    # Broadcast to all users in the room except sender
+    await sio.emit(
+        "user_typing",
+        {"room": room, "username": username, "is_typing": is_typing},
+        skip_sid=sid,
+    )
+
+
 # WebRTC signaling (keeping existing)
 @sio.event
 async def call_user(sid, data):
@@ -663,6 +692,8 @@ async def call_user(sid, data):
             break
 
     if target_sid:
+        caller = active_users[sid]["username"]
+        logger.info(f"📞 {caller} calling {target_username}")
         await sio.emit(
             "incoming_call",
             {
@@ -677,6 +708,9 @@ async def call_user(sid, data):
 @sio.event
 async def accept_call(sid, data):
     target_sid = data.get("target_sid")
+    logger.debug(
+        f"📞 Call accepted by {active_users.get(sid, {}).get('username', 'unknown')}"
+    )
     await sio.emit(
         "call_accepted",
         {"signal": data.get("signal"), "from_sid": sid},
@@ -687,30 +721,11 @@ async def accept_call(sid, data):
 @sio.event
 async def ice_candidate(sid, data):
     target_sid = data.get("target_sid")
+    logger.debug(f"🧊 ICE candidate exchanged")
     await sio.emit(
         "ice_candidate",
         {"candidate": data.get("candidate"), "from_sid": sid},
         room=target_sid,
-    )
-
-
-# Add this Socket.IO event handler
-@sio.event
-async def typing(sid, data):
-    """Handle typing indicator"""
-    room = data.get("room")
-    username = data.get("username")
-    is_typing = data.get("is_typing", False)
-
-    print(
-        f"{'⌨️' if is_typing else '⏸️'} {username} {'typing' if is_typing else 'stopped typing'} in {room}"
-    )
-
-    # Broadcast to all users in the room except sender
-    await sio.emit(
-        "user_typing",
-        {"room": room, "username": username, "is_typing": is_typing},
-        skip_sid=sid,
     )
 
 
@@ -719,12 +734,17 @@ app.include_router(api)
 if not os.environ.get("DEV_MODE") == "true":
     BASE_DIR = Path(__file__).resolve().parent
     FRONTEND_BUILD_DIR = BASE_DIR.parent / "frontend" / "build"
-    app.mount(
-        "/", StaticFiles(directory=FRONTEND_BUILD_DIR, html=True), name="frontend"
-    )
+    if FRONTEND_BUILD_DIR.exists():
+        app.mount(
+            "/", StaticFiles(directory=FRONTEND_BUILD_DIR, html=True), name="frontend"
+        )
+        logger.info(f"✅ Serving frontend from {FRONTEND_BUILD_DIR}")
+    else:
+        logger.warning(f"⚠️  Frontend build directory not found: {FRONTEND_BUILD_DIR}")
+        logger.warning(f"   Run 'cd frontend && npm run build' to create it")
 
 
 if __name__ == "__main__":
     import uvicorn
 
-    uvicorn.run(socket_app, host="0.0.0.0", port=8000)
+    uvicorn.run(socket_app, host="0.0.0.0", port=8000, log_level="warning")

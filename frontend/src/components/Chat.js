@@ -203,6 +203,9 @@ function Chat ({ username, userId, token, onLogout }) {
       setTimeout(() => {
         messagesEndRef.current?.scrollIntoView({ behavior: 'instant' })
         isInitialLoadRef.current = false
+        // set focus on the message input
+        const inputArea = document.querySelector('.input-area textarea')
+        inputArea.focus()
       }, 0)
     } else if (messages.length > 0) {
       // Only auto-scroll if user is near the bottom
