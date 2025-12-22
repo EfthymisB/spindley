@@ -6,6 +6,7 @@ __pycache__/
 .Python
 backend/venv/
 backend/env/
+backend/voice_memos/
 *.egg-info/
 dist/
 build/
