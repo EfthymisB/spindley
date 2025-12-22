@@ -1,5 +1,6 @@
 import React, { useRef, useEffect, useState } from 'react'
 import Peer from 'simple-peer'
+import { Phone, PhoneOff, PhoneIncoming, PhoneOutgoing } from 'lucide-react'
 import './VoiceCall.css'
 
 function VoiceCall ({ socket, username, userId }) {
@@ -171,31 +172,34 @@ function VoiceCall ({ socket, username, userId }) {
             disabled={!targetUser.trim()}
             className='call-button'
           >
-            📞 Call
+            <PhoneOutgoing size={16} /> Call
           </button>
         </div>
       )}
 
       {incomingCall && !inCall && (
         <div className='incoming-call'>
-          <p>📞 {incomingCall.from_username} is calling...</p>
-          <button onClick={acceptCall} className='accept-button'>
-            Accept
-          </button>
-          <button
-            onClick={() => setIncomingCall(null)}
-            className='decline-button'
-          >
-            Decline
-          </button>
+          <p>{incomingCall.from_username} is calling...</p>
+          <div className='call-buttons'>
+            <button onClick={acceptCall} className='accept-button'>
+              <Phone size={16} />
+            </button>
+            <button
+              onClick={() => setIncomingCall(null)}
+              className='decline-button'
+            >
+              <PhoneOff size={16} />
+            </button>
+          </div>
         </div>
       )}
 
       {inCall && (
         <div className='active-call'>
-          <p>🔴 In call...</p>
+          <Phone size={20} style={{ verticalAlign: 'middle' }} />
+          <p>In call...</p>
           <button onClick={endCall} className='end-call-button'>
-            End Call
+            <PhoneOff size={16} style={{ verticalAlign: 'middle' }} />
           </button>
         </div>
       )}

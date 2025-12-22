@@ -1,7 +1,7 @@
 .voice-call {
   margin-top: 2rem;
   padding-top: 1rem;
-  border-top: 1px solid #34495e;
+  border-top: 1px solid var(--border-subtle);
 }
 
 .voice-call h4 {
@@ -9,14 +9,18 @@
   margin-bottom: 1rem;
 }
 
+.call-controls {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+}
+
 .call-controls input {
-  width: 100%;
   padding: 0.5rem;
-  margin-bottom: 0.5rem;
-  border: 1px solid #34495e;
+  border: 1px solid var(--border-subtle);
   border-radius: 5px;
-  background: #34495e;
-  color: white;
+  background: var(--background-secondary);
+  color: var(--text-primary);
 }
 
 .call-button,
@@ -30,12 +34,11 @@
   cursor: pointer;
   font-size: 0.9rem;
   margin-top: 0.5rem;
-  transition: opacity 0.3s;
+  transition: opacity background 0.3s;
 }
 
 .call-button {
-  background: #27ae60;
-  color: white;
+  background: var(--green);
 }
 
 .call-button:hover:not(:disabled) {
@@ -43,23 +46,22 @@
 }
 
 .call-button:disabled {
-  background: #95a5a6;
+  background: var(--accent-muted);
   cursor: not-allowed;
 }
 
+.call-buttons {
+  display: flex;
+  gap: 0.5rem;
+}
+
 .accept-button {
-  background: #27ae60;
-  color: white;
+  background: var(--green);
 }
 
-.decline-button {
-  background: #e74c3c;
-  color: white;
-}
-
+.decline-button,
 .end-call-button {
-  background: #e74c3c;
-  color: white;
+  background: var(--red);
 }
 
 .incoming-call {
@@ -70,7 +72,7 @@
 }
 
 .active-call {
-  background: #27ae60;
+  background: var(--green);
   padding: 1rem;
   border-radius: 5px;
   text-align: center;

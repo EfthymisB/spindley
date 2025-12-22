@@ -5,6 +5,16 @@ import React, {
   useImperativeHandle
 } from 'react'
 import { getRooms, getUsers, createRoom, createDM } from '../services/api'
+import {
+  MessageSquarePlus,
+  Users,
+  Component,
+  Hash,
+  User,
+  X,
+  Check,
+  Plus
+} from 'lucide-react'
 import './RoomList.css'
 
 const RoomList = forwardRef(({ currentRoom, onRoomChange, userId }, ref) => {
@@ -99,21 +109,30 @@ const RoomList = forwardRef(({ currentRoom, onRoomChange, userId }, ref) => {
             onClick={() => setShowNewChat(!showNewChat)}
             title='New Direct Message'
           >
-            💬
+            <MessageSquarePlus size={24} style={{ verticalAlign: 'middle' }} />
           </button>
           <button
             className='new-group-btn'
             onClick={() => setShowNewGroup(!showNewGroup)}
             title='New Group'
           >
-            👥
+            <Users size={24} />
           </button>
         </div>
       </div>
 
       {showNewChat && (
         <div className='new-chat-panel'>
-          <h4>New Direct Message</h4>
+          <div className='panel-header'>
+            <h4>New Direct Message</h4>
+            <button
+              onClick={() => setShowNewChat(false)}
+              className='close-panel-btn'
+            >
+              <X size={16} />
+            </button>
+          </div>
+
           <div className='user-list'>
             {users.map(user => (
               <div
@@ -121,9 +140,7 @@ const RoomList = forwardRef(({ currentRoom, onRoomChange, userId }, ref) => {
                 className='user-item-selectable'
                 onClick={() => handleCreateDM(user.id)}
               >
-                <span className='user-avatar'>
-                  {user.username[0].toUpperCase()}
-                </span>
+                <User size={20} />
                 {user.username}
               </div>
             ))}
@@ -158,14 +175,20 @@ const RoomList = forwardRef(({ currentRoom, onRoomChange, userId }, ref) => {
                 </span>
                 {user.username}
                 {selectedUsers.includes(user.id) && (
-                  <span className='checkmark'>✓</span>
+                  <span className='checkmark'>
+                    <Check
+                      size={16}
+                      className='checkmark'
+                      style={{ verticalAlign: 'middle' }}
+                    />
+                  </span>
                 )}
               </div>
             ))}
           </div>
           <div className='group-actions'>
             <button onClick={handleCreateGroup} className='create-btn'>
-              Create Group
+              <Plus size={16} /> Create Group
             </button>
             <button
               onClick={() => setShowNewGroup(false)}
@@ -186,7 +209,11 @@ const RoomList = forwardRef(({ currentRoom, onRoomChange, userId }, ref) => {
           >
             <div className='room-info'>
               <span className='room-icon'>
-                {room.room_type === 'dm' ? '👤' : '#'}
+                {room.room_type === 'dm' ? (
+                  <User size={18} style={{ verticalAlign: 'middle' }} />
+                ) : (
+                  <Component size={18} style={{ verticalAlign: 'middle' }} />
+                )}
               </span>
               <span className='room-name'>{room.display_name}</span>
             </div>

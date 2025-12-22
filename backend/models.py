@@ -24,6 +24,9 @@ class Message(Base):
     sender_id = Column(Integer, ForeignKey("users.id"))
     room = Column(String(50), default="general")
     timestamp = Column(DateTime, default=datetime.utcnow, index=True)
+    message_type = Column(String(20), default="text")  # 'text' or 'voice_memo'
+    voice_memo_url = Column(String(255), nullable=True)
+    voice_memo_duration = Column(Integer, nullable=True)
     sender = relationship("User", back_populates="messages")
     read_receipts = relationship("ReadReceipt", back_populates="message")
 

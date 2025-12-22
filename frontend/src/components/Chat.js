@@ -2,11 +2,29 @@ import React, { useState, useEffect, useRef, useCallback } from 'react'
 import io from 'socket.io-client'
 import ReactMarkdown from 'react-markdown'
 import remarkGfm from 'remark-gfm'
+import {
+  Users,
+  LogOut,
+  Send,
+  Bell,
+  BellOff,
+  Hash,
+  User as UserIcon,
+  MessageCircle,
+  MessageCircleOff
+} from 'lucide-react'
 
-import { getMessages, markRoomAsRead, getAllUsersStatus } from '../services/api'
+import {
+  getMessages,
+  markRoomAsRead,
+  getAllUsersStatus,
+  uploadVoiceMemo
+} from '../services/api'
 import VoiceCall from './VoiceCall'
 import RoomList from './RoomList'
 import formatDate, { parseEmojis } from './Utils'
+import VoiceMemoRecorder from './VoiceMemoRecorder'
+import VoiceMemoPlayer from './VoiceMemoPlayer'
 import './Chat.css'
 
 function Chat ({ username, userId, token, onLogout }) {
@@ -355,6 +373,28 @@ function Chat ({ username, userId, token, onLogout }) {
     [currentRoom, loadingMore]
   )
 
+  const handleSendVoiceMemo = async (audioBlob, duration) => {
+    try {
+      // Upload voice memo
+      const response = await uploadVoiceMemo(currentRoom, audioBlob)
+
+      // Send via socket
+      if (socket) {
+        socket.emit('send_message', {
+          message: `[Voice Memo ${duration}s]`,
+          user_id: userId,
+          room: currentRoom,
+          message_type: 'voice_memo',
+          voice_memo_url: response.data.url,
+          voice_memo_duration: duration
+        })
+      }
+    } catch (err) {
+      console.error('Failed to send voice memo:', err)
+      alert('Failed to send voice memo')
+    }
+  }
+
   const handleRoomChange = async (roomName, displayName) => {
     setCurrentRoom(roomName)
     setCurrentRoomDisplay(displayName)
@@ -390,7 +430,7 @@ function Chat ({ username, userId, token, onLogout }) {
       })
       isTypingRef.current = false
       typingTimeoutRef.current = null
-    }, 42000)
+    }, 2000)
   }
 
   const sendMessage = () => {
@@ -465,12 +505,20 @@ function Chat ({ username, userId, token, onLogout }) {
               Logged in as: <strong>{username}</strong>
             </p>
             <button onClick={onLogout} className='logout-button-inline'>
-              Logout
+              <LogOut size={16} style={{ verticalAlign: 'middle' }} />
             </button>
           </div>
         </div>
         <h4>
-          Users ({onlineCount}/{allUsers.length} online)
+          <Users
+            size={18}
+            style={{
+              marginRight: '0.5rem',
+              marginLeft: '0.5rem',
+              verticalAlign: 'middle'
+            }}
+          />
+          {onlineCount}/{allUsers.length} online
         </h4>
         <div className='online-users'>
           {allUsers
@@ -515,7 +563,8 @@ function Chat ({ username, userId, token, onLogout }) {
               checked={soundEnabled}
               onChange={e => setSoundEnabled(e.target.checked)}
             />
-            🔔 Sound notifications
+            {soundEnabled ? <Bell size={16} /> : <BellOff size={16} />} Sound
+            notifications
           </label>
         </div>
       </div>
@@ -524,9 +573,28 @@ function Chat ({ username, userId, token, onLogout }) {
         <div className='chat-header'>
           <div>
             <h2>
-              {currentRoom === 'general' ? '#' : ''}
+              {currentRoom === 'general' ? (
+                <Hash
+                  size={24}
+                  style={{ marginRight: '0.5rem', verticalAlign: 'middle' }}
+                />
+              ) : (
+                <UserIcon
+                  size={24}
+                  style={{ marginRight: '0.5rem', verticalAlign: 'middle' }}
+                />
+              )}
               {currentRoomDisplay}
             </h2>
+            {currentRoomTyping.length > 0 && (
+              <div className='typing-indicator-header'>
+                {currentRoomTyping.length === 1
+                  ? `${currentRoomTyping[0]} is typing...`
+                  : currentRoomTyping.length === 2
+                  ? `${currentRoomTyping[0]} and ${currentRoomTyping[1]} are typing...`
+                  : `${currentRoomTyping.length} people are typing...`}
+              </div>
+            )}
           </div>
           <span className='message-count'>
             {messages.length} message{messages.length !== 1 ? 's' : ''}
@@ -543,11 +611,21 @@ function Chat ({ username, userId, token, onLogout }) {
           )}
 
           {!hasMoreMessages && messages.length > 0 && (
-            <div className='no-more-messages'>📜 Beginning of conversation</div>
+            <div className='no-more-messages'>
+              <MessageCircle
+                size={16}
+                style={{ verticalAlign: 'middle', paddingRight: '0.5rem' }}
+              />
+              Beginning of conversation
+            </div>
           )}
 
           {messages.length === 0 ? (
             <div className='no-messages'>
+              <MessageCircleOff
+                size={16}
+                style={{ verticalAlign: 'middle', paddingRight: '0.5rem' }}
+              />
               No messages yet. Start the conversation!
             </div>
           ) : (
@@ -572,9 +650,17 @@ function Chat ({ username, userId, token, onLogout }) {
                     </span>
                   </div>
                   <div className='message-content'>
-                    <ReactMarkdown remarkPlugins={[remarkGfm]}>
-                      {parseEmojis(msg.message || msg.content)}
-                    </ReactMarkdown>
+                    {msg.message_type === 'voice_memo' ? (
+                      <VoiceMemoPlayer
+                        voiceMemoUrl={msg.voice_memo_url}
+                        duration={msg.voice_memo_duration}
+                        isOwnMessage={msg.sender_id === userId}
+                      />
+                    ) : (
+                      <ReactMarkdown remarkPlugins={[remarkGfm]}>
+                        {parseEmojis(msg.message || msg.content)}
+                      </ReactMarkdown>
+                    )}
                   </div>
                 </div>
               </React.Fragment>
@@ -603,6 +689,7 @@ function Chat ({ username, userId, token, onLogout }) {
         </div>
 
         <div className='input-area'>
+          <VoiceMemoRecorder onSend={handleSendVoiceMemo} disabled={!socket} />
           <textarea
             value={inputMessage}
             onChange={handleInputChange}
@@ -610,8 +697,15 @@ function Chat ({ username, userId, token, onLogout }) {
             placeholder={`Message ${currentRoomDisplay}...`}
             rows='1'
           />
-          <button onClick={sendMessage} disabled={!inputMessage.trim()}>
-            Send
+          <button
+            className='send-button'
+            onClick={sendMessage}
+            disabled={!inputMessage.trim()}
+          >
+            <Send
+              size={18}
+              style={{ verticalAlign: 'middle', padding: '0.5rem' }}
+            />
           </button>
         </div>
       </div>

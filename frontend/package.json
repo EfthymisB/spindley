@@ -10,6 +10,7 @@
     "axios": "^1.13.2",
     "emoji-js": "^3.9.0",
     "emoji-toolkit": "^10.0.0",
+    "lucide-react": "^0.562.0",
     "react": "^19.2.3",
     "react-dom": "^19.2.3",
     "react-markdown": "^10.1.0",

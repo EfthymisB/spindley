@@ -1,6 +1,9 @@
-from dotenv import load_dotenv
 import os
 from pathlib import Path
+from datetime import timedelta
+from typing import Dict, List
+
+from dotenv import load_dotenv
 
 load_dotenv()
 
@@ -12,23 +15,19 @@ from encryption import (
 )
 from logger import logger
 
-# Setup logging based on environment
-LOG_LEVEL = os.getenv("LOG_LEVEL", "INFO")
-VERBOSE_LOGGING = os.getenv("VERBOSE_LOGGING", "false").lower() == "true"
+import socketio
+import aiofiles
+import uuid
 
-
-from fastapi import FastAPI, APIRouter, Depends, HTTPException, status
+from fastapi import FastAPI, APIRouter, Depends, HTTPException, status, File, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.middleware.trustedhost import TrustedHostMiddleware
 from fastapi.security import OAuth2PasswordRequestForm
 from fastapi.staticfiles import StaticFiles
 
-import socketio
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import select, and_, or_, func
 from sqlalchemy.orm import selectinload
-from typing import Dict, List
-from datetime import timedelta, datetime
 from pydantic import BaseModel
 
 from database import init_db, get_session
@@ -41,9 +40,20 @@ from auth import (
     ACCESS_TOKEN_EXPIRE_MINUTES,
 )
 
+BASE_DIR = Path(__file__).resolve().parent
+FRONTEND_BUILD_DIR = BASE_DIR.parent / "frontend" / "build"
+
+# Add after BASE_DIR definition
+VOICE_MEMOS_DIR = BASE_DIR / "voice_memos"
+VOICE_MEMOS_DIR.mkdir(exist_ok=True)
+
 # Environment configuration
 ALLOWED_ORIGINS = os.getenv("ALLOWED_ORIGINS").split(",")
 ALLOWED_HOSTS = os.getenv("ALLOWED_HOSTS").split(",")
+
+# Setup logging based on environment
+LOG_LEVEL = os.getenv("LOG_LEVEL", "INFO")
+VERBOSE_LOGGING = os.getenv("VERBOSE_LOGGING", "false").lower() == "true"
 
 # Initialize FastAPI
 api = APIRouter(prefix="/api")
@@ -413,6 +423,55 @@ async def create_dm(
     }
 
 
+# Add new endpoint for voice memo upload
+@api.post("/upload-voice-memo")
+async def upload_voice_memo(
+    room: str,
+    file: UploadFile = File(...),
+    current_user: User = Depends(get_current_user),
+):
+    """Upload a voice memo"""
+    try:
+        # Generate unique filename
+        file_extension = (
+            file.filename.split(".")[-1] if "." in file.filename else "webm"
+        )
+        unique_filename = f"{uuid.uuid4()}.{file_extension}"
+        file_path = VOICE_MEMOS_DIR / unique_filename
+
+        # Save file
+        async with aiofiles.open(file_path, "wb") as f:
+            content = await file.read()
+            await f.write(content)
+
+        logger.info(
+            f"🎤 Voice memo uploaded: {current_user.username} → {room} ({len(content)} bytes)"
+        )
+
+        return {
+            "filename": unique_filename,
+            "url": f"/api/voice-memos/{unique_filename}",
+            "size": len(content),
+        }
+    except Exception as e:
+        logger.error(f"❌ Failed to upload voice memo: {e}")
+        raise HTTPException(status_code=500, detail="Failed to upload voice memo")
+
+
+# Add endpoint to serve voice memos
+@api.get("/voice-memos/{filename}")
+async def get_voice_memo(filename: str):
+    """Serve a voice memo file"""
+    file_path = VOICE_MEMOS_DIR / filename
+
+    if not file_path.exists():
+        raise HTTPException(status_code=404, detail="Voice memo not found")
+
+    from fastapi.responses import FileResponse
+
+    return FileResponse(file_path, media_type="audio/webm")
+
+
 @api.get("/users")
 async def get_users(
     current_user: User = Depends(get_current_user),
@@ -489,11 +548,18 @@ async def get_messages(
         "messages": [
             {
                 "id": msg.id,
-                "content": decrypt_message(msg.content),
+                "content": (
+                    decrypt_message(msg.content)
+                    if msg.message_type == "text"
+                    else msg.content
+                ),
                 "sender_id": msg.sender_id,
                 "sender_username": msg.sender.username,
                 "timestamp": msg.timestamp.isoformat(),
                 "room": msg.room,
+                "message_type": msg.message_type,
+                "voice_memo_url": msg.voice_memo_url,
+                "voice_memo_duration": msg.voice_memo_duration,
             }
             for msg in reversed(messages)
         ],
@@ -625,8 +691,15 @@ async def send_message(sid, data):
         logger.warning(f"❌ User not found for sid: {sid}")
         return
 
-    message_content = data["message"]
-    encrypted_content = encrypt_message(message_content)
+    message_content = data.get("message", "")
+    message_type = data.get("message_type", "text")
+    voice_memo_url = data.get("voice_memo_url")
+    voice_memo_duration = data.get("voice_memo_duration")
+
+    if message_type == "text":
+        encrypted_content = encrypt_message(message_content)
+    else:
+        encrypted_content = message_content
 
     from database import async_session_maker
 
@@ -635,6 +708,9 @@ async def send_message(sid, data):
             content=encrypted_content,
             sender_id=user_data["user_id"],
             room=data.get("room", "general"),
+            message_type=message_type,
+            voice_memo_url=voice_memo_url,
+            voice_memo_duration=voice_memo_duration,
         )
         session.add(msg)
         await session.commit()
@@ -642,7 +718,12 @@ async def send_message(sid, data):
         await session.refresh(msg, ["sender"])
 
         room_display = data.get("room", "general")
-        logger.info(f"💬 {user_data['username']} → {room_display}")
+        if message_type == "voice_memo":
+            logger.info(
+                f"🎤 {user_data['username']} → {room_display}: [Voice Memo {voice_memo_duration}s]"
+            )
+        else:
+            logger.info(f"💬 {user_data['username']} → {room_display}")
 
         # Broadcast to all clients in this room
         await sio.emit(
@@ -656,8 +737,10 @@ async def send_message(sid, data):
                 "timestamp": msg.timestamp.isoformat(),
                 "sender_id": user_data["user_id"],
                 "room": msg.room,
+                "message_type": message_type,
+                "voice_memo_url": voice_memo_url,
+                "voice_memo_duration": voice_memo_duration,
             },
-            # room=data.get("room", "general"),
         )
 
 
@@ -732,8 +815,6 @@ async def ice_candidate(sid, data):
 app.include_router(api)
 
 if not os.environ.get("DEV_MODE") == "true":
-    BASE_DIR = Path(__file__).resolve().parent
-    FRONTEND_BUILD_DIR = BASE_DIR.parent / "frontend" / "build"
     if FRONTEND_BUILD_DIR.exists():
         app.mount(
             "/", StaticFiles(directory=FRONTEND_BUILD_DIR, html=True), name="frontend"

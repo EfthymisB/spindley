@@ -54,4 +54,17 @@ export const createDM = target_user_id =>
 export const markRoomAsRead = room_name =>
   api.post(`/messages/${encodeURIComponent(room_name)}/mark_read`)
 
+export const uploadVoiceMemo = (room, audioBlob) => {
+  const formData = new FormData()
+  formData.append('file', audioBlob, 'voice-memo.webm')
+  formData.append('room', room)
+
+  return api.post('/upload-voice-memo', formData, {
+    params: { room },
+    headers: {
+      'Content-Type': 'multipart/form-data'
+    }
+  })
+}
+
 export default api
