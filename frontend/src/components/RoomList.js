@@ -16,6 +16,7 @@ import {
   Plus
 } from 'lucide-react'
 import './RoomList.css'
+import { formatTimestamp } from './Utils'
 
 const RoomList = forwardRef(({ currentRoom, onRoomChange, userId }, ref) => {
   const [rooms, setRooms] = useState([])
@@ -201,27 +202,56 @@ const RoomList = forwardRef(({ currentRoom, onRoomChange, userId }, ref) => {
       )}
 
       <div className='rooms'>
-        {rooms.map(room => (
-          <div
-            key={room.id}
-            className={`room-item ${currentRoom === room.name ? 'active' : ''}`}
-            onClick={() => onRoomChange(room.name, room.display_name)}
-          >
-            <div className='room-info'>
-              <span className='room-icon'>
+        {rooms.length === 0 ? (
+          <div className='no-rooms'>
+            <p>No chats yet</p>
+            <p className='no-rooms-hint'>
+              Start a conversation using the buttons above
+            </p>
+          </div>
+        ) : (
+          rooms.map(room => (
+            <div
+              key={room.id}
+              className={`room-item ${
+                currentRoom === room.name ? 'active' : ''
+              }`}
+              onClick={() => onRoomChange(room.name, room.display_name)}
+            >
+              <div>
                 {room.room_type === 'dm' ? (
                   <User size={18} style={{ verticalAlign: 'middle' }} />
                 ) : (
                   <Component size={18} style={{ verticalAlign: 'middle' }} />
                 )}
-              </span>
-              <span className='room-name'>{room.display_name}</span>
+              </div>
+
+              <div className='room-content'>
+                <div className='room-header'>
+                  <span className='room-name'>{room.display_name}</span>
+                  {room.last_message_time && (
+                    <span className='room-timestamp'>
+                      {formatTimestamp(room.last_message_time)}
+                    </span>
+                  )}
+                </div>
+                <div className='room-preview'>
+                  {room.last_message_preview ? (
+                    <span className='preview-text'>
+                      {room.last_message_preview}
+                    </span>
+                  ) : (
+                    <span className='preview-text empty'>No messages yet</span>
+                  )}
+
+                  {room.unread_count > 0 && (
+                    <span className='unread-badge'>{room.unread_count}</span>
+                  )}
+                </div>
+              </div>
             </div>
-            {room.unread_count > 0 && (
-              <span className='unread-badge'>{room.unread_count}</span>
-            )}
-          </div>
-        ))}
+          ))
+        )}
       </div>
     </div>
   )

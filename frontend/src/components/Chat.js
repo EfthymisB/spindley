@@ -18,7 +18,8 @@ import {
   getMessages,
   markRoomAsRead,
   getAllUsersStatus,
-  uploadVoiceMemo
+  uploadVoiceMemo,
+  createDM
 } from '../services/api'
 import VoiceCall from './VoiceCall'
 import RoomList from './RoomList'
@@ -394,6 +395,25 @@ function Chat ({ username, userId, token, onLogout }) {
       alert('Failed to send voice memo')
     }
   }
+  const handleUserClick = async clickedUserId => {
+    // Don't allow clicking yourself
+    if (clickedUserId === userId) return
+
+    try {
+      const response = await createDM(clickedUserId)
+
+      // Refresh room list
+      if (roomListRef.current) {
+        await roomListRef.current.loadRooms()
+      }
+
+      // Switch to the DM
+      handleRoomChange(response.data.name, response.data.display_name)
+    } catch (err) {
+      console.error('Failed to create DM:', err)
+      alert('Failed to create direct message')
+    }
+  }
 
   const handleRoomChange = async (roomName, displayName) => {
     setCurrentRoom(roomName)
@@ -530,7 +550,13 @@ function Chat ({ username, userId, token, onLogout }) {
               return a.is_online ? -1 : 1
             })
             .map(user => (
-              <div key={user.id} className='user-item'>
+              <div
+                key={user.id}
+                className={`user-item ${user.id !== userId ? 'clickable' : ''}`}
+                onClick={() => handleUserClick(user.id)}
+                // style={{ cursor: user.id !== userId ? 'pointer' : 'default' }}
+                title={user.id !== userId ? `Message ${user.username}` : ''}
+              >
                 <span
                   className={`status-dot ${
                     user.is_online ? 'online' : 'offline'

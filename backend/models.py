@@ -58,6 +58,10 @@ class Room(Base):
     room_type = Column(String(20), nullable=False)  # 'group', 'dm'
     created_by = Column(Integer, ForeignKey("users.id"))
     created_at = Column(DateTime, default=datetime.utcnow)
+    last_message_id = Column(Integer, ForeignKey("messages.id"), nullable=True)
+    last_message = relationship(
+        "Message", foreign_keys=[last_message_id], post_update=True
+    )
     members = relationship("RoomMember", back_populates="room")
 
 

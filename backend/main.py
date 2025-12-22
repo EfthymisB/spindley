@@ -91,22 +91,6 @@ online_users: set = set()
 async def startup():
     await init_db()
 
-    # Create default general room if it doesn't exist
-    from database import async_session_maker
-
-    async with async_session_maker() as session:
-        result = await session.execute(select(Room).where(Room.name == "general"))
-        general_room = result.scalar_one_or_none()
-        if not general_room:
-            general_room = Room(
-                name="general",
-                room_type="group",
-                created_by=1,  # We'll assume first user or system
-            )
-            session.add(general_room)
-            await session.commit()
-            logger.info("Created default 'general' room")
-
     logger.info("=" * 60)
     logger.info("🚀 Chat App Server Started")
     logger.info("=" * 60)
@@ -169,6 +153,19 @@ async def register(user_data: UserCreate, session: AsyncSession = Depends(get_se
         session.add(new_user)
         await session.commit()
         await session.refresh(new_user)
+
+        # Check if this is the first user and create general room if needed
+        user_count_result = await session.execute(select(func.count(User.id)))
+        user_count = user_count_result.scalar()
+        if user_count == 1:
+            # First user - create general room
+            general_room = Room(
+                name="general", room_type="group", created_by=new_user.id
+            )
+            session.add(general_room)
+            await session.commit()
+            await session.refresh(general_room)
+            logger.info("✅ Created default 'general' room (first user)")
 
         # Add user to general room
         result = await session.execute(select(Room).where(Room.name == "general"))
@@ -256,7 +253,10 @@ async def get_rooms(
         select(Room)
         .join(RoomMember)
         .where(RoomMember.user_id == current_user.id)
-        .options(selectinload(Room.members))
+        .options(
+            selectinload(Room.members),
+            selectinload(Room.last_message).selectinload(Message.sender),
+        )
     )
     rooms = result.scalars().all()
 
@@ -286,6 +286,41 @@ async def get_rooms(
         unread_result = await session.execute(unread_query)
         unread_count = unread_result.scalar()
 
+        # Get last message preview from the relationship
+        last_message_preview = None
+        last_message_time = None
+
+        if room.last_message:
+            last_msg = room.last_message
+            last_message_time = last_msg.timestamp
+
+            # Create preview based on message type
+            if last_msg.message_type == "voice_memo":
+                preview_text = "🎤 Voice memo"
+            else:
+                # Decrypt if needed
+                content = (
+                    decrypt_message(last_msg.content)
+                    if last_msg.message_type == "text"
+                    else last_msg.content
+                )
+                # Truncate long messages
+                preview_text = content[:50] + "..." if len(content) > 50 else content
+
+            # Add sender name for group chats
+            if room.room_type == "group":
+                sender_name = last_msg.sender.username
+                if sender_name == current_user.username:
+                    last_message_preview = f"You: {preview_text}"
+                else:
+                    last_message_preview = f"{sender_name}: {preview_text}"
+            else:
+                # For DMs, just show the message
+                if last_msg.sender_id == current_user.id:
+                    last_message_preview = f"You: {preview_text}"
+                else:
+                    last_message_preview = preview_text
+
         # For DM rooms, get the other user's name
         display_name = room.name
         if room.room_type == "dm":
@@ -307,8 +342,14 @@ async def get_rooms(
                 "room_type": room.room_type,
                 "unread_count": unread_count,
                 "member_count": len(room.members),
+                "last_message_preview": last_message_preview,
+                "last_message_time": (
+                    last_message_time.isoformat() if last_message_time else None
+                ),
             }
         )
+
+    room_list.sort(key=lambda x: x["last_message_time"] or "", reverse=True)
 
     return room_list
 
@@ -695,6 +736,7 @@ async def send_message(sid, data):
     message_type = data.get("message_type", "text")
     voice_memo_url = data.get("voice_memo_url")
     voice_memo_duration = data.get("voice_memo_duration")
+    room_name = data.get("room", "general")
 
     if message_type == "text":
         encrypted_content = encrypt_message(message_content)
@@ -707,7 +749,7 @@ async def send_message(sid, data):
         msg = Message(
             content=encrypted_content,
             sender_id=user_data["user_id"],
-            room=data.get("room", "general"),
+            room=room_name,
             message_type=message_type,
             voice_memo_url=voice_memo_url,
             voice_memo_duration=voice_memo_duration,
@@ -716,6 +758,13 @@ async def send_message(sid, data):
         await session.commit()
         await session.refresh(msg)
         await session.refresh(msg, ["sender"])
+
+        # Update room's last_message_id
+        room_result = await session.execute(select(Room).where(Room.name == room_name))
+        room = room_result.scalar_one_or_none()
+        if room:
+            room.last_message_id = msg.id
+            await session.commit()
 
         room_display = data.get("room", "general")
         if message_type == "voice_memo":
