@@ -13,6 +13,7 @@ class User(Base):
     email = Column(String(100), unique=True, nullable=False)
     hashed_password = Column(String(255), nullable=False)
     created_at = Column(DateTime, default=datetime.utcnow)
+    avatar_url = Column(String(255), nullable=True)
     messages = relationship("Message", back_populates="sender")
     read_receipts = relationship("ReadReceipt", back_populates="user")
 

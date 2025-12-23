@@ -1,6 +1,7 @@
 import React, {
   useState,
   useEffect,
+  useRef,
   forwardRef,
   useImperativeHandle
 } from 'react'
@@ -9,7 +10,7 @@ import {
   MessageSquarePlus,
   Users,
   Component,
-  Hash,
+  AudioLines,
   User,
   X,
   Check,
@@ -27,19 +28,26 @@ const RoomList = forwardRef(({ currentRoom, onRoomChange, userId }, ref) => {
   const [groupName, setGroupName] = useState('')
   const [loading, setLoading] = useState(true)
 
+  const isLoadingRef = useRef(false)
+
   useEffect(() => {
     loadRooms()
     loadUsers()
   }, [])
 
   const loadRooms = async () => {
+    if (isLoadingRef.current) return
+
     try {
+      isLoadingRef.current = true
       const response = await getRooms()
       setRooms(response.data)
       setLoading(false)
     } catch (err) {
       console.error('Failed to load rooms:', err)
       setLoading(false)
+    } finally {
+      isLoadingRef.current = false
     }
   }
 
@@ -239,6 +247,15 @@ const RoomList = forwardRef(({ currentRoom, onRoomChange, userId }, ref) => {
                   {room.last_message_preview ? (
                     <span className='preview-text'>
                       {room.last_message_preview}
+                      {room.last_message_type === 'voice_memo' ? (
+                        <AudioLines
+                          size={18}
+                          style={{
+                            verticalAlign: 'middle',
+                            paddingLeft: '0.5rem'
+                          }}
+                        />
+                      ) : null}
                     </span>
                   ) : (
                     <span className='preview-text empty'>No messages yet</span>

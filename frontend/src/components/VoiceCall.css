@@ -77,3 +77,31 @@
   border-radius: 5px;
   text-align: center;
 }
+
+.ringing-icon {
+  animation: ring 1s ease-in-out infinite;
+}
+
+@keyframes ring {
+  0%,
+  100% {
+    transform: rotate(-15deg);
+  }
+  50% {
+    transform: rotate(15deg);
+  }
+}
+
+.call-icon-active.ringing {
+  animation: pulse-phone 1s infinite;
+}
+
+.call-actions {
+  display: flex;
+  gap: 0.5rem;
+  width: 100%;
+}
+
+.call-actions button {
+  flex: 1;
+}

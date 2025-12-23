@@ -45,6 +45,8 @@ export const getUsers = () => api.get('/users')
 
 export const getAllUsersStatus = () => api.get('/all-users-status')
 
+export const getCurrentUser = () => api.get('/users/me')
+
 export const createRoom = (name, room_type, member_ids) =>
   api.post('/rooms', { name, room_type, member_ids })
 
@@ -61,6 +63,17 @@ export const uploadVoiceMemo = (room, audioBlob) => {
 
   return api.post('/upload-voice-memo', formData, {
     params: { room },
+    headers: {
+      'Content-Type': 'multipart/form-data'
+    }
+  })
+}
+
+export const uploadAvatar = imageFile => {
+  const formData = new FormData()
+  formData.append('file', imageFile)
+
+  return api.post('/upload-avatar', formData, {
     headers: {
       'Content-Type': 'multipart/form-data'
     }

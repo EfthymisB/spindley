@@ -1,5 +1,5 @@
 import React, { useState, useRef } from 'react'
-import { Play, Pause, Mic } from 'lucide-react'
+import { Play, Pause, AudioLines } from 'lucide-react'
 import './VoiceMemoRecorder.css'
 
 function VoiceMemoPlayer ({ voiceMemoUrl, duration, isOwnMessage }) {
@@ -68,7 +68,7 @@ function VoiceMemoPlayer ({ voiceMemoUrl, duration, isOwnMessage }) {
           <div className='waveform-bar'></div>
         </div> */}
       </div>
-      <Mic size={20} style={{ verticalAlign: 'middle' }} />
+      <AudioLines size={20} style={{ verticalAlign: 'middle' }} />
     </div>
   )
 }

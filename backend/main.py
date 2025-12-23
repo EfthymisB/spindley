@@ -1,4 +1,6 @@
+import io
 import os
+
 from pathlib import Path
 from datetime import timedelta
 from typing import Dict, List
@@ -19,16 +21,19 @@ import socketio
 import aiofiles
 import uuid
 
+from PIL import Image
+
 from fastapi import FastAPI, APIRouter, Depends, HTTPException, status, File, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.middleware.trustedhost import TrustedHostMiddleware
+from fastapi.responses import FileResponse
 from fastapi.security import OAuth2PasswordRequestForm
 from fastapi.staticfiles import StaticFiles
 
-from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy import select, and_, or_, func
-from sqlalchemy.orm import selectinload
 from pydantic import BaseModel
+from sqlalchemy import select, and_, or_, func
+from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm import selectinload
 
 from database import init_db, get_session
 from models import User, Message, Room, RoomMember
@@ -46,6 +51,9 @@ FRONTEND_BUILD_DIR = BASE_DIR.parent / "frontend" / "build"
 # Add after BASE_DIR definition
 VOICE_MEMOS_DIR = BASE_DIR / "voice_memos"
 VOICE_MEMOS_DIR.mkdir(exist_ok=True)
+
+AVATARS_DIR = BASE_DIR / "avatars"
+AVATARS_DIR.mkdir(exist_ok=True)
 
 # Environment configuration
 ALLOWED_ORIGINS = os.getenv("ALLOWED_ORIGINS").split(",")
@@ -239,6 +247,7 @@ async def read_users_me(current_user: User = Depends(get_current_user)):
         "id": current_user.id,
         "username": current_user.username,
         "email": current_user.email,
+        "avatar_url": current_user.avatar_url,
     }
 
 
@@ -289,14 +298,15 @@ async def get_rooms(
         # Get last message preview from the relationship
         last_message_preview = None
         last_message_time = None
+        last_message_type = None
 
         if room.last_message:
             last_msg = room.last_message
             last_message_time = last_msg.timestamp
-
+            last_message_type = last_msg.message_type
             # Create preview based on message type
             if last_msg.message_type == "voice_memo":
-                preview_text = "🎤 Voice memo"
+                preview_text = "Voice memo"
             else:
                 # Decrypt if needed
                 content = (
@@ -343,6 +353,7 @@ async def get_rooms(
                 "unread_count": unread_count,
                 "member_count": len(room.members),
                 "last_message_preview": last_message_preview,
+                "last_message_type": last_message_type,
                 "last_message_time": (
                     last_message_time.isoformat() if last_message_time else None
                 ),
@@ -539,6 +550,7 @@ async def get_all_users_status(
             "id": user.id,
             "username": user.username,
             "is_online": user.username in online_users,
+            "avatar_url": user.avatar_url,
         }
         for user in all_users
     ]
@@ -648,6 +660,74 @@ async def mark_room_as_read(
     return {"status": "success"}
 
 
+@api.post("/upload-avatar")
+async def upload_avatar(
+    file: UploadFile = File(...),
+    current_user: User = Depends(get_current_user),
+    session: AsyncSession = Depends(get_session),
+):
+    """Upload user avatar"""
+    try:
+        # Validate file type
+        if not file.content_type.startswith("image/"):
+            raise HTTPException(status_code=400, detail="File must be an image")
+
+        # Read and process image
+        content = await file.read()
+        image = Image.open(io.BytesIO(content))
+
+        # Resize to 200x200 (or whatever size you want)
+        image = image.convert("RGB")
+        image.thumbnail((200, 200), Image.Resampling.LANCZOS)
+
+        # Save with unique filename
+        filename = f"{current_user.id}_{uuid.uuid4().hex[:8]}.jpg"
+        file_path = AVATARS_DIR / filename
+
+        # Save processed image
+        image.save(file_path, "JPEG", quality=85)
+
+        # Delete old avatar if exists
+        if current_user.avatar_url:
+            old_filename = current_user.avatar_url.split("/")[-1]
+            old_path = AVATARS_DIR / old_filename
+            if old_path.exists():
+                old_path.unlink()
+
+        # Update user's avatar_url
+        avatar_url = f"/api/avatars/{filename}"
+        current_user.avatar_url = avatar_url
+        await session.commit()
+
+        logger.info(f"📸 Avatar uploaded: {current_user.username}")
+
+        await sio.emit(
+            "avatar_updated",
+            {
+                "user_id": current_user.id,
+                "username": current_user.username,
+                "avatar_url": avatar_url,
+            },
+        )
+
+        return {"avatar_url": avatar_url, "message": "Avatar uploaded successfully"}
+    except Exception as e:
+        logger.error(f"❌ Failed to upload avatar: {e}")
+        raise HTTPException(status_code=500, detail="Failed to upload avatar")
+
+
+# Add endpoint to serve avatars
+@api.get("/avatars/{filename}")
+async def get_avatar(filename: str):
+    """Serve an avatar file"""
+    file_path = AVATARS_DIR / filename
+
+    if not file_path.exists():
+        raise HTTPException(status_code=404, detail="Avatar not found")
+
+    return FileResponse(file_path, media_type="image/jpeg")
+
+
 # Socket.IO events
 @sio.event
 async def connect(sid, environ, auth):
@@ -666,7 +746,6 @@ async def disconnect(sid):
         username = user_data["username"]
         online_users.discard(username)
 
-        # Get all users and update status
         from database import async_session_maker
 
         async with async_session_maker() as session:
@@ -678,6 +757,7 @@ async def disconnect(sid):
                     "id": user.id,
                     "username": user.username,
                     "is_online": user.username in online_users,
+                    "avatar_url": user.avatar_url,
                 }
                 for user in all_users
             ]
@@ -717,6 +797,7 @@ async def join_room(sid, data):
                 "id": user.id,
                 "username": user.username,
                 "is_online": user.username in online_users,
+                "avatar_url": user.avatar_url,
             }
             for user in all_users
         ]
@@ -848,6 +929,99 @@ async def accept_call(sid, data):
         {"signal": data.get("signal"), "from_sid": sid},
         room=target_sid,
     )
+
+
+@sio.event
+async def call_declined(sid, data):
+    target_sid = data.get("target_sid")
+    username = data.get("username")
+    logger.info(f"📞 {username} declined call")
+
+    await sio.emit("call_declined", {"username": username}, room=target_sid)
+
+
+@sio.event
+async def call_missed(sid, data):
+    """Handle missed call and send notification message"""
+    from_username = data.get("from_username")
+    to_username = data.get("to_username")
+
+    logger.info(f"📞 Missed call: {from_username} → {to_username}")
+
+    # Find the users
+    from database import async_session_maker
+
+    async with async_session_maker() as session:
+        from_user_result = await session.execute(
+            select(User).where(User.username == from_username)
+        )
+        to_user_result = await session.execute(
+            select(User).where(User.username == to_username)
+        )
+
+        from_user = from_user_result.scalar_one_or_none()
+        to_user = to_user_result.scalar_one_or_none()
+
+        if not from_user or not to_user:
+            return
+
+        # Get or create DM room
+        dm_name = f"dm_{min(from_user.id, to_user.id)}_{max(from_user.id, to_user.id)}"
+        room_result = await session.execute(select(Room).where(Room.name == dm_name))
+        room = room_result.scalar_one_or_none()
+
+        if not room:
+            # Create DM room if doesn't exist
+            room = Room(name=dm_name, room_type="dm", created_by=from_user.id)
+            session.add(room)
+            await session.flush()
+
+            session.add(RoomMember(room_id=room.id, user_id=from_user.id))
+            session.add(RoomMember(room_id=room.id, user_id=to_user.id))
+            await session.commit()
+            await session.refresh(room)
+
+        # Create missed call message
+        missed_call_msg = Message(
+            content=f"📞 Missed call from {from_username}",
+            sender_id=from_user.id,
+            room=dm_name,
+            message_type="system",  # New message type for system messages
+        )
+        session.add(missed_call_msg)
+        await session.commit()
+        await session.refresh(missed_call_msg)
+        await session.refresh(missed_call_msg, ["sender"])
+
+        # Update room's last message
+        room.last_message_id = missed_call_msg.id
+        await session.commit()
+
+        # Broadcast the missed call message
+        await sio.emit(
+            "new_message",
+            {
+                "id": missed_call_msg.id,
+                "username": from_username,
+                "sender_username": from_username,
+                "message": missed_call_msg.content,
+                "content": missed_call_msg.content,
+                "timestamp": missed_call_msg.timestamp.isoformat(),
+                "sender_id": from_user.id,
+                "room": dm_name,
+                "message_type": "system",
+            },
+        )
+
+    # Notify caller
+    await sio.emit("call_missed", {"username": to_username}, room=sid)
+
+
+@sio.event
+async def call_ended(sid):
+    """Notify other party that call ended"""
+    # Broadcast to all except sender
+    await sio.emit("call_ended", room=sid, skip_sid=sid)
 
 
 @sio.event

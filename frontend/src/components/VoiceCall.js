@@ -1,14 +1,25 @@
 import React, { useRef, useEffect, useState } from 'react'
 import Peer from 'simple-peer'
-import { Phone, PhoneOff, PhoneIncoming, PhoneOutgoing } from 'lucide-react'
+import {
+  Phone,
+  PhoneOff,
+  PhoneOutgoing,
+  PhoneMissed,
+  PhoneIncoming
+} from 'lucide-react'
 import './VoiceCall.css'
 
 function VoiceCall ({ socket, username, userId }) {
   const [inCall, setInCall] = useState(false)
   const [incomingCall, setIncomingCall] = useState(null)
   const [targetUser, setTargetUser] = useState('')
+  const [callStatus, setCallStatus] = useState('')
+
   const peerRef = useRef(null)
-  const streamRef = useRef(null)
+  const userAudio = useRef(null)
+  // const streamRef = useRef(null)
+  const callTimeoutRef = useRef(null)
+  const CALL_TIMEOUT_MS = 15000
 
   useEffect(() => {
     if (!socket) return
@@ -16,13 +27,48 @@ function VoiceCall ({ socket, username, userId }) {
     socket.on('incoming_call', data => {
       console.log('Incoming call from:', data.from_username)
       setIncomingCall(data)
+
+      callTimeoutRef.current = setTimeout(() => {
+        if (incomingCall) {
+          declineCall()
+          socket.emit('call_missed', {
+            from_username: data.from_username,
+            to_username: username
+          })
+        }
+      }, CALL_TIMEOUT_MS)
     })
 
     socket.on('call_accepted', data => {
       console.log('Call accepted')
+      clearTimeout(callTimeoutRef.current)
+      setCallStatus('connecting')
       if (peerRef.current) {
         peerRef.current.signal(data.signal)
       }
+    })
+
+    socket.on('call_declined', data => {
+      console.log('Call declined')
+      clearTimeout(callTimeoutRef.current)
+      setCallStatus('')
+      setInCall(false)
+      alert(`${data.username} declined your call`)
+      cleanup()
+    })
+
+    socket.on('call_missed', data => {
+      console.log('Call was missed')
+      clearTimeout(callTimeoutRef.current)
+      setCallStatus('')
+      setInCall(false)
+      alert(`${data.username} didn't answer`)
+      cleanup()
+    })
+
+    socket.on('call_ended', () => {
+      console.log('Call ended by other party')
+      endCall()
     })
 
     socket.on('ice_candidate', data => {
@@ -34,12 +80,30 @@ function VoiceCall ({ socket, username, userId }) {
     return () => {
       socket.off('incoming_call')
       socket.off('call_accepted')
-      socket.off('ice_candidate')
+      socket.off('call_declined')
+      socket.off('call_missed')
+      socket.off('call_ended')
+      if (callTimeoutRef.current) {
+        clearTimeout(callTimeoutRef.current)
+      }
     }
-  }, [socket])
+  }, [socket, incomingCall, username])
+
+  const cleanup = () => {
+    if (peerRef.current) {
+      peerRef.current.destroy()
+      peerRef.current = null
+    }
+    if (userAudio.current && userAudio.current.srcObject) {
+      userAudio.current.srcObject.getTracks().forEach(track => track.stop())
+    }
+  }
 
   const startCall = async targetUsername => {
+    if (!targetUsername.trim()) return
+
     try {
+      setCallStatus('ringing')
       const stream = await navigator.mediaDevices.getUserMedia({
         audio: {
           echoCancellation: true,
@@ -48,7 +112,11 @@ function VoiceCall ({ socket, username, userId }) {
         }
       })
 
-      streamRef.current = stream
+      if (userAudio.current) {
+        userAudio.current.srcObject = stream
+      }
+
+      // streamRef.current = stream
 
       const peer = new Peer({
         initiator: true,
@@ -71,6 +139,7 @@ function VoiceCall ({ socket, username, userId }) {
 
       peer.on('stream', remoteStream => {
         console.log('Received remote stream')
+        setCallStatus('connected')
         const audio = new Audio()
         audio.srcObject = remoteStream
         audio.play()
@@ -83,8 +152,21 @@ function VoiceCall ({ socket, username, userId }) {
 
       peerRef.current = peer
       setInCall(true)
+      setTargetUser('')
+
+      callTimeoutRef.current = setTimeout(() => {
+        if (callStatus !== 'connected') {
+          socket.emit('call_missed', {
+            from_username: username,
+            to_username: targetUsername
+          })
+          alert('Call timeout - no answer')
+          endCall()
+        }
+      }, CALL_TIMEOUT_MS)
     } catch (err) {
       console.error('Failed to start call:', err)
+      setCallStatus('')
       alert('Could not access microphone. Please check permissions.')
     }
   }
@@ -99,7 +181,10 @@ function VoiceCall ({ socket, username, userId }) {
         }
       })
 
-      streamRef.current = stream
+      // streamRef.current = stream
+      if (userAudio.current) {
+        userAudio.current.srcObject = stream
+      }
 
       const peer = new Peer({
         initiator: false,
@@ -122,6 +207,7 @@ function VoiceCall ({ socket, username, userId }) {
 
       peer.on('stream', remoteStream => {
         console.log('Received remote stream')
+        setCallStatus('connected')
         const audio = new Audio()
         audio.srcObject = remoteStream
         audio.play()
@@ -142,22 +228,41 @@ function VoiceCall ({ socket, username, userId }) {
     }
   }
 
+  const declineCall = () => {
+    clearTimeout(callTimeoutRef.current)
+
+    if (incomingCall) {
+      socket.emit('call_declined', {
+        target_sid: incomingCall.from_sid,
+        username: username
+      })
+    }
+
+    setIncomingCall(null)
+  }
+
   const endCall = () => {
-    if (peerRef.current) {
-      peerRef.current.destroy()
-      peerRef.current = null
-    }
-    if (streamRef.current) {
-      streamRef.current.getTracks().forEach(track => track.stop())
-      streamRef.current = null
-    }
+    clearTimeout(callTimeoutRef.current)
+
+    socket.emit('call_ended')
+
+    cleanup()
     setInCall(false)
+    setCallStatus('')
     setIncomingCall(null)
   }
 
   return (
     <div className='voice-call'>
-      <h4>Voice Calls</h4>
+      <h4>
+        <Phone
+          size={16}
+          style={{ marginRight: '0.5rem', verticalAlign: 'middle' }}
+        />
+        Voice Calls
+      </h4>
+
+      <audio ref={userAudio} muted />
 
       {!inCall && !incomingCall && (
         <div className='call-controls'>
@@ -172,15 +277,21 @@ function VoiceCall ({ socket, username, userId }) {
             disabled={!targetUser.trim()}
             className='call-button'
           >
-            <PhoneOutgoing size={16} /> Call
+            <PhoneOutgoing
+              size={16}
+              style={{ verticalAlign: 'middle', paddingRight: '0.5rem' }}
+            />
+            Call
           </button>
         </div>
       )}
 
       {incomingCall && !inCall && (
         <div className='incoming-call'>
+          <PhoneIncoming size={20} className='ringing-icon' />
+
           <p>{incomingCall.from_username} is calling...</p>
-          <div className='call-buttons'>
+          <div className='call-actions'>
             <button onClick={acceptCall} className='accept-button'>
               <Phone size={16} />
             </button>
@@ -196,8 +307,18 @@ function VoiceCall ({ socket, username, userId }) {
 
       {inCall && (
         <div className='active-call'>
-          <Phone size={20} style={{ verticalAlign: 'middle' }} />
-          <p>In call...</p>
+          <Phone
+            size={20}
+            style={{ verticalAlign: 'middle' }}
+            className={`call-icon-active ${
+              callStatus === 'ringing' ? 'ringing' : ''
+            }`}
+          />
+          <p>
+            {callStatus === 'ringing' && 'Calling...'}
+            {callStatus === 'connecting' && 'Connecting...'}
+            {callStatus === 'connected' && 'In call'}
+          </p>
           <button onClick={endCall} className='end-call-button'>
             <PhoneOff size={16} style={{ verticalAlign: 'middle' }} />
           </button>
