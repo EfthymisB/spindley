@@ -1,20 +1,22 @@
 import React, {
-  useState,
-  useEffect,
-  useRef,
   forwardRef,
-  useImperativeHandle
+  useEffect,
+  useImperativeHandle,
+  useRef,
+  useState
 } from 'react'
 import { getRooms, getUsers, createRoom, createDM } from '../services/api'
 import {
-  MessageSquarePlus,
-  Users,
-  Component,
   AudioLines,
-  User,
-  X,
   Check,
-  Plus
+  Component,
+  Image,
+  MessageSquarePlus,
+  Plus,
+  User,
+  Users,
+  Video,
+  X
 } from 'lucide-react'
 import './RoomList.css'
 import { formatTimestamp } from './Utils'
@@ -249,6 +251,22 @@ const RoomList = forwardRef(({ currentRoom, onRoomChange, userId }, ref) => {
                       {room.last_message_preview}
                       {room.last_message_type === 'voice_memo' ? (
                         <AudioLines
+                          size={18}
+                          style={{
+                            verticalAlign: 'middle',
+                            paddingLeft: '0.5rem'
+                          }}
+                        />
+                      ) : room.last_message_type === 'image' ? (
+                        <Image
+                          size={18}
+                          style={{
+                            verticalAlign: 'middle',
+                            paddingLeft: '0.5rem'
+                          }}
+                        />
+                      ) : room.last_message_type === 'video' ? (
+                        <Video
                           size={18}
                           style={{
                             verticalAlign: 'middle',

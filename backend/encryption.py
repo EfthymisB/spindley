@@ -1,35 +1,31 @@
-import os
 import base64
+import os
 
 from cryptography.fernet import Fernet
 
 from logger import logger
 
-# Feature flag - set to False during development
-ENCRYPTION_ENABLED = os.getenv("ENABLE_ENCRYPTION", "false").lower() == "true"
-
-# Generate or load encryption key
-# FIXME:In production, store this in environment variable or secure key management
+ENCRYPTION_ENABLED = os.getenv("ENABLE_ENCRYPTION") == "true"
 ENCRYPTION_KEY = os.getenv("ENCRYPTION_KEY")
 
 if ENCRYPTION_ENABLED:
-    if not ENCRYPTION_KEY:
-        # Generate a key - SAVE THIS SOMEWHERE SAFE!
-        key = Fernet.generate_key()
-        logger.info("=" * 60)
-        logger.info("GENERATED NEW ENCRYPTION KEY - SAVE THIS!")
-        logger.info(f"ENCRYPTION_KEY={key.decode()}")
-        logger.info("=" * 60)
-        cipher = Fernet(key)
-    else:
-        cipher = Fernet(ENCRYPTION_KEY.encode())
+    cipher = Fernet(ENCRYPTION_KEY.encode())
 else:
     cipher = None
 
 
+def is_encryption_enabled() -> bool:
+    return ENCRYPTION_ENABLED
+
+
+def get_encryption_status() -> dict:
+    """Return encryption status for debugging"""
+    return {"enabled": ENCRYPTION_ENABLED, "key_configured": ENCRYPTION_KEY is not None}
+
+
 def encrypt_message(content: str) -> str:
     """Encrypt message content if encryption is enabled"""
-    if not ENCRYPTION_ENABLED or not cipher:
+    if not is_encryption_enabled():
         return content
 
     try:
@@ -42,7 +38,7 @@ def encrypt_message(content: str) -> str:
 
 def decrypt_message(encrypted_content: str) -> str:
     """Decrypt message content if encryption is enabled"""
-    if not ENCRYPTION_ENABLED or not cipher:
+    if not is_encryption_enabled():
         return encrypted_content
 
     try:
@@ -54,6 +50,11 @@ def decrypt_message(encrypted_content: str) -> str:
         return encrypted_content
 
 
-def get_encryption_status() -> dict:
-    """Return encryption status for debugging"""
-    return {"enabled": ENCRYPTION_ENABLED, "key_configured": ENCRYPTION_KEY is not None}
+def encrypt_file(file_data: bytes) -> bytes:
+    """Encrypt file data"""
+    return cipher.encrypt(file_data)
+
+
+def decrypt_file(encrypted_data: bytes) -> bytes:
+    """Decrypt file data"""
+    return cipher.decrypt(encrypted_data)

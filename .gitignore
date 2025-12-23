@@ -1,24 +1,25 @@
 # Python
 __pycache__/
-*.py[cod]
-*$py.class
-*.so
 .Python
-backend/venv/
-backend/env/
-backend/voice_memos/
-backend/avatars/
 *.egg-info/
-dist/
+*.py[cod]
+*.so
+*$py.class
+backend/avatars/
+backend/env/
+backend/media/
+backend/venv/
+backend/voice_memos/
 build/
+dist/
 
 # Node
-frontend/node_modules/
-frontend/build/
-frontend/.env.local
 frontend/.env.development.local
-frontend/.env.test.local
+frontend/.env.local
 frontend/.env.production.local
+frontend/.env.test.local
+frontend/build/
+frontend/node_modules/
 
 # Logs
 *.log
@@ -27,10 +28,10 @@ yarn-debug.log*
 yarn-error.log*
 
 # IDEs
-.vscode/
 .idea/
-*.swp
+.vscode/
 *.swo
+*.swp
 *~
 
 # OS

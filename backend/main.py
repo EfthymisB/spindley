@@ -1,5 +1,7 @@
 import io
+import mimetypes
 import os
+import uuid
 
 from pathlib import Path
 from datetime import timedelta
@@ -10,16 +12,17 @@ from dotenv import load_dotenv
 load_dotenv()
 
 from encryption import (
-    encrypt_message,
+    decrypt_file,
     decrypt_message,
+    encrypt_file,
+    encrypt_message,
     get_encryption_status,
-    ENCRYPTION_ENABLED,
+    is_encryption_enabled,
 )
 from logger import logger
 
 import socketio
 import aiofiles
-import uuid
 
 from PIL import Image
 
@@ -48,12 +51,21 @@ from auth import (
 BASE_DIR = Path(__file__).resolve().parent
 FRONTEND_BUILD_DIR = BASE_DIR.parent / "frontend" / "build"
 
-# Add after BASE_DIR definition
 VOICE_MEMOS_DIR = BASE_DIR / "voice_memos"
 VOICE_MEMOS_DIR.mkdir(exist_ok=True)
 
 AVATARS_DIR = BASE_DIR / "avatars"
 AVATARS_DIR.mkdir(exist_ok=True)
+
+MEDIA_DIR = BASE_DIR / "media"
+MEDIA_DIR.mkdir(exist_ok=True)
+
+# Get settings from environment
+MAX_FILE_SIZE_MB = int(os.getenv("MAX_FILE_SIZE_MB", "50"))
+MAX_FILE_SIZE_BYTES = MAX_FILE_SIZE_MB * 1024 * 1024
+
+ALLOWED_IMAGE_TYPES = set(os.getenv("ALLOWED_IMAGE_TYPES", "").split(","))
+ALLOWED_VIDEO_TYPES = set(os.getenv("ALLOWED_VIDEO_TYPES", "").split(","))
 
 # Environment configuration
 ALLOWED_ORIGINS = os.getenv("ALLOWED_ORIGINS").split(",")
@@ -102,7 +114,9 @@ async def startup():
     logger.info("=" * 60)
     logger.info("🚀 Chat App Server Started")
     logger.info("=" * 60)
-    logger.info(f"Encryption: {'✅ Enabled' if ENCRYPTION_ENABLED else '❌ Disabled'}")
+    logger.info(
+        f"Encryption: {'✅ Enabled' if is_encryption_enabled() else '❌ Disabled'}"
+    )
     logger.info(f"Log Level: {LOG_LEVEL}")
     logger.info(f"Verbose: {VERBOSE_LOGGING}")
     logger.info(f"Allowed Origins: {', '.join(ALLOWED_ORIGINS)}")
@@ -489,20 +503,25 @@ async def upload_voice_memo(
             file.filename.split(".")[-1] if "." in file.filename else "webm"
         )
         unique_filename = f"{uuid.uuid4()}.{file_extension}"
-        file_path = VOICE_MEMOS_DIR / unique_filename
+        encrypted_filename = f"{unique_filename}.enc"
+        file_path = VOICE_MEMOS_DIR / encrypted_filename
 
-        # Save file
-        async with aiofiles.open(file_path, "wb") as f:
-            content = await file.read()
-            await f.write(content)
+        content = await file.read()
 
-        logger.info(
-            f"🎤 Voice memo uploaded: {current_user.username} → {room} ({len(content)} bytes)"
-        )
+        # Encrypt if enabled
+        if is_encryption_enabled():
+            encrypted_content = encrypt_file(content)
+            async with aiofiles.open(file_path, "wb") as f:
+                await f.write(encrypted_content)
+            logger.info(f"🔐 Voice memo encrypted: {current_user.username} → {room}")
+        else:
+            async with aiofiles.open(file_path, "wb") as f:
+                await f.write(content)
+            logger.info(f"🎤 Voice memo uploaded: {current_user.username} → {room}")
 
         return {
-            "filename": unique_filename,
-            "url": f"/api/voice-memos/{unique_filename}",
+            "filename": encrypted_filename,
+            "url": f"/api/voice-memos/{encrypted_filename}",
             "size": len(content),
         }
     except Exception as e:
@@ -513,15 +532,29 @@ async def upload_voice_memo(
 # Add endpoint to serve voice memos
 @api.get("/voice-memos/{filename}")
 async def get_voice_memo(filename: str):
-    """Serve a voice memo file"""
+    """Serve a voice memo file (encrypted)"""
     file_path = VOICE_MEMOS_DIR / filename
 
     if not file_path.exists():
         raise HTTPException(status_code=404, detail="Voice memo not found")
 
-    from fastapi.responses import FileResponse
+    try:
+        async with aiofiles.open(file_path, "rb") as f:
+            encrypted_content = await f.read()
 
-    return FileResponse(file_path, media_type="audio/webm")
+        # Decrypt if encryption is enabled
+        if is_encryption_enabled():
+            content = decrypt_file(encrypted_content)
+        else:
+            content = encrypted_content
+
+        from fastapi.responses import Response
+
+        return Response(content=content, media_type="audio/webm")
+
+    except Exception as e:
+        logger.error(f"❌ Failed to serve voice memo: {e}")
+        raise HTTPException(status_code=500, detail="Failed to load voice memo")
 
 
 @api.get("/users")
@@ -564,38 +597,32 @@ async def get_messages(
     current_user: User = Depends(get_current_user),
     session: AsyncSession = Depends(get_session),
 ):
-    # Get the room to find last_read_message_id
-    room_result = await session.execute(select(Room).where(Room.name == room))
-    room_obj = room_result.scalar_one_or_none()
-
-    last_read_message_id = None
-    if room_obj:
-        # Get current user's last read message in this room
-        member_result = await session.execute(
-            select(RoomMember).where(
-                and_(
-                    RoomMember.room_id == room_obj.id,
-                    RoomMember.user_id == current_user.id,
-                )
-            )
-        )
-        member = member_result.scalar_one_or_none()
-        if member:
-            last_read_message_id = member.last_read_message_id
-
-    # Build query with optional "before" filter
     query = (
         select(Message)
         .options(selectinload(Message.sender))
         .where(Message.room == room)
+        .order_by(Message.timestamp.desc())
+        .limit(limit)
     )
 
     if before:
         query = query.where(Message.id < before)
-    query = query.order_by(Message.timestamp.desc()).limit(limit)
 
     result = await session.execute(query)
     messages = result.scalars().all()
+
+    last_read_result = await session.execute(
+        select(RoomMember.last_read_message_id)
+        .join(Room)
+        .where(
+            and_(
+                Room.name == room,
+                RoomMember.user_id == current_user.id,
+                RoomMember.room_id == Room.id,
+            )
+        )
+    )
+    last_read_message_id = last_read_result.scalar_one_or_none()
 
     return {
         "messages": [
@@ -613,11 +640,17 @@ async def get_messages(
                 "message_type": msg.message_type,
                 "voice_memo_url": msg.voice_memo_url,
                 "voice_memo_duration": msg.voice_memo_duration,
+                "media_url": msg.media_url,  # Add these
+                "media_thumbnail_url": msg.media_thumbnail_url,
+                "media_width": msg.media_width,
+                "media_height": msg.media_height,
+                "media_size": msg.media_size,
+                "media_filename": msg.media_filename,
             }
             for msg in reversed(messages)
         ],
         "last_read_message_id": last_read_message_id,
-        "has_more": len(messages) == limit,  # Hint if there are more messages
+        "has_more": len(messages) == limit,
     }
 
 
@@ -714,6 +747,146 @@ async def upload_avatar(
     except Exception as e:
         logger.error(f"❌ Failed to upload avatar: {e}")
         raise HTTPException(status_code=500, detail="Failed to upload avatar")
+
+
+@api.post("/upload-media")
+async def upload_media(
+    room: str,
+    file: UploadFile = File(...),
+    current_user: User = Depends(get_current_user),
+):
+    """Upload an image or video file"""
+    try:
+        # Validate file type
+        file_type = file.content_type
+
+        is_image = file_type in ALLOWED_IMAGE_TYPES
+        is_video = file_type in ALLOWED_VIDEO_TYPES
+
+        if not (is_image or is_video):
+            raise HTTPException(
+                status_code=400,
+                detail=f"File type {file_type} not allowed. Allowed types: images (jpeg, png, gif, webp) and videos (mp4, webm, mov)",
+            )
+
+        # Read file
+        content = await file.read()
+        file_size = len(content)
+
+        # Validate file size
+        if file_size > MAX_FILE_SIZE_BYTES:
+            raise HTTPException(
+                status_code=400,
+                detail=f"File too large. Maximum size: {MAX_FILE_SIZE_MB}MB",
+            )
+
+        # Generate unique filename
+        file_extension = mimetypes.guess_extension(file_type) or ".bin"
+        unique_filename = f"{uuid.uuid4().hex}{file_extension}"
+        encrypted_filename = f"{unique_filename}.enc"
+        file_path = MEDIA_DIR / encrypted_filename
+
+        # Process based on type
+        media_width = None
+        media_height = None
+        thumbnail_url = None
+
+        if is_image:
+            # Get image dimensions
+            image = Image.open(io.BytesIO(content))
+            media_width, media_height = image.size
+
+            # Create thumbnail (max 300x300)
+            image.thumbnail((300, 300), Image.Resampling.LANCZOS)
+            thumb_io = io.BytesIO()
+            image.save(thumb_io, format="JPEG", quality=85)
+            thumb_data = thumb_io.getvalue()
+
+            # Save encrypted thumbnail
+            thumb_filename = f"{uuid.uuid4().hex}_thumb.jpg.enc"
+            thumb_path = MEDIA_DIR / thumb_filename
+
+            if is_encryption_enabled():
+                encrypted_thumb = encrypt_file(thumb_data)
+                async with aiofiles.open(thumb_path, "wb") as f:
+                    await f.write(encrypted_thumb)
+            else:
+                async with aiofiles.open(thumb_path, "wb") as f:
+                    await f.write(thumb_data)
+
+            thumbnail_url = f"/api/media/{thumb_filename}"
+
+        elif is_video:
+            # For videos, you could generate thumbnail using ffmpeg
+            # For now, we'll skip thumbnail generation
+            # You can add ffmpeg support later if needed
+            pass
+
+        # Encrypt and save file
+        if is_encryption_enabled():
+            encrypted_content = encrypt_file(content)
+            async with aiofiles.open(file_path, "wb") as f:
+                await f.write(encrypted_content)
+            logger.info(
+                f"🔐 Media encrypted and saved: {current_user.username} → {room}"
+            )
+        else:
+            async with aiofiles.open(file_path, "wb") as f:
+                await f.write(content)
+            logger.info(f"💾 Media saved: {current_user.username} → {room}")
+
+        media_type = "image" if is_image else "video"
+
+        return {
+            "media_url": f"/api/media/{encrypted_filename}",
+            "media_type": media_type,
+            "thumbnail_url": thumbnail_url,
+            "width": media_width,
+            "height": media_height,
+            "size": file_size,
+            "filename": file.filename,
+        }
+
+    except HTTPException:
+        raise
+    except Exception as e:
+        logger.error(f"❌ Failed to upload media: {e}")
+        raise HTTPException(status_code=500, detail=f"Failed to upload media: {str(e)}")
+
+
+@api.get("/media/{filename}")
+async def get_media(filename: str):
+    """Serve an encrypted media file"""
+    file_path = MEDIA_DIR / filename
+
+    if not file_path.exists():
+        raise HTTPException(status_code=404, detail="Media not found")
+
+    try:
+        # Read encrypted file
+        async with aiofiles.open(file_path, "rb") as f:
+            encrypted_content = await f.read()
+
+        # Decrypt if encryption is enabled
+        if is_encryption_enabled():
+            content = decrypt_file(encrypted_content)
+        else:
+            content = encrypted_content
+
+        # Determine mime type from filename (remove .enc extension)
+        original_filename = filename.replace(".enc", "")
+        mime_type = (
+            mimetypes.guess_type(original_filename)[0] or "application/octet-stream"
+        )
+
+        # Return decrypted content
+        from fastapi.responses import Response
+
+        return Response(content=content, media_type=mime_type)
+
+    except Exception as e:
+        logger.error(f"❌ Failed to serve media: {e}")
+        raise HTTPException(status_code=500, detail="Failed to load media")
 
 
 # Add endpoint to serve avatars
@@ -817,6 +990,12 @@ async def send_message(sid, data):
     message_type = data.get("message_type", "text")
     voice_memo_url = data.get("voice_memo_url")
     voice_memo_duration = data.get("voice_memo_duration")
+    media_url = data.get("media_url")
+    media_thumbnail_url = data.get("media_thumbnail_url")
+    media_width = data.get("media_width")
+    media_height = data.get("media_height")
+    media_size = data.get("media_size")
+    media_filename = data.get("media_filename")
     room_name = data.get("room", "general")
 
     if message_type == "text":
@@ -834,6 +1013,12 @@ async def send_message(sid, data):
             message_type=message_type,
             voice_memo_url=voice_memo_url,
             voice_memo_duration=voice_memo_duration,
+            media_url=media_url,
+            media_thumbnail_url=media_thumbnail_url,
+            media_width=media_width,
+            media_height=media_height,
+            media_size=media_size,
+            media_filename=media_filename,
         )
         session.add(msg)
         await session.commit()
@@ -848,12 +1033,15 @@ async def send_message(sid, data):
             await session.commit()
 
         room_display = data.get("room", "general")
-        if message_type == "voice_memo":
-            logger.info(
-                f"🎤 {user_data['username']} → {room_display}: [Voice Memo {voice_memo_duration}s]"
-            )
-        else:
-            logger.info(f"💬 {user_data['username']} → {room_display}")
+        if message_type == "text":
+            if is_encryption_enabled():
+                logger.info(
+                    f"🔐 Message encrypted: {user_data['username']} → {room_display}"
+                )
+            else:
+                logger.info(
+                    f"💾 Message saved: {user_data['username']} → {room_display}"
+                )
 
         # Broadcast to all clients in this room
         await sio.emit(
@@ -870,6 +1058,12 @@ async def send_message(sid, data):
                 "message_type": message_type,
                 "voice_memo_url": voice_memo_url,
                 "voice_memo_duration": voice_memo_duration,
+                "media_url": media_url,
+                "media_thumbnail_url": media_thumbnail_url,
+                "media_width": media_width,
+                "media_height": media_height,
+                "media_size": media_size,
+                "media_filename": media_filename,
             },
         )
 

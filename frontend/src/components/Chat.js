@@ -3,15 +3,15 @@ import io from 'socket.io-client'
 import ReactMarkdown from 'react-markdown'
 import remarkGfm from 'remark-gfm'
 import {
-  Users,
-  LogOut,
-  Send,
   Bell,
   BellOff,
   Hash,
-  User as UserIcon,
+  LogOut,
   MessageCircle,
-  MessageCircleOff
+  MessageCircleOff,
+  Send,
+  User as UserIcon,
+  Users
 } from 'lucide-react'
 
 import {
@@ -20,17 +20,21 @@ import {
   getCurrentUser,
   getMessages,
   markRoomAsRead,
+  uploadMedia,
   uploadVoiceMemo
 } from '../services/api'
-import VoiceCall from './VoiceCall'
-import RoomList from './RoomList'
-import formatDate, { parseEmojis } from './Utils'
-import VoiceMemoRecorder from './VoiceMemoRecorder'
-import VoiceMemoPlayer from './VoiceMemoPlayer'
+
 import './Chat.css'
 import { uploadAvatar } from '../services/api'
-import AvatarUpload from './AvatarUpload'
 import Avatar from './Avatar'
+import AvatarUpload from './AvatarUpload'
+import formatDate, { parseEmojis } from './Utils'
+import MediaDisplay from './MediaDisplay'
+import MediaUpload from './MediaUpload'
+import RoomList from './RoomList'
+import VoiceCall from './VoiceCall'
+import VoiceMemoPlayer from './VoiceMemoPlayer'
+import VoiceMemoRecorder from './VoiceMemoRecorder'
 
 function Chat ({ username, userId, token, onLogout }) {
   const [messages, setMessages] = useState([])
@@ -498,6 +502,32 @@ function Chat ({ username, userId, token, onLogout }) {
     }, 2000)
   }
 
+  const handleSendMedia = async file => {
+    try {
+      const response = await uploadMedia(currentRoom, file)
+
+      if (socket) {
+        socket.emit('send_message', {
+          message: `${
+            response.data.media_type === 'image' ? 'Image' : 'Video'
+          }`,
+          user_id: userId,
+          room: currentRoom,
+          message_type: response.data.media_type,
+          media_url: response.data.media_url,
+          media_thumbnail_url: response.data.thumbnail_url,
+          media_width: response.data.width,
+          media_height: response.data.height,
+          media_size: response.data.size,
+          media_filename: response.data.filename
+        })
+      }
+    } catch (err) {
+      console.error('Failed to send media:', err)
+      throw err
+    }
+  }
+
   const sendMessage = () => {
     if (inputMessage.trim() && socket) {
       if (typingTimeoutRef.current) {
@@ -731,12 +761,29 @@ function Chat ({ username, userId, token, onLogout }) {
                         duration={msg.voice_memo_duration}
                         isOwnMessage={msg.sender_id === userId}
                       />
+                    ) : msg.message_type === 'image' ||
+                      msg.message_type === 'video' ? (
+                      <MediaDisplay
+                        mediaUrl={msg.media_url}
+                        mediaType={msg.message_type}
+                        thumbnailUrl={msg.media_thumbnail_url}
+                        width={msg.media_width}
+                        height={msg.media_height}
+                        filename={msg.media_filename}
+                      />
                     ) : (
                       <ReactMarkdown remarkPlugins={[remarkGfm]}>
                         {parseEmojis(msg.message || msg.content)}
                       </ReactMarkdown>
                     )}
                   </div>
+
+                  {/* (
+                      <ReactMarkdown remarkPlugins={[remarkGfm]}>
+                        {parseEmojis(msg.message || msg.content)}
+                      </ReactMarkdown>
+                    )} */}
+                  {/* </div> */}
                 </div>
               </React.Fragment>
             ))
@@ -763,6 +810,7 @@ function Chat ({ username, userId, token, onLogout }) {
         </div>
 
         <div className='input-area'>
+          <MediaUpload onSend={handleSendMedia} disabled={!socket} />
           <VoiceMemoRecorder onSend={handleSendVoiceMemo} disabled={!socket} />
           <textarea
             value={inputMessage}
@@ -776,10 +824,7 @@ function Chat ({ username, userId, token, onLogout }) {
             onClick={sendMessage}
             disabled={!inputMessage.trim()}
           >
-            <Send
-              size={18}
-              style={{ verticalAlign: 'middle', padding: '0.5rem' }}
-            />
+            <Send size={18} />
           </button>
         </div>
       </div>

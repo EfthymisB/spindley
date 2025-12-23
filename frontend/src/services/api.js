@@ -80,4 +80,17 @@ export const uploadAvatar = imageFile => {
   })
 }
 
+export const uploadMedia = (room, file) => {
+  const formData = new FormData()
+  formData.append('file', file)
+  formData.append('room', room)
+
+  return api.post('/upload-media', formData, {
+    params: { room },
+    headers: {
+      'Content-Type': 'multipart/form-data'
+    }
+  })
+}
+
 export default api

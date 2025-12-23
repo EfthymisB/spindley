@@ -25,9 +25,19 @@ class Message(Base):
     sender_id = Column(Integer, ForeignKey("users.id"))
     room = Column(String(50), default="general")
     timestamp = Column(DateTime, default=datetime.utcnow, index=True)
-    message_type = Column(String(20), default="text")  # 'text' or 'voice_memo'
+    # 'text', 'voice_memo', 'image', 'video'
+    message_type = Column(String(20), default="text")
+
+    # Media fields
     voice_memo_url = Column(String(255), nullable=True)
     voice_memo_duration = Column(Integer, nullable=True)
+    media_url = Column(String(255), nullable=True)  # For images/videos
+    media_thumbnail_url = Column(String(255), nullable=True)  # Thumbnail for videos
+    media_width = Column(Integer, nullable=True)  # Original width
+    media_height = Column(Integer, nullable=True)  # Original height
+    media_size = Column(Integer, nullable=True)  # File size in bytes
+    media_filename = Column(String(255), nullable=True)  # Original filename
+
     sender = relationship("User", back_populates="messages")
     read_receipts = relationship("ReadReceipt", back_populates="message")
 
@@ -44,10 +54,10 @@ class ReadReceipt(Base):
     user = relationship("User", back_populates="read_receipts")
     message = relationship("Message", back_populates="read_receipts")
 
-    __table_args__ = (
-        # Ensure a user can only mark a message as read once
-        {"sqlite_autoincrement": True},
-    )
+    # __table_args__ = (
+    #     # Ensure a user can only mark a message as read once
+    #     {"sqlite_autoincrement": True},
+    # )
 
 
 class Room(Base):
