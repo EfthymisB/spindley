@@ -123,6 +123,11 @@ async def startup():
     logger.info("=" * 60)
 
 
+@app.get("/api/health")
+def health():
+    return {"status": "ok"}
+
+
 # Pydantic models for requests
 class UserCreate(BaseModel):
     username: str

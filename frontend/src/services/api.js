@@ -5,7 +5,10 @@ const isDevelopment = window.location.hostname === 'localhost'
 const API_URL = isDevelopment ? 'http://localhost:8000/api' : '/api'
 
 const api = axios.create({
-  baseURL: API_URL
+  baseURL: API_URL,
+  headers: {
+    'Content-Type': 'application/json'
+  }
 })
 
 // Add token to requests
