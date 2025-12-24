@@ -39,6 +39,12 @@ export const getMessages = (
   return api.get(url)
 }
 
+export const editMessage = (messageId, newContent) => {
+  return api.put(`/messages/${messageId}`, {
+    new_content: newContent
+  })
+}
+
 export const getRooms = () => api.get('/rooms')
 
 export const getUsers = () => api.get('/users')

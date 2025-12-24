@@ -4,7 +4,7 @@ import os
 import uuid
 
 from pathlib import Path
-from datetime import timedelta
+from datetime import datetime, timedelta, timezone
 from typing import Dict, List
 
 from dotenv import load_dotenv
@@ -150,6 +150,10 @@ class RoomCreate(BaseModel):
 
 class DMCreate(BaseModel):
     target_user_id: int
+
+
+class MessageEdit(BaseModel):
+    new_content: str
 
 
 # Authentication endpoints (keeping existing ones)
@@ -670,7 +674,10 @@ async def get_messages(
 ):
     query = (
         select(Message)
-        .options(selectinload(Message.sender))
+        .options(
+            selectinload(Message.sender),
+            selectinload(Message.reply_to).selectinload(Message.sender),
+        )
         .where(Message.room == room)
         .order_by(Message.timestamp.desc())
         .limit(limit)
@@ -720,6 +727,23 @@ async def get_messages(
                 "mentioned_user_ids": (
                     msg.mentioned_user_ids.split(",") if msg.mentioned_user_ids else []
                 ),
+                "is_edited": msg.is_edited,
+                "edited_at": msg.edited_at.isoformat() if msg.edited_at else None,
+                "reply_to_message_id": msg.reply_to_message_id,
+                "reply_to": (
+                    {  # Add this
+                        "id": msg.reply_to.id,
+                        "content": (
+                            decrypt_message(msg.reply_to.content)
+                            if msg.reply_to.message_type == "text"
+                            else msg.reply_to.content
+                        ),
+                        "sender_username": msg.reply_to.sender.username,
+                        "message_type": msg.reply_to.message_type,
+                    }
+                    if msg.reply_to
+                    else None
+                ),
             }
             for msg in reversed(messages)
         ],
@@ -765,6 +789,85 @@ async def mark_room_as_read(
             await session.commit()
 
     return {"status": "success"}
+
+
+@api.put("/messages/{message_id}")
+async def edit_message(
+    message_id: int,
+    edit: MessageEdit,
+    current_user: User = Depends(get_current_user),
+    session: AsyncSession = Depends(get_session),
+):
+    """Edit a message (within 15 minutes of creation)"""
+    try:
+        # Get message
+        result = await session.execute(select(Message).where(Message.id == message_id))
+        message = result.scalar_one_or_none()
+
+        if not message:
+            raise HTTPException(status_code=404, detail="Message not found")
+
+        # Check ownership
+        if message.sender_id != current_user.id:
+            raise HTTPException(status_code=403, detail="Not your message")
+
+        # Check if within edit window (15 minutes)
+        now_utc = datetime.now(timezone.utc)
+
+        # If message.timestamp is naive, make it UTC-aware
+        if message.timestamp.tzinfo is None:
+            message_time_utc = message.timestamp.replace(tzinfo=timezone.utc)
+        else:
+            message_time_utc = message.timestamp
+
+        time_since_creation = now_utc - message_time_utc
+
+        if time_since_creation > timedelta(minutes=15):
+            minutes_ago = int(time_since_creation.total_seconds() / 60)
+            raise HTTPException(
+                status_code=400,
+                detail=f"Edit window expired. Message was sent {minutes_ago} minutes ago (15 minute limit)",
+            )
+
+        # Can only edit text messages
+        if message.message_type != "text":
+            raise HTTPException(status_code=400, detail="Can only edit text messages")
+
+        # Update message
+        message.content = encrypt_message(edit.new_content)
+        message.edited_at = datetime.utcnow()
+        message.is_edited = True
+
+        await session.commit()
+        await session.refresh(message)
+        await session.refresh(message, ["sender"])
+
+        logger.info(f"✏️  {current_user.username} edited message {message_id}")
+
+        # Broadcast edit via Socket.IO
+        await sio.emit(
+            "message_edited",
+            {
+                "message_id": message_id,
+                "room": message.room,
+                "new_content": edit.new_content,
+                "edited_at": message.edited_at.isoformat(),
+                "is_edited": True,
+            },
+        )
+
+        return {
+            "id": message.id,
+            "content": edit.new_content,
+            "edited_at": message.edited_at.isoformat(),
+            "is_edited": True,
+        }
+
+    except HTTPException:
+        raise
+    except Exception as e:
+        logger.error(f"❌ Failed to edit message: {e}")
+        raise HTTPException(status_code=500, detail="Failed to edit message")
 
 
 @api.post("/upload-avatar")
@@ -1071,6 +1174,7 @@ async def send_message(sid, data):
     media_size = data.get("media_size")
     media_filename = data.get("media_filename")
     mentioned_user_ids = data.get("mentioned_user_ids", [])
+    reply_to_message_id = data.get("reply_to_message_id")
     room_name = data.get("room", "general")
 
     if message_type == "text":
@@ -1081,6 +1185,27 @@ async def send_message(sid, data):
     from database import async_session_maker
 
     async with async_session_maker() as session:
+
+        reply_to_data = None
+        if reply_to_message_id:
+            reply_result = await session.execute(
+                select(Message)
+                .options(selectinload(Message.sender))
+                .where(Message.id == reply_to_message_id)
+            )
+            reply_msg = reply_result.scalar_one_or_none()
+            if reply_msg:
+                reply_to_data = {
+                    "id": reply_msg.id,
+                    "content": (
+                        decrypt_message(reply_msg.content)
+                        if reply_msg.message_type == "text"
+                        else reply_msg.content
+                    ),
+                    "sender_username": reply_msg.sender.username,
+                    "message_type": reply_msg.message_type,
+                }
+
         msg = Message(
             content=encrypted_content,
             sender_id=user_data["user_id"],
@@ -1097,6 +1222,7 @@ async def send_message(sid, data):
             mentioned_user_ids=(
                 ",".join(map(str, mentioned_user_ids)) if mentioned_user_ids else None
             ),
+            reply_to_message_id=reply_to_message_id,
         )
         session.add(msg)
         await session.commit()
@@ -1146,6 +1272,10 @@ async def send_message(sid, data):
                 "media_size": media_size,
                 "media_filename": media_filename,
                 "mentioned_user_ids": mentioned_user_ids,
+                "reply_to_message_id": reply_to_message_id,
+                "reply_to": reply_to_data,
+                "is_edited": False,
+                "edited_at": None,
             },
         )
 

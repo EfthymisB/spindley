@@ -1,0 +1,95 @@
+import React, { useState, useEffect } from 'react'
+import { Pencil, PencilOff, Reply, MoreVertical, Clock } from 'lucide-react'
+import './MessageActions.css'
+
+function MessageActions ({ message, currentUserId, onEdit, onReply }) {
+  const [showMenu, setShowMenu] = useState(false)
+  const [canEdit, setCanEdit] = useState(false)
+  const [timeRemaining, setTimeRemaining] = useState(null)
+
+  useEffect(() => {
+    const checkEditWindow = () => {
+      // Parse the UTC timestamp from the backend
+      const messageTime = new Date(message.timestamp)
+      const now = new Date()
+
+      // Calculate difference in milliseconds
+      const diffMs = now - messageTime
+      const diffMinutes = diffMs / 1000 / 60
+
+      const canStillEdit =
+        message.sender_id === currentUserId &&
+        message.message_type === 'text' &&
+        diffMinutes < 15
+
+      setCanEdit(canStillEdit)
+
+      if (canStillEdit) {
+        const remainingMs = 15 * 60 * 1000 - diffMs
+        const remainingMinutes = Math.floor(remainingMs / 1000 / 60)
+        const remainingSeconds = Math.floor((remainingMs % (1000 * 60)) / 1000)
+        setTimeRemaining(
+          `${remainingMinutes}:${remainingSeconds.toString().padStart(2, '0')}`
+        )
+      } else {
+        setTimeRemaining(null)
+      }
+    }
+
+    // Check immediately
+    checkEditWindow()
+
+    // Update every second if in edit window
+    const interval = setInterval(checkEditWindow, 1000)
+
+    return () => clearInterval(interval)
+  }, [message, currentUserId])
+
+  const isOwnMessage = message.sender_id === currentUserId
+
+  return (
+    <div className='message-actions'>
+      <button
+        className='message-actions-toggle'
+        onClick={() => setShowMenu(!showMenu)}
+      >
+        <MoreVertical size={16} />
+      </button>
+
+      {showMenu && (
+        <div className='message-actions-menu'>
+          <button
+            onClick={() => {
+              onReply(message)
+              setShowMenu(false)
+            }}
+          >
+            <Reply size={14} /> Reply
+          </button>
+          {canEdit && (
+            <button
+              onClick={() => {
+                onEdit(message)
+                setShowMenu(false)
+              }}
+            >
+              <Pencil size={14} /> Edit
+              {timeRemaining && (
+                <span className='edit-timer'>
+                  <Clock size={12} /> {timeRemaining}
+                </span>
+              )}
+            </button>
+          )}
+          {!canEdit && isOwnMessage && message.message_type === 'text' && (
+            <button disabled className='edit-expired'>
+              <PencilOff size={14} /> Edit expired
+            </button>
+          )}
+        </div>
+      )}
+    </div>
+  )
+}
+
+export default MessageActions

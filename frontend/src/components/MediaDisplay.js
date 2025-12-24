@@ -12,11 +12,17 @@ function MediaDisplay ({
 }) {
   const [lightboxOpen, setLightboxOpen] = useState(false)
 
+  const isExternalUrl =
+    mediaUrl?.startsWith('http://') || mediaUrl?.startsWith('https://')
+
   const isDevelopment = window.location.hostname === 'localhost'
   const apiBaseUrl = isDevelopment ? 'http://localhost:8000' : ''
-  const fullMediaUrl = `${apiBaseUrl}${mediaUrl}`
+
+  const fullMediaUrl = isExternalUrl ? mediaUrl : `${apiBaseUrl}${mediaUrl}`
   const fullThumbnailUrl = thumbnailUrl
-    ? `${apiBaseUrl}${thumbnailUrl}`
+    ? thumbnailUrl.startsWith('http://') || thumbnailUrl.startsWith('https://')
+      ? thumbnailUrl
+      : `${apiBaseUrl}${thumbnailUrl}`
     : fullMediaUrl
 
   const formatFileSize = bytes => {
@@ -27,15 +33,20 @@ function MediaDisplay ({
   }
 
   const handleDownload = () => {
-    const link = document.createElement('a')
-    link.href = fullMediaUrl
-    link.download = filename || 'download'
-    document.body.appendChild(link)
-    link.click()
-    document.body.removeChild(link)
+    if (!isExternalUrl) {
+      const link = document.createElement('a')
+      link.href = fullMediaUrl
+      link.download = filename || 'download'
+      document.body.appendChild(link)
+      link.click()
+      document.body.removeChild(link)
+    } else {
+      // For external URLs, open in new tab
+      window.open(fullMediaUrl, '_blank')
+    }
   }
 
-  if (mediaType === 'image') {
+  if (mediaType === 'image' || mediaType === 'gif') {
     return (
       <>
         <div className='media-message' onClick={() => setLightboxOpen(true)}>

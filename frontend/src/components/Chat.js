@@ -12,11 +12,13 @@ import {
   MessageCircleOff,
   Send,
   User as UserIcon,
-  Users
+  Users,
+  X
 } from 'lucide-react'
 
 import {
   createDM,
+  editMessage,
   getAllUsersStatus,
   getCurrentUser,
   getMessages,
@@ -32,9 +34,11 @@ import { uploadAvatar } from '../services/api'
 import Avatar from './Avatar'
 import AvatarUpload from './AvatarUpload'
 import formatDate, { parseEmojis } from './Utils'
+import GifPicker from './GifPicker'
 import MediaDisplay from './MediaDisplay'
 import MediaUpload from './MediaUpload'
 import MentionInput from './MentionInput'
+import MessageActions from './MessageActions'
 import RoomList from './RoomList'
 import VoiceCall from './VoiceCall'
 import VoiceMemoPlayer from './VoiceMemoPlayer'
@@ -59,6 +63,8 @@ function Chat ({ username, userId, token, onLogout }) {
   const [typingUsers, setTypingUsers] = useState({})
   const [soundEnabled, setSoundEnabled] = useState(true)
   const [currentRoomMuted, setCurrentRoomMuted] = useState(false)
+  const [editingMessage, setEditingMessage] = useState(null)
+  const [replyingTo, setReplyingTo] = useState(null)
 
   const messagesEndRef = useRef(null)
   const messagesContainerRef = useRef(null)
@@ -425,6 +431,62 @@ function Chat ({ username, userId, token, onLogout }) {
     return () => container.removeEventListener('scroll', handleScroll)
   }, [allUsers])
 
+  useEffect(() => {
+    if (!socket) return
+
+    const handleMessageEdited = data => {
+      console.log('Message edited:', data)
+
+      // Update message in state if it's in current room
+      if (data.room === currentRoom) {
+        setMessages(prev =>
+          prev.map(msg => {
+            // Update the main message if it's the edited one
+            if (msg.id === data.message_id) {
+              return {
+                ...msg,
+                content: data.new_content,
+                message: data.new_content,
+                is_edited: true,
+                edited_at: data.edited_at
+              }
+            }
+
+            // Update reply_to data if this message replies to the edited message
+            if (msg.reply_to && msg.reply_to.id === data.message_id) {
+              return {
+                ...msg,
+                reply_to: {
+                  ...msg.reply_to,
+                  content: data.new_content
+                }
+              }
+            }
+
+            return msg
+          })
+        )
+      }
+    }
+
+    socket.on('message_edited', handleMessageEdited)
+
+    return () => {
+      socket.off('message_edited', handleMessageEdited)
+    }
+  }, [socket, currentRoom])
+
+  const scrollToMessage = messageId => {
+    const element = document.getElementById(`message-${messageId}`)
+    if (element) {
+      element.scrollIntoView({ behavior: 'smooth', block: 'center' })
+      element.classList.add('message-highlight')
+      setTimeout(() => {
+        element.classList.remove('message-highlight')
+      }, 2000)
+    }
+  }
+
   const handleToggleMute = async () => {
     try {
       const response = await toggleRoomMute(currentRoom)
@@ -612,7 +674,7 @@ function Chat ({ username, userId, token, onLogout }) {
     }
   }
 
-  const sendMessage = () => {
+  const sendMessage = async () => {
     if (inputMessage.trim() && socket) {
       if (typingTimeoutRef.current) {
         clearTimeout(typingTimeoutRef.current)
@@ -624,15 +686,72 @@ function Chat ({ username, userId, token, onLogout }) {
         is_typing: false
       })
 
+      if (editingMessage) {
+        try {
+          await editMessage(editingMessage.id, inputMessage)
+          // The socket will broadcast the edit
+          setEditingMessage(null)
+          setInputMessage('')
+        } catch (err) {
+          console.error('Failed to edit message:', err)
+          alert(err.response?.data?.detail || 'Failed to edit message')
+        }
+        return
+      }
+
       const { text, mentionedUserIds } = parseMentions(inputMessage, allUsers)
 
       socket.emit('send_message', {
         message: inputMessage,
         user_id: userId,
         room: currentRoom,
-        mentioned_user_ids: mentionedUserIds
+        mentioned_user_ids: mentionedUserIds,
+        reply_to_message_id: replyingTo?.id || null
       })
       setInputMessage('')
+      setReplyingTo(null)
+    }
+  }
+
+  const handleEditMessage = message => {
+    setEditingMessage(message)
+    setInputMessage(message.content)
+    setTimeout(() => {
+      document.querySelector('.input-area textarea')?.focus()
+    }, 0)
+  }
+
+  const handleReplyToMessage = message => {
+    setReplyingTo(message)
+    setTimeout(() => {
+      document.querySelector('.input-area textarea')?.focus()
+    }, 0)
+  }
+
+  const cancelEdit = () => {
+    setEditingMessage(null)
+    setInputMessage('')
+  }
+
+  // Cancel reply
+  const cancelReply = () => {
+    setReplyingTo(null)
+  }
+
+  const handleGifSelect = gifUrl => {
+    if (socket) {
+      socket.emit('send_message', {
+        message: '[GIF]',
+        user_id: userId,
+        room: currentRoom,
+        message_type: 'gif', // Change to 'gif' instead of 'image'
+        media_url: gifUrl,
+        media_thumbnail_url: gifUrl,
+        media_width: null,
+        media_height: null,
+        media_size: null,
+        media_filename: 'giphy.gif'
+      })
     }
   }
 
@@ -862,9 +981,38 @@ function Chat ({ username, userId, token, onLogout }) {
                     <strong>{msg.sender_username || msg.username}</strong>
                     <span className='timestamp'>
                       {formatDate(new Date(msg.timestamp))}
+                      {msg.is_edited && (
+                        <span className='message-edited'>(edited)</span>
+                      )}
                     </span>
+                    <MessageActions
+                      message={msg}
+                      currentUserId={userId}
+                      onEdit={handleEditMessage}
+                      onReply={handleReplyToMessage}
+                    />
                   </div>
                   <div className='message-content'>
+                    {/* Show reply preview if this message is a reply */}
+                    {msg.reply_to && (
+                      <div
+                        className='message-reply-to'
+                        onClick={() => scrollToMessage(msg.reply_to.id)}
+                      >
+                        <div className='message-reply-to-header'>
+                          Replying to {msg.reply_to.sender_username}
+                        </div>
+                        <div className='message-reply-to-content'>
+                          {msg.reply_to.message_type === 'voice_memo'
+                            ? '🎤 Voice memo'
+                            : msg.reply_to.message_type === 'image'
+                            ? '📷 Image'
+                            : msg.reply_to.message_type === 'video'
+                            ? '🎥 Video'
+                            : msg.reply_to.content}
+                        </div>
+                      </div>
+                    )}
                     {msg.message_type === 'voice_memo' ? (
                       <VoiceMemoPlayer
                         voiceMemoUrl={msg.voice_memo_url}
@@ -872,7 +1020,8 @@ function Chat ({ username, userId, token, onLogout }) {
                         isOwnMessage={msg.sender_id === userId}
                       />
                     ) : msg.message_type === 'image' ||
-                      msg.message_type === 'video' ? (
+                      msg.message_type === 'video' ||
+                      msg.message_type === 'gif' ? (
                       <MediaDisplay
                         mediaUrl={msg.media_url}
                         mediaType={msg.message_type}
@@ -918,24 +1067,69 @@ function Chat ({ username, userId, token, onLogout }) {
           <div ref={messagesEndRef} />
         </div>
 
-        <div className='input-area'>
-          <MediaUpload onSend={handleSendMedia} disabled={!socket} />
-          <VoiceMemoRecorder onSend={handleSendVoiceMemo} disabled={!socket} />
-          <MentionInput
-            value={inputMessage}
-            onChange={handleInputChange}
-            onKeyPress={handleKeyPress}
-            placeholder={`Message ${currentRoomDisplay}...`}
-            users={allUsers}
-            currentUserId={userId}
-          />
-          <button
-            className='send-button'
-            onClick={sendMessage}
-            disabled={!inputMessage.trim()}
-          >
-            <Send size={18} />
-          </button>
+        {/* Input area with edit/reply preview */}
+        <div className='input-area-container'>
+          {/* Edit preview */}
+          {editingMessage && (
+            <div className='reply-preview'>
+              <div className='reply-preview-content'>
+                <div className='reply-preview-header'>✏️ Editing message</div>
+                <div className='reply-preview-text'>
+                  {editingMessage.content}
+                </div>
+              </div>
+              <button className='reply-preview-close' onClick={cancelEdit}>
+                <X size={16} />
+              </button>
+            </div>
+          )}
+
+          {/* Reply preview */}
+          {replyingTo && (
+            <div className='reply-preview'>
+              <div className='reply-preview-content'>
+                <div className='reply-preview-header'>
+                  💬 Replying to {replyingTo.sender_username}
+                </div>
+                <div className='reply-preview-text'>
+                  {replyingTo.message_type === 'voice_memo'
+                    ? '🎤 Voice memo'
+                    : replyingTo.message_type === 'image'
+                    ? '📷 Image'
+                    : replyingTo.message_type === 'video'
+                    ? '🎥 Video'
+                    : replyingTo.content}
+                </div>
+              </div>
+              <button className='reply-preview-close' onClick={cancelReply}>
+                <X size={16} />
+              </button>
+            </div>
+          )}
+
+          <div className='input-area'>
+            <GifPicker onGifSelect={handleGifSelect} />
+            <MediaUpload onSend={handleSendMedia} disabled={!socket} />
+            <VoiceMemoRecorder
+              onSend={handleSendVoiceMemo}
+              disabled={!socket}
+            />
+            <MentionInput
+              value={inputMessage}
+              onChange={handleInputChange}
+              onKeyPress={handleKeyPress}
+              placeholder={`Message ${currentRoomDisplay}...`}
+              users={allUsers}
+              currentUserId={userId}
+            />
+            <button
+              className='send-button'
+              onClick={sendMessage}
+              disabled={!inputMessage.trim()}
+            >
+              <Send size={20} style={{ verticalAlign: 'middle' }} />
+            </button>
+          </div>
         </div>
       </div>
     </div>

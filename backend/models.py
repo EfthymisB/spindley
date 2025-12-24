@@ -41,10 +41,19 @@ class Message(Base):
     media_size = Column(Integer, nullable=True)  # file size in bytes
     media_filename = Column(String(255), nullable=True)
 
+    # Mentions and replies
     mentioned_user_ids = Column(Text, nullable=True)  # comma-separated user IDs
+    reply_to_message_id = Column(Integer, ForeignKey("messages.id"), nullable=True)
+
+    # Edit tracking
+    edited_at = Column(DateTime, nullable=True)
+    is_edited = Column(Boolean, default=False)
 
     sender = relationship("User", back_populates="messages")
     read_receipts = relationship("ReadReceipt", back_populates="message")
+    reply_to = relationship(
+        "Message", remote_side=[id], foreign_keys=[reply_to_message_id]
+    )
 
 
 class ReadReceipt(Base):
