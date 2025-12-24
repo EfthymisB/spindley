@@ -291,10 +291,12 @@ async def get_rooms(
     room_list = []
     for room in rooms:
         # Get unread count
+        member_info = None
         last_read = None
         for member in room.members:
             if member.user_id == current_user.id:
                 last_read = member.last_read_message_id
+                member_info = member
                 break
 
         # Count unread messages
@@ -306,13 +308,29 @@ async def get_rooms(
                     Message.sender_id != current_user.id,
                 )
             )
+            mention_query = select(func.count(Message.id)).where(
+                and_(
+                    Message.room == room.name,
+                    Message.id > last_read,
+                    Message.mentioned_user_ids.like(f"%{current_user.id}%"),
+                )
+            )
         else:
             unread_query = select(func.count(Message.id)).where(
                 and_(Message.room == room.name, Message.sender_id != current_user.id)
             )
+            mention_query = select(func.count(Message.id)).where(
+                and_(
+                    Message.room == room.name,
+                    Message.mentioned_user_ids.like(f"%{current_user.id}%"),
+                )
+            )
 
         unread_result = await session.execute(unread_query)
         unread_count = unread_result.scalar()
+
+        mention_result = await session.execute(mention_query)
+        mention_count = mention_result.scalar()
 
         # Get last message preview from the relationship
         last_message_preview = None
@@ -323,6 +341,7 @@ async def get_rooms(
             last_msg = room.last_message
             last_message_time = last_msg.timestamp
             last_message_type = last_msg.message_type
+
             # Create preview based on message type
             if last_msg.message_type == "voice_memo":
                 preview_text = "Voice memo"
@@ -375,6 +394,9 @@ async def get_rooms(
                 "last_message_type": last_message_type,
                 "last_message_time": (
                     last_message_time.isoformat() if last_message_time else None
+                ),
+                "notifications_muted": (
+                    member_info.notifications_muted if member_info else False
                 ),
             }
         )
@@ -492,6 +514,50 @@ async def create_dm(
         "display_name": target_user.username,
         "room_type": "dm",
     }
+
+
+@api.post("/rooms/{room_name}/toggle-mute")
+async def toggle_room_mute(
+    room_name: str,
+    current_user: User = Depends(get_current_user),
+    session: AsyncSession = Depends(get_session),
+):
+    """Toggle notification mute for a room"""
+    try:
+        # Get room
+        room_result = await session.execute(select(Room).where(Room.name == room_name))
+        room = room_result.scalar_one_or_none()
+
+        if not room:
+            raise HTTPException(status_code=404, detail="Room not found")
+
+        # Get room member
+        member_result = await session.execute(
+            select(RoomMember).where(
+                and_(
+                    RoomMember.room_id == room.id, RoomMember.user_id == current_user.id
+                )
+            )
+        )
+        member = member_result.scalar_one_or_none()
+
+        if not member:
+            raise HTTPException(status_code=404, detail="Not a member of this room")
+
+        # Toggle mute
+        member.notifications_muted = not member.notifications_muted
+        await session.commit()
+
+        logger.info(
+            f"🔕 {current_user.username} {'muted' if member.notifications_muted else 'unmuted'} {room_name}"
+        )
+
+        return {"room": room_name, "muted": member.notifications_muted}
+    except HTTPException:
+        raise
+    except Exception as e:
+        logger.error(f"❌ Failed to toggle mute: {e}")
+        raise HTTPException(status_code=500, detail="Failed to toggle mute")
 
 
 # Add new endpoint for voice memo upload
@@ -645,12 +711,15 @@ async def get_messages(
                 "message_type": msg.message_type,
                 "voice_memo_url": msg.voice_memo_url,
                 "voice_memo_duration": msg.voice_memo_duration,
-                "media_url": msg.media_url,  # Add these
+                "media_url": msg.media_url,
                 "media_thumbnail_url": msg.media_thumbnail_url,
                 "media_width": msg.media_width,
                 "media_height": msg.media_height,
                 "media_size": msg.media_size,
                 "media_filename": msg.media_filename,
+                "mentioned_user_ids": (
+                    msg.mentioned_user_ids.split(",") if msg.mentioned_user_ids else []
+                ),
             }
             for msg in reversed(messages)
         ],
@@ -1001,6 +1070,7 @@ async def send_message(sid, data):
     media_height = data.get("media_height")
     media_size = data.get("media_size")
     media_filename = data.get("media_filename")
+    mentioned_user_ids = data.get("mentioned_user_ids", [])
     room_name = data.get("room", "general")
 
     if message_type == "text":
@@ -1024,13 +1094,15 @@ async def send_message(sid, data):
             media_height=media_height,
             media_size=media_size,
             media_filename=media_filename,
+            mentioned_user_ids=(
+                ",".join(map(str, mentioned_user_ids)) if mentioned_user_ids else None
+            ),
         )
         session.add(msg)
         await session.commit()
         await session.refresh(msg)
         await session.refresh(msg, ["sender"])
 
-        # Update room's last_message_id
         room_result = await session.execute(select(Room).where(Room.name == room_name))
         room = room_result.scalar_one_or_none()
         if room:
@@ -1038,6 +1110,10 @@ async def send_message(sid, data):
             await session.commit()
 
         room_display = data.get("room", "general")
+        mention_text = (
+            f" (mentions: {len(mentioned_user_ids)})" if mentioned_user_ids else ""
+        )
+
         if message_type == "text":
             if is_encryption_enabled():
                 logger.info(
@@ -1069,6 +1145,7 @@ async def send_message(sid, data):
                 "media_height": media_height,
                 "media_size": media_size,
                 "media_filename": media_filename,
+                "mentioned_user_ids": mentioned_user_ids,
             },
         )
 

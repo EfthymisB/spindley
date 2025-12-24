@@ -33,6 +33,10 @@
   /* Voice memo */
   --green: #27ae60;
   --red: #e74c3c;
+
+  /* Tag mentions colours */
+  --mention-bg: #e3f2fd;
+  --mention-text: #1976d2;
 }
 
 .chat-container {
@@ -84,40 +88,80 @@
   margin-bottom: 1rem;
 }
 
+/* .online-users,
+.rooms {
+  scroll-behavior: smooth;
+} */
+
 .online-users {
   margin-top: 0.5rem;
+  max-height: 300px;
+  overflow-y: auto;
+  overflow-x: hidden;
+  position: relative;
+  scrollbar-width: none; /* Firefox */
+  -ms-overflow-style: none; /* IE/Edge */
 }
 
-/* .user-item {
-  padding: 0.5rem;
-  margin: 0.25rem 0;
-  background: #34495e;
-  border-radius: 5px;
-  display: flex;
-  align-items: center;
-  transition: background 0.2s;
-  background: var(--bg-surface);
+.online-users::-webkit-scrollbar {
+  display: none; /* Chrome/Safari */
 }
 
-.user-item:hover {
-  background: var(--bg-elevated);
+/* Fade effect container */
+.online-users-container {
+  position: relative;
 }
-*/
+
+.online-users-container::before,
+.online-users-container::after {
+  content: "";
+  position: absolute;
+  left: 0;
+  right: 0;
+  height: 30px;
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity 0.3s;
+  z-index: 1;
+}
+
+.online-users-container::before {
+  top: 0;
+  background: linear-gradient(to bottom, #2c3e50  0%, transparent 100%);
+}
+
+.online-users-container::after {
+  bottom: 0;
+  background: linear-gradient(to top, #2c3e50  0%, transparent 100%);
+}
+
+.online-users-container.show-top-fade::before {
+  opacity: 1;
+}
+
+.online-users-container.show-bottom-fade::after {
+  opacity: 1;
+}
+
 .user-item {
   display: flex;
   align-items: center;
   gap: 0.5rem;
   padding: 0.5rem;
   margin: 0.25rem 0;
-  background: #34495e;
-  border-radius: 5px;
+  background: var(--bg-surface);
+  border-radius: 10px;
   position: relative;
+  transition: background 0.2s;
+}
+.user-item:hover {
+  background: var(--bg-elevated);
 }
 
 .user-item .status-dot {
   position: absolute;
-  left: 28px;
-  top: 28px;
+  left: 31px;
+  top: 31px;
   width: 10px;
   height: 10px;
   border: 2px solid #2c3e50;
@@ -170,11 +214,6 @@
   color: var(--text-primary);
 }
 
-.message-count {
-  color: var(--text-muted);
-  font-size: 0.9rem;
-}
-
 .messages {
   flex: 1;
   overflow-y: auto;
@@ -196,8 +235,8 @@
 
 .message.own-message {
   margin-left: auto;
-  background: var(--accent-primary);
-  color: #ffffff;
+  background: var(--accent-muted);
+  color: var(--text-primary);
 }
 
 .message-header {
@@ -501,4 +540,37 @@
 
 .sound-toggle input[type="checkbox"] {
   cursor: pointer;
+}
+
+.chat-header-actions {
+  display: flex;
+  align-items: center;
+  gap: 1rem;
+}
+
+.mute-toggle-btn {
+  background: transparent;
+  border: 1px solid #bdc3c7;
+  color: var(--text-secondary);
+  padding: 0.5rem;
+  border-radius: 5px;
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  transition: all 0.3s;
+}
+
+.mute-toggle-btn.muted {
+  color: var(--error);
+}
+
+.mute-toggle-btn:hover {
+  color: var(--text-primary);
+  background-color: var(--bg-elevated);
+}
+
+.message-count {
+  color: var(--text-secondary);
+  font-size: 0.9rem;
 }

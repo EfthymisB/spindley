@@ -14,6 +14,9 @@ class User(Base):
     hashed_password = Column(String(255), nullable=False)
     created_at = Column(DateTime, default=datetime.utcnow)
     avatar_url = Column(String(255), nullable=True)
+    is_admin = Column(Boolean, default=False)
+    reset_token = Column(String(100), nullable=True)
+    reset_token_expires = Column(DateTime, nullable=True)
     messages = relationship("Message", back_populates="sender")
     read_receipts = relationship("ReadReceipt", back_populates="user")
 
@@ -31,12 +34,14 @@ class Message(Base):
     # Media fields
     voice_memo_url = Column(String(255), nullable=True)
     voice_memo_duration = Column(Integer, nullable=True)
-    media_url = Column(String(255), nullable=True)  # For images/videos
-    media_thumbnail_url = Column(String(255), nullable=True)  # Thumbnail for videos
-    media_width = Column(Integer, nullable=True)  # Original width
-    media_height = Column(Integer, nullable=True)  # Original height
-    media_size = Column(Integer, nullable=True)  # File size in bytes
-    media_filename = Column(String(255), nullable=True)  # Original filename
+    media_url = Column(String(255), nullable=True)
+    media_thumbnail_url = Column(String(255), nullable=True)
+    media_width = Column(Integer, nullable=True)
+    media_height = Column(Integer, nullable=True)
+    media_size = Column(Integer, nullable=True)  # file size in bytes
+    media_filename = Column(String(255), nullable=True)
+
+    mentioned_user_ids = Column(Text, nullable=True)  # comma-separated user IDs
 
     sender = relationship("User", back_populates="messages")
     read_receipts = relationship("ReadReceipt", back_populates="message")
@@ -85,6 +90,8 @@ class RoomMember(Base):
     user_id = Column(Integer, ForeignKey("users.id"), nullable=False)
     joined_at = Column(DateTime, default=datetime.utcnow)
     last_read_message_id = Column(Integer, ForeignKey("messages.id"), nullable=True)
+
+    notifications_muted = Column(Boolean, default=False)
 
     room = relationship("Room", back_populates="members")
     user = relationship("User")

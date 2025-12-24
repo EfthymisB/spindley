@@ -8,10 +8,9 @@ import React, {
 import { getRooms, getUsers, createRoom, createDM } from '../services/api'
 import {
   AudioLines,
+  BellOff,
   Check,
-  Component,
   Image,
-  MessageSquarePlus,
   Plus,
   User,
   Users,
@@ -31,11 +30,46 @@ const RoomList = forwardRef(({ currentRoom, onRoomChange, userId }, ref) => {
   const [loading, setLoading] = useState(true)
 
   const isLoadingRef = useRef(false)
+  const roomsContainerRef = useRef(null)
+  const roomListContainerRef = useRef(null)
 
   useEffect(() => {
     loadRooms()
     loadUsers()
   }, [])
+
+  useEffect(() => {
+    const container = roomsContainerRef.current
+    const parent = roomListContainerRef.current
+    if (!container || !parent) return
+
+    const handleScroll = () => {
+      const { scrollTop, scrollHeight, clientHeight } = container
+
+      // Show top fade if scrolled down
+      if (scrollTop > 10) {
+        parent.classList.add('show-top-fade')
+      } else {
+        parent.classList.remove('show-top-fade')
+      }
+
+      // Show bottom fade if not at bottom
+      if (scrollTop + clientHeight < scrollHeight - 10) {
+        parent.classList.add('show-bottom-fade')
+      } else {
+        parent.classList.remove('show-bottom-fade')
+      }
+    }
+
+    // Initial check
+    handleScroll()
+
+    container.addEventListener('scroll', handleScroll)
+    // Re-check when rooms change
+    handleScroll()
+
+    return () => container.removeEventListener('scroll', handleScroll)
+  }, [rooms])
 
   const loadRooms = async () => {
     if (isLoadingRef.current) return
@@ -53,9 +87,10 @@ const RoomList = forwardRef(({ currentRoom, onRoomChange, userId }, ref) => {
     }
   }
 
-  // Expose loadRooms to parent component
+  // Expose loadRooms AND rooms data to parent
   useImperativeHandle(ref, () => ({
-    loadRooms
+    loadRooms,
+    getRooms: () => rooms
   }))
 
   const loadUsers = async () => {
@@ -111,17 +146,10 @@ const RoomList = forwardRef(({ currentRoom, onRoomChange, userId }, ref) => {
   }
 
   return (
-    <div className='room-list'>
+    <div className='room-list' ref={roomsContainerRef}>
       <div className='room-list-header'>
         <h3>Chats</h3>
         <div className='room-actions'>
-          <button
-            className='new-chat-btn'
-            onClick={() => setShowNewChat(!showNewChat)}
-            title='New Direct Message'
-          >
-            <MessageSquarePlus size={24} style={{ verticalAlign: 'middle' }} />
-          </button>
           <button
             className='new-group-btn'
             onClick={() => setShowNewGroup(!showNewGroup)}
@@ -132,39 +160,17 @@ const RoomList = forwardRef(({ currentRoom, onRoomChange, userId }, ref) => {
         </div>
       </div>
 
-      {showNewChat && (
-        <div className='new-chat-panel'>
+      {showNewGroup && (
+        <div className='new-group-panel'>
           <div className='panel-header'>
-            <h4>New Direct Message</h4>
+            <h4>New Group Chat</h4>
             <button
-              onClick={() => setShowNewChat(false)}
+              onClick={() => setShowNewGroup(false)}
               className='close-panel-btn'
             >
               <X size={16} />
             </button>
           </div>
-
-          <div className='user-list'>
-            {users.map(user => (
-              <div
-                key={user.id}
-                className='user-item-selectable'
-                onClick={() => handleCreateDM(user.id)}
-              >
-                <User size={20} />
-                {user.username}
-              </div>
-            ))}
-          </div>
-          <button onClick={() => setShowNewChat(false)} className='cancel-btn'>
-            Cancel
-          </button>
-        </div>
-      )}
-
-      {showNewGroup && (
-        <div className='new-group-panel'>
-          <h4>New Group Chat</h4>
           <input
             type='text'
             placeholder='Group name'
@@ -181,25 +187,18 @@ const RoomList = forwardRef(({ currentRoom, onRoomChange, userId }, ref) => {
                 }`}
                 onClick={() => toggleUserSelection(user.id)}
               >
-                <span className='user-avatar'>
-                  {user.username[0].toUpperCase()}
-                </span>
+                <User size={20} />
                 {user.username}
                 {selectedUsers.includes(user.id) && (
-                  <span className='checkmark'>
-                    <Check
-                      size={16}
-                      className='checkmark'
-                      style={{ verticalAlign: 'middle' }}
-                    />
-                  </span>
+                  <Check size={16} className='checkmark' />
                 )}
               </div>
             ))}
           </div>
           <div className='group-actions'>
             <button onClick={handleCreateGroup} className='create-btn'>
-              <Plus size={16} /> Create Group
+              <Plus size={16} />
+              Create Group
             </button>
             <button
               onClick={() => setShowNewGroup(false)}
@@ -211,7 +210,7 @@ const RoomList = forwardRef(({ currentRoom, onRoomChange, userId }, ref) => {
         </div>
       )}
 
-      <div className='rooms'>
+      <div className='rooms' ref={roomsContainerRef}>
         {rooms.length === 0 ? (
           <div className='no-rooms'>
             <p>No chats yet</p>
@@ -225,14 +224,21 @@ const RoomList = forwardRef(({ currentRoom, onRoomChange, userId }, ref) => {
               key={room.id}
               className={`room-item ${
                 currentRoom === room.name ? 'active' : ''
-              }`}
+              } ${room.notifications_muted ? 'muted' : ''}`}
               onClick={() => onRoomChange(room.name, room.display_name)}
             >
-              <div>
+              <div className='room-icon-wrapper'>
                 {room.room_type === 'dm' ? (
-                  <User size={18} style={{ verticalAlign: 'middle' }} />
+                  <User size={20} style={{ verticalAlign: 'middle' }} />
                 ) : (
-                  <Component size={18} style={{ verticalAlign: 'middle' }} />
+                  <Users size={20} style={{ verticalAlign: 'middle' }} />
+                )}
+                {room.notifications_muted && (
+                  <BellOff
+                    size={20}
+                    className='mute-indicator'
+                    style={{ verticalAlign: 'middle' }}
+                  />
                 )}
               </div>
 
@@ -245,6 +251,7 @@ const RoomList = forwardRef(({ currentRoom, onRoomChange, userId }, ref) => {
                     </span>
                   )}
                 </div>
+
                 <div className='room-preview'>
                   {room.last_message_preview ? (
                     <span className='preview-text'>
@@ -279,9 +286,11 @@ const RoomList = forwardRef(({ currentRoom, onRoomChange, userId }, ref) => {
                     <span className='preview-text empty'>No messages yet</span>
                   )}
 
-                  {room.unread_count > 0 && (
+                  {room.mention_count > 0 ? (
+                    <span className='mention-badge'>@{room.mention_count}</span>
+                  ) : room.unread_count > 0 && !room.notifications_muted ? (
                     <span className='unread-badge'>{room.unread_count}</span>
-                  )}
+                  ) : null}
                 </div>
               </div>
             </div>

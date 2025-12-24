@@ -5,10 +5,7 @@ const isDevelopment = window.location.hostname === 'localhost'
 const API_URL = isDevelopment ? 'http://localhost:8000/api' : '/api'
 
 const api = axios.create({
-  baseURL: API_URL,
-  headers: {
-    'Content-Type': 'application/json'
-  }
+  baseURL: API_URL
 })
 
 // Add token to requests
@@ -58,6 +55,10 @@ export const createDM = target_user_id =>
 
 export const markRoomAsRead = room_name =>
   api.post(`/messages/${encodeURIComponent(room_name)}/mark_read`)
+
+export const toggleRoomMute = roomName => {
+  return api.post(`/rooms/${roomName}/toggle-mute`)
+}
 
 export const uploadVoiceMemo = (room, audioBlob) => {
   const formData = new FormData()

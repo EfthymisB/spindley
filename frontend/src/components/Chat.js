@@ -2,6 +2,7 @@ import React, { useState, useEffect, useRef, useCallback } from 'react'
 import io from 'socket.io-client'
 import ReactMarkdown from 'react-markdown'
 import remarkGfm from 'remark-gfm'
+import DOMPurify from 'dompurify'
 import {
   Bell,
   BellOff,
@@ -20,17 +21,20 @@ import {
   getCurrentUser,
   getMessages,
   markRoomAsRead,
+  toggleRoomMute,
   uploadMedia,
   uploadVoiceMemo
 } from '../services/api'
 
 import './Chat.css'
+import { parseMentions, highlightMentions } from './MentionUtils'
 import { uploadAvatar } from '../services/api'
 import Avatar from './Avatar'
 import AvatarUpload from './AvatarUpload'
 import formatDate, { parseEmojis } from './Utils'
 import MediaDisplay from './MediaDisplay'
 import MediaUpload from './MediaUpload'
+import MentionInput from './MentionInput'
 import RoomList from './RoomList'
 import VoiceCall from './VoiceCall'
 import VoiceMemoPlayer from './VoiceMemoPlayer'
@@ -54,6 +58,7 @@ function Chat ({ username, userId, token, onLogout }) {
   const [lastReadMessageId, setLastReadMessageId] = useState(null)
   const [typingUsers, setTypingUsers] = useState({})
   const [soundEnabled, setSoundEnabled] = useState(true)
+  const [currentRoomMuted, setCurrentRoomMuted] = useState(false)
 
   const messagesEndRef = useRef(null)
   const messagesContainerRef = useRef(null)
@@ -63,6 +68,7 @@ function Chat ({ username, userId, token, onLogout }) {
   const notificationSoundRef = useRef(null)
   const isTypingRef = useRef(false)
   const typingTimeoutRef = useRef(null)
+  const onlineUsersRef = useRef(null)
 
   const isLoadingUsersRef = useRef(false)
 
@@ -240,12 +246,29 @@ function Chat ({ username, userId, token, onLogout }) {
           console.error('Failed to mark as read:', err)
         )
 
+        const isMentioned = data.mentioned_user_ids?.includes(userId)
+
         if (data.sender_id !== userId && !document.hasFocus()) {
-          playNotificationSound()
+          if (isMentioned || !currentRoomMuted) {
+            playNotificationSound()
+          }
         }
       } else {
         if (data.sender_id !== userId) {
-          playNotificationSound()
+          const isMentioned = data.mentioned_user_ids?.includes(userId)
+
+          // Get the mute status of the room where the message was sent
+          let isRoomMuted = false
+          if (roomListRef.current) {
+            const rooms = roomListRef.current.getRooms()
+            const messageRoom = rooms.find(r => r.name === data.room)
+            isRoomMuted = messageRoom?.notifications_muted || false
+          }
+
+          // Play sound if mentioned (regardless of mute) OR if room not muted
+          if (isMentioned || !isRoomMuted) {
+            playNotificationSound()
+          }
         }
       }
 
@@ -268,7 +291,7 @@ function Chat ({ username, userId, token, onLogout }) {
     return () => {
       socket.off('new_message', handleNewMessage)
     }
-  }, [socket, currentRoom, userId, playNotificationSound])
+  }, [socket, currentRoom, userId, playNotificationSound, currentRoomMuted])
 
   const handleAvatarUpload = async file => {
     try {
@@ -355,6 +378,67 @@ function Chat ({ username, userId, token, onLogout }) {
       }, 100)
     }
   }, [currentRoomTyping.length])
+
+  useEffect(() => {
+    const loadRoomSettings = async () => {
+      if (roomListRef.current) {
+        const rooms = roomListRef.current.getRooms() // You'll need to expose this
+        const room = rooms.find(r => r.name === currentRoom)
+        if (room) {
+          setCurrentRoomMuted(room.notifications_muted || false)
+        }
+      }
+    }
+    loadRoomSettings()
+  }, [currentRoom])
+
+  useEffect(() => {
+    const container = onlineUsersRef.current
+    if (!container) return
+
+    const handleScroll = () => {
+      const { scrollTop, scrollHeight, clientHeight } = container
+      const parent = container.parentElement
+
+      // Show top fade if scrolled down
+      if (scrollTop > 10) {
+        parent.classList.add('show-top-fade')
+      } else {
+        parent.classList.remove('show-top-fade')
+      }
+
+      // Show bottom fade if not at bottom
+      if (scrollTop + clientHeight < scrollHeight - 10) {
+        parent.classList.add('show-bottom-fade')
+      } else {
+        parent.classList.remove('show-bottom-fade')
+      }
+    }
+
+    // Initial check
+    handleScroll()
+
+    container.addEventListener('scroll', handleScroll)
+    // Re-check when users list changes
+    handleScroll()
+
+    return () => container.removeEventListener('scroll', handleScroll)
+  }, [allUsers])
+
+  const handleToggleMute = async () => {
+    try {
+      const response = await toggleRoomMute(currentRoom)
+      setCurrentRoomMuted(response.data.muted)
+
+      // Refresh room list
+      if (roomListRef.current) {
+        await roomListRef.current.loadRooms()
+      }
+    } catch (err) {
+      console.error('Failed to toggle mute:', err)
+      alert('Failed to toggle notifications')
+    }
+  }
 
   const loadMessages = async (
     room,
@@ -540,10 +624,13 @@ function Chat ({ username, userId, token, onLogout }) {
         is_typing: false
       })
 
+      const { text, mentionedUserIds } = parseMentions(inputMessage, allUsers)
+
       socket.emit('send_message', {
         message: inputMessage,
         user_id: userId,
-        room: currentRoom
+        room: currentRoom,
+        mentioned_user_ids: mentionedUserIds
       })
       setInputMessage('')
     }
@@ -615,41 +702,43 @@ function Chat ({ username, userId, token, onLogout }) {
           />
           {onlineCount - 1}/{allUsers.length - 1} online
         </h4>
-        <div className='online-users'>
-          {allUsers
-            .sort((a, b) => {
-              if (a.is_online === b.is_online) {
-                return a.username.localeCompare(b.username)
-              }
-              return a.is_online ? -1 : 1
-            })
-            .map(user =>
-              user.username === username ? null : (
-                <div
-                  key={`${user.id}-${user.avatar_url || 'default'}`}
-                  className={`user-item ${
-                    user.id !== userId ? 'clickable' : ''
-                  }`}
-                  onClick={() => handleUserClick(user.id)}
-                  title={user.id !== userId ? `Message ${user.username}` : ''}
-                >
-                  <Avatar
-                    avatarUrl={user.avatar_url}
-                    username={user.username}
-                    size='small'
-                  />
-                  <span
-                    className={`status-dot ${
-                      user.is_online ? 'online' : 'offline'
+        <div className='online-users-container'>
+          <div className='online-users' ref={onlineUsersRef}>
+            {allUsers
+              .sort((a, b) => {
+                if (a.is_online === b.is_online) {
+                  return a.username.localeCompare(b.username)
+                }
+                return a.is_online ? -1 : 1
+              })
+              .map(user =>
+                user.username === username ? null : (
+                  <div
+                    key={`${user.id}-${user.avatar_url || 'default'}`}
+                    className={`user-item ${
+                      user.id !== userId ? 'clickable' : ''
                     }`}
-                    title={user.is_online ? 'Online' : 'Offline'}
-                  ></span>
-                  <span className={user.is_online ? '' : 'offline-username'}>
-                    {user.username}
-                  </span>
-                </div>
-              )
-            )}
+                    onClick={() => handleUserClick(user.id)}
+                    title={user.id !== userId ? `Message ${user.username}` : ''}
+                  >
+                    <Avatar
+                      avatarUrl={user.avatar_url}
+                      username={user.username}
+                      size='small'
+                    />
+                    <span
+                      className={`status-dot ${
+                        user.is_online ? 'online' : 'offline'
+                      }`}
+                      title={user.is_online ? 'Online' : 'Offline'}
+                    ></span>
+                    <span className={user.is_online ? '' : 'offline-username'}>
+                      {user.username}
+                    </span>
+                  </div>
+                )
+              )}
+          </div>
         </div>
         <RoomList
           ref={roomListRef}
@@ -701,10 +790,31 @@ function Chat ({ username, userId, token, onLogout }) {
               </div>
             )}
           </div>
-          <span className='message-count'>
+
+          <div className='chat-header-actions'>
+            <button
+              onClick={handleToggleMute}
+              className={`mute-toggle-btn ${currentRoomMuted ? 'muted' : ''}`}
+              title={
+                currentRoomMuted ? 'Unmute notifications' : 'Mute notifications'
+              }
+            >
+              {currentRoomMuted ? (
+                <BellOff size={20} style={{ verticalAlign: 'middle' }} />
+              ) : (
+                <Bell size={20} style={{ verticalAlign: 'middle' }} />
+              )}
+            </button>
+            <span className='message-count'>
+              {messages.length} message{messages.length !== 1 ? 's' : ''}
+              {!hasMoreMessages && messages.length > 0 && ' (all loaded)'}
+            </span>
+          </div>
+
+          {/* <span className='message-count'>
             {messages.length} message{messages.length !== 1 ? 's' : ''}
             {!hasMoreMessages && messages.length > 0 && ' (all loaded)'}
-          </span>
+          </span> */}
         </div>
 
         <div className='messages' ref={messagesContainerRef}>
@@ -773,17 +883,16 @@ function Chat ({ username, userId, token, onLogout }) {
                       />
                     ) : (
                       <ReactMarkdown remarkPlugins={[remarkGfm]}>
-                        {parseEmojis(msg.message || msg.content)}
+                        {DOMPurify.sanitize(
+                          highlightMentions(
+                            parseEmojis(msg.message || msg.content),
+                            userId,
+                            msg.mentioned_user_ids || []
+                          )
+                        )}
                       </ReactMarkdown>
                     )}
                   </div>
-
-                  {/* (
-                      <ReactMarkdown remarkPlugins={[remarkGfm]}>
-                        {parseEmojis(msg.message || msg.content)}
-                      </ReactMarkdown>
-                    )} */}
-                  {/* </div> */}
                 </div>
               </React.Fragment>
             ))
@@ -812,12 +921,13 @@ function Chat ({ username, userId, token, onLogout }) {
         <div className='input-area'>
           <MediaUpload onSend={handleSendMedia} disabled={!socket} />
           <VoiceMemoRecorder onSend={handleSendVoiceMemo} disabled={!socket} />
-          <textarea
+          <MentionInput
             value={inputMessage}
             onChange={handleInputChange}
             onKeyPress={handleKeyPress}
             placeholder={`Message ${currentRoomDisplay}...`}
-            rows='1'
+            users={allUsers}
+            currentUserId={userId}
           />
           <button
             className='send-button'
