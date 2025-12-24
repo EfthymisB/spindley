@@ -835,7 +835,7 @@ async def edit_message(
 
         # Update message
         message.content = encrypt_message(edit.new_content)
-        message.edited_at = datetime.utcnow()
+        message.edited_at = datetime.now(timezone.utc)
         message.is_edited = True
 
         await session.commit()
