@@ -713,6 +713,7 @@ async def get_messages(
                 ),
                 "sender_id": msg.sender_id,
                 "sender_username": msg.sender.username,
+                "sender_avatar_url": msg.sender.avatar_url,
                 "timestamp": msg.timestamp.isoformat(),
                 "room": msg.room,
                 "message_type": msg.message_type,
@@ -1257,6 +1258,7 @@ async def send_message(sid, data):
                 "id": msg.id,
                 "username": user_data["username"],
                 "sender_username": user_data["username"],
+                "sender_avatar_url": msg.sender.avatar_url,
                 "message": message_content,
                 "content": message_content,
                 "timestamp": msg.timestamp.isoformat(),
@@ -1273,7 +1275,21 @@ async def send_message(sid, data):
                 "media_filename": media_filename,
                 "mentioned_user_ids": mentioned_user_ids,
                 "reply_to_message_id": reply_to_message_id,
-                "reply_to": reply_to_data,
+                "reply_to": (
+                    {
+                        "id": reply_msg.id,
+                        "content": (
+                            decrypt_message(reply_msg.content)
+                            if reply_msg.message_type == "text"
+                            else reply_msg.content
+                        ),
+                        "sender_username": reply_msg.sender.username,
+                        "sender_avatar_url": reply_msg.sender.avatar_url,
+                        "message_type": reply_msg.message_type,
+                    }
+                    if reply_to_data
+                    else None
+                ),
                 "is_edited": False,
                 "edited_at": None,
             },

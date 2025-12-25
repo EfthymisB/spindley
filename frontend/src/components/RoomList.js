@@ -106,7 +106,11 @@ const RoomList = forwardRef(({ currentRoom, onRoomChange, userId }, ref) => {
     try {
       const response = await createDM(targetUserId)
       await loadRooms()
-      onRoomChange(response.data.name, response.data.display_name)
+      onRoomChange(
+        response.data.name,
+        response.data.display_name,
+        response.member_count
+      )
       setShowNewChat(false)
     } catch (err) {
       console.error('Failed to create DM:', err)
@@ -123,7 +127,11 @@ const RoomList = forwardRef(({ currentRoom, onRoomChange, userId }, ref) => {
     try {
       const response = await createRoom(groupName, 'group', selectedUsers)
       await loadRooms()
-      onRoomChange(response.data.name, response.data.name)
+      onRoomChange(
+        response.data.name,
+        response.data.name,
+        response.data.member_count
+      )
       setShowNewGroup(false)
       setGroupName('')
       setSelectedUsers([])
@@ -225,7 +233,9 @@ const RoomList = forwardRef(({ currentRoom, onRoomChange, userId }, ref) => {
               className={`room-item ${
                 currentRoom === room.name ? 'active' : ''
               } ${room.notifications_muted ? 'muted' : ''}`}
-              onClick={() => onRoomChange(room.name, room.display_name)}
+              onClick={() =>
+                onRoomChange(room.name, room.display_name, room.member_count)
+              }
             >
               <div className='room-icon-wrapper'>
                 {room.room_type === 'dm' ? (

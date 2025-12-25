@@ -1,4 +1,10 @@
-import React, { useRef, useEffect, useState } from 'react'
+import React, {
+  forwardRef,
+  useEffect,
+  useImperativeHandle,
+  useRef,
+  useState
+} from 'react'
 import Peer from 'simple-peer'
 import {
   Phone,
@@ -9,7 +15,7 @@ import {
 } from 'lucide-react'
 import './VoiceCall.css'
 
-function VoiceCall ({ socket, username, userId }) {
+const VoiceCall = forwardRef(({ socket, username, userId }, ref) => {
   const [inCall, setInCall] = useState(false)
   const [incomingCall, setIncomingCall] = useState(null)
   const [targetUser, setTargetUser] = useState('')
@@ -17,7 +23,6 @@ function VoiceCall ({ socket, username, userId }) {
 
   const peerRef = useRef(null)
   const userAudio = useRef(null)
-  // const streamRef = useRef(null)
   const callTimeoutRef = useRef(null)
   const CALL_TIMEOUT_MS = 15000
 
@@ -100,7 +105,10 @@ function VoiceCall ({ socket, username, userId }) {
   }
 
   const startCall = async targetUsername => {
-    if (!targetUsername.trim()) return
+    if (!targetUsername || !targetUsername.trim()) {
+      console.error('No target username provided')
+      return
+    }
 
     try {
       setCallStatus('ringing')
@@ -115,8 +123,6 @@ function VoiceCall ({ socket, username, userId }) {
       if (userAudio.current) {
         userAudio.current.srcObject = stream
       }
-
-      // streamRef.current = stream
 
       const peer = new Peer({
         initiator: true,
@@ -244,13 +250,23 @@ function VoiceCall ({ socket, username, userId }) {
   const endCall = () => {
     clearTimeout(callTimeoutRef.current)
 
-    socket.emit('call_ended')
+    if (inCall) {
+      socket.emit('call_ended')
+    }
 
     cleanup()
     setInCall(false)
     setCallStatus('')
     setIncomingCall(null)
   }
+
+  useImperativeHandle(
+    ref,
+    () => ({
+      startCall
+    }),
+    []
+  )
 
   return (
     <div className='voice-call'>
@@ -295,10 +311,7 @@ function VoiceCall ({ socket, username, userId }) {
             <button onClick={acceptCall} className='accept-button'>
               <Phone size={16} />
             </button>
-            <button
-              onClick={() => setIncomingCall(null)}
-              className='decline-button'
-            >
+            <button onClick={declineCall} className='decline-button'>
               <PhoneOff size={16} />
             </button>
           </div>
@@ -326,6 +339,6 @@ function VoiceCall ({ socket, username, userId }) {
       )}
     </div>
   )
-}
+})
 
 export default VoiceCall

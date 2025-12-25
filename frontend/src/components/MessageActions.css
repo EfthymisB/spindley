@@ -4,7 +4,8 @@
   transition: opacity 0.2s;
 }
 
-.message:hover .message-actions {
+.message-container:hover .message-actions,
+.message-actions.menu-open {
   opacity: 1;
 }
 
@@ -12,13 +13,12 @@
   background: transparent;
   border: none;
   border-radius: 50%;
-  width: 28px;
-  height: 28px;
   display: flex;
   align-items: center;
   justify-content: center;
   cursor: pointer;
   transition: background 0.2s;
+  color: var(--text-secondary);
 }
 
 .message-actions-toggle:hover {
@@ -27,14 +27,24 @@
 
 .message-actions-menu {
   position: absolute;
-  top: 100%;
-  right: 0;
+  bottom: 100%;
+  right: 50%;
+  transform: translateX(100%);
+  align-items: center;
+  justify-content: center;
   background: var(--bg-surface);
   border: 1px solid var(--text-muted);
   border-radius: 8px;
   z-index: 100;
-  min-width: 120px;
+  min-width: 140px;
   margin-top: 4px;
+}
+
+.message-actions-menu.own-message {
+  flex-direction: row-reverse;
+  right: unset;
+  left: 50%;
+  transform: translateX(-100%);
 }
 
 .message-actions-menu button {
@@ -42,13 +52,14 @@
   align-items: center;
   gap: 0.5rem;
   width: 100%;
-  padding: 0.75rem 1rem;
+  padding: 0.5rem;
   border: none;
   background: none;
   cursor: pointer;
   text-align: left;
   transition: background 0.2s;
-  font-size: 0.9rem;
+  font-size: 1rem;
+  color: var(--text-secondary);
 }
 
 .message-actions-menu button:hover {
@@ -138,7 +149,31 @@
 /* Edited indicator */
 .message-edited {
   font-size: 0.75rem;
-  color: #999;
+  color: var(--text-secondary);
   font-style: italic;
   margin-left: 0.5rem;
+}
+
+.edit-timer {
+  margin-left: auto;
+  font-size: 0.75rem;
+  color: var(--text-secondary);
+  display: flex;
+  align-items: center;
+  gap: 0.25rem;
+}
+
+.edit-expired {
+  color: var(--text-muted);
+  cursor: not-allowed;
+  opacity: 0.5;
+}
+
+.message-actions-menu button:disabled {
+  cursor: not-allowed;
+  opacity: 0.5;
+}
+
+.message-actions-menu button:disabled:hover {
+  background: none;
 }

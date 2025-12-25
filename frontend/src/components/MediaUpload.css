@@ -1,7 +1,13 @@
+.media-upload-container {
+  position: relative;
+  display: flex;
+  align-items: center;
+}
+
 .media-upload-button {
   padding: 0.5rem 0.5rem;
-  background: #9b59b6;
-  color: white;
+  background: #8e44ad;
+  color: var(--text-primary);
   border: none;
   border-radius: 5px;
   cursor: pointer;
@@ -13,7 +19,7 @@
 }
 
 .media-upload-button:hover:not(:disabled) {
-  background: #8e44ad;
+  background: #9b59b6;
 }
 
 .media-upload-button:disabled {
@@ -26,7 +32,7 @@
   bottom: 80px;
   left: 50%;
   transform: translateX(-50%);
-  background: white;
+  background: var(--bg-surface);
   border-radius: 10px;
   box-shadow: 0 4px 20px rgba(0, 0, 0, 0.3);
   padding: 1rem;
@@ -43,7 +49,7 @@
   display: flex;
   align-items: center;
   justify-content: center;
-  background: #ecf0f1;
+  background: transparent;
 }
 
 .media-preview img,
@@ -59,13 +65,13 @@
   align-items: center;
   margin-bottom: 1rem;
   padding: 0.5rem;
-  background: #ecf0f1;
+  background: transparent;
   border-radius: 5px;
 }
 
 .media-filename {
   font-size: 0.9rem;
-  color: #2c3e50;
+  color: var(--text-secondary);
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -74,7 +80,7 @@
 
 .media-filesize {
   font-size: 0.85rem;
-  color: #7f8c8d;
+  color: var(--text-secondary);
   margin-left: 1rem;
 }
 
@@ -99,28 +105,28 @@
 }
 
 .send-media-btn {
-  background: #27ae60;
-  color: white;
+  background: var(--green);
+  color: var(--text-primary);
 }
 
 .send-media-btn:hover:not(:disabled) {
-  background: #229954;
+  background: var(--green-hover);
 }
 
 .send-media-btn:disabled {
-  background: #95a5a6;
+  background: var(--bg-elevated);
   cursor: not-allowed;
 }
 
 .cancel-media-btn {
-  background: #e74c3c;
-  color: white;
+  background: var(--red);
+  color: var(--text-primary);
   flex: 0 0 auto;
   padding: 0.75rem 1rem;
 }
 
 .cancel-media-btn:hover {
-  background: #c0392b;
+  background: var(--red-hover);
 }
 
 .spinning {

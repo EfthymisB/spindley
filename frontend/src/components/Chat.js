@@ -10,6 +10,7 @@ import {
   LogOut,
   MessageCircle,
   MessageCircleOff,
+  PhoneOutgoing,
   Send,
   User as UserIcon,
   Users,
@@ -59,6 +60,7 @@ function Chat ({ username, userId, token, onLogout }) {
   const [hasMoreMessages, setHasMoreMessages] = useState(true)
   const [currentRoom, setCurrentRoom] = useState('general')
   const [currentRoomDisplay, setCurrentRoomDisplay] = useState('general')
+  const [currentRoomMemberCount, setCurrentRoomMemberCount] = useState(0)
   const [lastReadMessageId, setLastReadMessageId] = useState(null)
   const [typingUsers, setTypingUsers] = useState({})
   const [soundEnabled, setSoundEnabled] = useState(true)
@@ -69,6 +71,7 @@ function Chat ({ username, userId, token, onLogout }) {
   const messagesEndRef = useRef(null)
   const messagesContainerRef = useRef(null)
   const roomListRef = useRef(null)
+  const voiceCallRef = useRef(null)
   const previousScrollHeightRef = useRef(0)
   const isInitialLoadRef = useRef(true)
   const notificationSoundRef = useRef(null)
@@ -478,12 +481,12 @@ function Chat ({ username, userId, token, onLogout }) {
 
   const scrollToMessage = messageId => {
     const element = document.getElementById(`message-${messageId}`)
-    if (element) {
+    if (element && !element.classList.contains('message-highlight')) {
       element.scrollIntoView({ behavior: 'smooth', block: 'center' })
       element.classList.add('message-highlight')
       setTimeout(() => {
         element.classList.remove('message-highlight')
-      }, 2000)
+      }, 3000)
     }
   }
 
@@ -607,16 +610,21 @@ function Chat ({ username, userId, token, onLogout }) {
         await roomListRef.current.loadRooms()
       }
 
-      handleRoomChange(response.data.name, response.data.display_name)
+      handleRoomChange(
+        response.data.name,
+        response.data.display_name,
+        response.data.member_count
+      )
     } catch (err) {
       console.error('Failed to create DM:', err)
       alert('Failed to create direct message')
     }
   }
 
-  const handleRoomChange = async (roomName, displayName) => {
+  const handleRoomChange = async (roomName, displayName, member_count) => {
     setCurrentRoom(roomName)
     setCurrentRoomDisplay(displayName)
+    setCurrentRoomMemberCount(member_count)
   }
 
   const handleTyping = () => {
@@ -767,6 +775,14 @@ function Chat ({ username, userId, token, onLogout }) {
     handleTyping()
   }
 
+  const handleCallUser = targetUsername => {
+    if (voiceCallRef.current) {
+      // console.log(voiceCallRef)
+      // console.log(voiceCallRef.current)
+      voiceCallRef.current.startCall(targetUsername)
+    }
+  }
+
   const shouldShowNewMessagesDivider = currentIndex => {
     if (!lastReadMessageId) return false
 
@@ -788,6 +804,22 @@ function Chat ({ username, userId, token, onLogout }) {
         <div className='loading'>Loading messages...</div>
       </div>
     )
+  }
+
+  const isFirstInGroup = (messages, i) => {
+    if (i === 0) return true
+    return messages[i - 1].sender_id !== messages[i].sender_id
+  }
+
+  const isLastInGroup = (messages, i) => {
+    if (i === messages.length - 1) return true
+    return messages[i + 1].sender_id !== messages[i].sender_id
+  }
+
+  const getMessagePosition = (messages, i) => {
+    const first = isFirstInGroup(messages, i)
+    const last = isLastInGroup(messages, i)
+    return first && last ? 'single' : first ? 'first' : last ? 'last' : ''
   }
 
   return (
@@ -854,6 +886,18 @@ function Chat ({ username, userId, token, onLogout }) {
                     <span className={user.is_online ? '' : 'offline-username'}>
                       {user.username}
                     </span>
+                    {user.is_online && (
+                      <div
+                        className='user-call-icon'
+                        onClick={e => {
+                          e.stopPropagation()
+                          handleCallUser(user.username)
+                        }}
+                        title={`Call ${user.username}`}
+                      >
+                        <PhoneOutgoing size={16} />
+                      </div>
+                    )}
                   </div>
                 )
               )}
@@ -866,7 +910,12 @@ function Chat ({ username, userId, token, onLogout }) {
           userId={userId}
         />
         {socket && (
-          <VoiceCall socket={socket} username={username} userId={userId} />
+          <VoiceCall
+            socket={socket}
+            username={username}
+            userId={userId}
+            ref={voiceCallRef}
+          />
         )}
 
         <div className='sound-toggle'>
@@ -929,11 +978,6 @@ function Chat ({ username, userId, token, onLogout }) {
               {!hasMoreMessages && messages.length > 0 && ' (all loaded)'}
             </span>
           </div>
-
-          {/* <span className='message-count'>
-            {messages.length} message{messages.length !== 1 ? 's' : ''}
-            {!hasMoreMessages && messages.length > 0 && ' (all loaded)'}
-          </span> */}
         </div>
 
         <div className='messages' ref={messagesContainerRef}>
@@ -947,7 +991,7 @@ function Chat ({ username, userId, token, onLogout }) {
           {!hasMoreMessages && messages.length > 0 && (
             <div className='no-more-messages'>
               <MessageCircle
-                size={16}
+                size={20}
                 style={{ verticalAlign: 'middle', paddingRight: '0.5rem' }}
               />
               Beginning of conversation
@@ -957,7 +1001,7 @@ function Chat ({ username, userId, token, onLogout }) {
           {messages.length === 0 ? (
             <div className='no-messages'>
               <MessageCircleOff
-                size={16}
+                size={20}
                 style={{ verticalAlign: 'middle', paddingRight: '0.5rem' }}
               />
               No messages yet. Start the conversation!
@@ -972,76 +1016,108 @@ function Chat ({ username, userId, token, onLogout }) {
                     <span className='divider-line right'></span>
                   </div>
                 )}
+
+                {currentRoomMemberCount > 2 && isFirstInGroup(messages, i) ? (
+                  <div
+                    className={`message-header ${
+                      msg.sender_id === userId ? 'own-message' : ''
+                    }`}
+                  >
+                    <span className='message-username'>
+                      {msg.sender_username}
+                    </span>
+                  </div>
+                ) : null}
+
                 <div
-                  className={`message ${
+                  className={`message-container ${
                     msg.sender_id === userId ? 'own-message' : ''
                   }`}
                 >
-                  <div className='message-header'>
-                    <strong>{msg.sender_username || msg.username}</strong>
-                    <span className='timestamp'>
-                      {formatDate(new Date(msg.timestamp))}
-                      {msg.is_edited && (
-                        <span className='message-edited'>(edited)</span>
+                  {msg.sender_id !== userId ? (
+                    <div className='message-avatar'>
+                      {isLastInGroup(messages, i) ? (
+                        <Avatar
+                          avatarUrl={msg.sender_avatar_url}
+                          username={msg.sender_username}
+                          size='small'
+                        />
+                      ) : null}
+                    </div>
+                  ) : null}
+
+                  <div
+                    className={[
+                      'message',
+                      msg.sender_id === userId && 'own-message',
+                      getMessagePosition(messages, i)
+                    ]
+                      .filter(Boolean)
+                      .join(' ')}
+                    id={`message-${msg.id}`}
+                  >
+                    <div className='message-content'>
+                      {msg.reply_to && (
+                        <div
+                          className='message-reply-to'
+                          onClick={() => scrollToMessage(msg.reply_to.id)}
+                        >
+                          <div className='message-reply-to-header'>
+                            Replying to {msg.reply_to.sender_username}
+                          </div>
+                          <div className='message-reply-to-content'>
+                            {msg.reply_to.message_type === 'voice_memo'
+                              ? '🎤 Voice memo'
+                              : msg.reply_to.message_type === 'image'
+                              ? '📷 Image'
+                              : msg.reply_to.message_type === 'video'
+                              ? '🎥 Video'
+                              : msg.reply_to.content}
+                          </div>
+                        </div>
                       )}
-                    </span>
-                    <MessageActions
-                      message={msg}
-                      currentUserId={userId}
-                      onEdit={handleEditMessage}
-                      onReply={handleReplyToMessage}
-                    />
+                      {msg.message_type === 'voice_memo' ? (
+                        <VoiceMemoPlayer
+                          voiceMemoUrl={msg.voice_memo_url}
+                          duration={msg.voice_memo_duration}
+                          isOwnMessage={msg.sender_id === userId}
+                        />
+                      ) : msg.message_type === 'image' ||
+                        msg.message_type === 'video' ||
+                        msg.message_type === 'gif' ? (
+                        <MediaDisplay
+                          mediaUrl={msg.media_url}
+                          mediaType={msg.message_type}
+                          thumbnailUrl={msg.media_thumbnail_url}
+                          width={msg.media_width}
+                          height={msg.media_height}
+                          filename={msg.media_filename}
+                        />
+                      ) : (
+                        <ReactMarkdown remarkPlugins={[remarkGfm]}>
+                          {DOMPurify.sanitize(
+                            highlightMentions(
+                              parseEmojis(msg.message || msg.content),
+                              userId,
+                              msg.mentioned_user_ids || []
+                            )
+                          )}
+                        </ReactMarkdown>
+                      )}
+                    </div>
                   </div>
-                  <div className='message-content'>
-                    {/* Show reply preview if this message is a reply */}
-                    {msg.reply_to && (
-                      <div
-                        className='message-reply-to'
-                        onClick={() => scrollToMessage(msg.reply_to.id)}
-                      >
-                        <div className='message-reply-to-header'>
-                          Replying to {msg.reply_to.sender_username}
-                        </div>
-                        <div className='message-reply-to-content'>
-                          {msg.reply_to.message_type === 'voice_memo'
-                            ? '🎤 Voice memo'
-                            : msg.reply_to.message_type === 'image'
-                            ? '📷 Image'
-                            : msg.reply_to.message_type === 'video'
-                            ? '🎥 Video'
-                            : msg.reply_to.content}
-                        </div>
-                      </div>
+                  <MessageActions
+                    message={msg}
+                    currentUserId={userId}
+                    onEdit={handleEditMessage}
+                    onReply={handleReplyToMessage}
+                  />
+                  <span className='timestamp'>
+                    {formatDate(new Date(msg.timestamp))}
+                    {msg.is_edited && (
+                      <span className='message-edited'>(edited)</span>
                     )}
-                    {msg.message_type === 'voice_memo' ? (
-                      <VoiceMemoPlayer
-                        voiceMemoUrl={msg.voice_memo_url}
-                        duration={msg.voice_memo_duration}
-                        isOwnMessage={msg.sender_id === userId}
-                      />
-                    ) : msg.message_type === 'image' ||
-                      msg.message_type === 'video' ||
-                      msg.message_type === 'gif' ? (
-                      <MediaDisplay
-                        mediaUrl={msg.media_url}
-                        mediaType={msg.message_type}
-                        thumbnailUrl={msg.media_thumbnail_url}
-                        width={msg.media_width}
-                        height={msg.media_height}
-                        filename={msg.media_filename}
-                      />
-                    ) : (
-                      <ReactMarkdown remarkPlugins={[remarkGfm]}>
-                        {DOMPurify.sanitize(
-                          highlightMentions(
-                            parseEmojis(msg.message || msg.content),
-                            userId,
-                            msg.mentioned_user_ids || []
-                          )
-                        )}
-                      </ReactMarkdown>
-                    )}
-                  </div>
+                  </span>
                 </div>
               </React.Fragment>
             ))

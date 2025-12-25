@@ -167,14 +167,16 @@ function VoiceMemoRecorder ({ onSend, disabled }) {
 
   // Start button
   return (
-    <button
-      onClick={startRecording}
-      disabled={disabled}
-      className='voice-memo-button'
-      title='Record voice memo'
-    >
-      <Mic size={20} style={{ verticalAlign: 'middle' }} />
-    </button>
+    <div className='voice-memo-button-container'>
+      <button
+        onClick={startRecording}
+        disabled={disabled}
+        className='voice-memo-button'
+        title='Record voice memo'
+      >
+        <Mic size={20} style={{ verticalAlign: 'middle' }} />
+      </button>
+    </div>
   )
 }
 

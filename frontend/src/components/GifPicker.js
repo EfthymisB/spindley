@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react'
+import React, { useState, useEffect, useRef } from 'react'
 import { Image as ImageIcon, Search } from 'lucide-react'
 import './GifPicker.css'
 
@@ -10,9 +10,30 @@ function GifPicker ({ onGifSelect }) {
   const [gifs, setGifs] = useState([])
   const [loading, setLoading] = useState(false)
 
+  const wrapperRef = useRef(null)
+
   useEffect(() => {
     if (showPicker) {
       loadTrendingGifs()
+    }
+
+    function handleClickOutside (e) {
+      if (wrapperRef.current && !wrapperRef.current.contains(e.target)) {
+        setShowPicker(false)
+      }
+    }
+
+    function handleKeyDown (e) {
+      if (e.key === 'Escape') {
+        setShowPicker(false)
+      }
+    }
+
+    document.addEventListener('mousedown', handleClickOutside)
+    document.addEventListener('keydown', handleKeyDown)
+    return () => {
+      document.removeEventListener('mousedown', handleClickOutside)
+      document.removeEventListener('keydown', handleKeyDown)
     }
   }, [showPicker])
 
@@ -69,7 +90,7 @@ function GifPicker ({ onGifSelect }) {
   }
 
   return (
-    <div className='gif-picker-container'>
+    <div ref={wrapperRef} className='gif-picker-container'>
       <button
         className='gif-picker-toggle'
         onClick={() => setShowPicker(!showPicker)}

@@ -1,11 +1,13 @@
-import React, { useState, useEffect } from 'react'
+import React, { useState, useEffect, useRef } from 'react'
 import { Pencil, PencilOff, Reply, MoreVertical, Clock } from 'lucide-react'
+import formatDate from './Utils'
 import './MessageActions.css'
 
 function MessageActions ({ message, currentUserId, onEdit, onReply }) {
   const [showMenu, setShowMenu] = useState(false)
   const [canEdit, setCanEdit] = useState(false)
   const [timeRemaining, setTimeRemaining] = useState(null)
+  const wrapperRef = useRef(null)
 
   useEffect(() => {
     const checkEditWindow = () => {
@@ -45,19 +47,52 @@ function MessageActions ({ message, currentUserId, onEdit, onReply }) {
     return () => clearInterval(interval)
   }, [message, currentUserId])
 
+  useEffect(() => {
+    function handleClickOutside (e) {
+      if (wrapperRef.current && !wrapperRef.current.contains(e.target)) {
+        setShowMenu(false)
+      }
+    }
+
+    function handleKeyDown (e) {
+      if (e.key === 'Escape') {
+        setShowMenu(false)
+      }
+    }
+
+    document.addEventListener('mousedown', handleClickOutside)
+    document.addEventListener('keydown', handleKeyDown)
+    return () => {
+      document.removeEventListener('mousedown', handleClickOutside)
+      document.removeEventListener('keydown', handleKeyDown)
+    }
+  }, [])
+
   const isOwnMessage = message.sender_id === currentUserId
 
   return (
-    <div className='message-actions'>
+    <div
+      ref={wrapperRef}
+      className={`message-actions ${showMenu ? 'menu-open' : ''} ${
+        isOwnMessage ? 'own-message' : ''
+      }`}
+    >
       <button
         className='message-actions-toggle'
-        onClick={() => setShowMenu(!showMenu)}
+        onClick={e => {
+          e.stopPropagation()
+          setShowMenu(!showMenu)
+        }}
       >
-        <MoreVertical size={16} />
+        <MoreVertical size={18} />
       </button>
 
       {showMenu && (
-        <div className='message-actions-menu'>
+        <div
+          className={`message-actions-menu ${
+            isOwnMessage ? 'own-message' : ''
+          }`}
+        >
           <button
             onClick={() => {
               onReply(message)

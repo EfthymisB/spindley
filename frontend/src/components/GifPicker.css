@@ -1,15 +1,18 @@
 .gif-picker-container {
   position: relative;
   display: flex;
+  align-items: center;
 }
 
 .gif-picker-toggle {
+  align-items: center;
   background-color: #4491ad;
   border: none;
   padding: 0.5rem;
   display: flex;
   cursor: pointer;
   transition: background 0.2s;
+  border-radius: 5px;
 }
 .gif-text {
   width: 20px;
@@ -21,7 +24,7 @@
 }
 
 .gif-picker-toggle:hover {
-  background: #e0e0e0;
+  background: #4fa5c4;
 }
 
 .gif-picker-popup {

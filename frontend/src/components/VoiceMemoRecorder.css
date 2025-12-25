@@ -1,17 +1,34 @@
-button {
-  padding: 0.5rem;
+.voice-memo-container {
+  position: relative;
+  display: flex;
+  align-items: center;
+}
+
+.voice-memo-button,
+.voice-memo-recording button,
+.voice-memo-preview button {
+  padding: 0.5rem 0.5rem;
   background: var(--accent-primary);
   color: var(--text-primary);
   border: none;
   border-radius: 5px;
   cursor: pointer;
+  font-size: 1.2rem;
   transition: background 0.3s;
+  display: flex;
+  align-items: center;
+  justify-content: center;
 }
 
 .play-button,
 .voice-memo-play-button {
   border-radius: 50%;
   background: transparent;
+  color: var(--text-primary);
+}
+
+.cancel-button {
+  background: var(--error) !important;
 }
 
 button:hover {
@@ -77,7 +94,6 @@ button:hover {
   display: flex;
   align-items: center;
   gap: 0.5rem;
-  padding: 0.5rem;
   background: var(--bg-surface);
   border-radius: 5px;
   animation: fadeIn 0.3s;
@@ -88,6 +104,7 @@ button:hover {
   font-weight: 500;
   font-family: monospace;
   min-width: 50px;
+  text-align: center;
 }
 
 /* Voice memo message display */
@@ -105,53 +122,3 @@ button:hover {
   font-size: 1rem;
   font-family: monospace;
 }
-
-/* 
-.voice-memo-waveform {
-  height: 20px;
-  display: flex;
-  align-items: center;
-  gap: 2px;
-}
-
-.waveform-bar {
-  width: 3px;
-  background: rgba(255, 255, 255, 0.7);
-  border-radius: 2px;
-  animation: waveform 1s ease-in-out infinite;
-}
-
-.waveform-bar:nth-child(1) {
-  height: 40%;
-  animation-delay: 0s;
-}
-.waveform-bar:nth-child(2) {
-  height: 70%;
-  animation-delay: 0.1s;
-}
-.waveform-bar:nth-child(3) {
-  height: 50%;
-  animation-delay: 0.2s;
-}
-.waveform-bar:nth-child(4) {
-  height: 90%;
-  animation-delay: 0.3s;
-}
-.waveform-bar:nth-child(5) {
-  height: 60%;
-  animation-delay: 0.4s;
-}
-.waveform-bar:nth-child(6) {
-  height: 80%;
-  animation-delay: 0.5s;
-}
-
-@keyframes waveform {
-  0%,
-  100% {
-    height: 40%;
-  }
-  50% {
-    height: 90%;
-  }
-} */

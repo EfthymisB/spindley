@@ -109,21 +109,23 @@ function MediaUpload ({ onSend, disabled }) {
 
   return (
     <>
-      <button
-        onClick={() => fileInputRef.current?.click()}
-        disabled={disabled}
-        className='media-upload-button'
-        title='Upload image or video'
-      >
-        <Image size={20} />
-      </button>
-      <input
-        ref={fileInputRef}
-        type='file'
-        accept='image/*,video/*'
-        onChange={handleFileSelect}
-        style={{ display: 'none' }}
-      />
+      <div className='media-upload-container'>
+        <button
+          onClick={() => fileInputRef.current?.click()}
+          disabled={disabled}
+          className='media-upload-button'
+          title='Upload image or video'
+        >
+          <Image size={20} />
+        </button>
+        <input
+          ref={fileInputRef}
+          type='file'
+          accept='image/*,video/*'
+          onChange={handleFileSelect}
+          style={{ display: 'none' }}
+        />
+      </div>
     </>
   )
 }
