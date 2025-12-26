@@ -105,6 +105,7 @@ socket_app = socketio.ASGIApp(sio, app)
 # In-memory storage
 active_users: Dict[str, dict] = {}  # sid -> {username, user_id}
 online_users: set = set()
+active_calls = {}  # { roomName: { userId: { username, stream_type } } }
 
 
 @app.on_event("startup")
@@ -1338,6 +1339,9 @@ async def call_user(sid, data):
             },
             room=target_sid,
         )
+    else:
+        logger.warning(f"❌ Cannot call {target_username} - user not online")
+        await sio.emit("call_failed", {"reason": "User is not online"}, room=sid)
 
 
 @sio.event
@@ -1363,14 +1367,37 @@ async def call_declined(sid, data):
 
 
 @sio.event
+async def call_timeout(sid, data):
+    """Handle call timeout from caller side"""
+    target_username = data.get("target_username")
+
+    # Find target user's SID
+    target_sid = None
+    for s, u in active_users.items():
+        if u["username"] == target_username:
+            target_sid = s
+            break
+
+    if target_sid:
+        caller = active_users.get(sid, {}).get("username", "Unknown")
+        logger.info(f"⏱️ Call timeout: {caller} → {target_username}")
+
+        # Notify receiver to stop ringing
+        await sio.emit("call_missed", {"username": caller}, room=target_sid)
+
+
+@sio.event
 async def call_missed(sid, data):
     """Handle missed call and send notification message"""
     from_username = data.get("from_username")
     to_username = data.get("to_username")
+    from_sid = data.get("from_sid")
 
     logger.info(f"📞 Missed call: {from_username} → {to_username}")
 
-    # Find the users
+    if from_sid:
+        await sio.emit("call_missed", {"username": to_username}, room=from_sid)
+
     from database import async_session_maker
 
     async with async_session_maker() as session:
@@ -1387,7 +1414,6 @@ async def call_missed(sid, data):
         if not from_user or not to_user:
             return
 
-        # Get or create DM room
         dm_name = f"dm_{min(from_user.id, to_user.id)}_{max(from_user.id, to_user.id)}"
         room_result = await session.execute(select(Room).where(Room.name == dm_name))
         room = room_result.scalar_one_or_none()
@@ -1408,7 +1434,7 @@ async def call_missed(sid, data):
             content=f"📞 Missed call from {from_username}",
             sender_id=from_user.id,
             room=dm_name,
-            message_type="system",  # New message type for system messages
+            message_type="system",
         )
         session.add(missed_call_msg)
         await session.commit()
@@ -1435,15 +1461,17 @@ async def call_missed(sid, data):
             },
         )
 
-    # Notify caller
-    await sio.emit("call_missed", {"username": to_username}, room=sid)
-
 
 @sio.event
-async def call_ended(sid):
-    """Notify other party that call ended"""
-    # Broadcast to all except sender
-    await sio.emit("call_ended", room=sid, skip_sid=sid)
+async def call_ended(sid, data):
+    """Notify specific user that call ended"""
+    target_sid = data.get("target_sid")
+
+    if target_sid:
+        logger.info(f"📴 Call ended - notifying {target_sid}")
+        await sio.emit("call_ended", room=target_sid)
+    else:
+        logger.warning("❌ call_ended: No target_sid provided")
 
 
 @sio.event
@@ -1455,6 +1483,121 @@ async def ice_candidate(sid, data):
         {"candidate": data.get("candidate"), "from_sid": sid},
         room=target_sid,
     )
+
+
+@sio.event
+async def join_call(sid, data):
+    room_name = data.get("roomName")
+    username = data.get("username")
+    user_id = data.get("userId")
+    is_video = data.get("isVideo", False)
+
+    logger.info(f"📞 {username} joining call in {room_name}")
+
+    if room_name not in active_calls:
+        active_calls[room_name] = {}
+
+    active_calls[room_name][user_id] = {
+        "username": username,
+        "sid": sid,
+        "is_video": is_video,
+    }
+
+    # Join socket room
+    await sio.enter_room(sid, f"call_{room_name}")
+
+    # Notify ALL others in the call about the new joiner
+    await sio.emit(
+        "user_joined_call",
+        {"userId": user_id, "username": username, "isVideo": is_video},
+        room=f"call_{room_name}",
+        skip_sid=sid,
+    )
+
+    # Broadcast call status to room (for "Join" button)
+    await sio.emit(
+        "call_status",
+        {
+            "roomName": room_name,
+            "active": True,
+            "participantCount": len(active_calls[room_name]),
+        },
+        room=room_name,
+    )
+
+    logger.info(
+        f"✅ {username} joined call ({len(active_calls[room_name])} participants)"
+    )
+
+
+@sio.event
+async def send_call_signal(sid, data):
+    target_user_id = data.get("targetUserId")
+    signal = data.get("signal")
+    from_user_id = data.get("userId")
+
+    logger.debug(f"📡 Signal from {from_user_id} to {target_user_id}")
+
+    # Find the target user's socket ID
+    for room_name, users in active_calls.items():
+        if target_user_id in users:
+            target_sid = users[target_user_id]["sid"]
+            await sio.emit(
+                "call_signal",
+                {
+                    "userId": from_user_id,
+                    "signal": signal,
+                    "username": active_users.get(sid, {}).get("username", "Unknown"),
+                },
+                room=target_sid,
+            )
+            logger.debug(f"✅ Forwarded signal to {target_sid}")
+            return
+
+    logger.warning(f"❌ Target user {target_user_id} not found in any call")
+
+
+@sio.event
+async def leave_call(sid, data):
+    room_name = data.get("roomName")
+    user_id = data.get("userId")
+
+    logger.info(f"📴 User {user_id} leaving call in {room_name}")
+
+    if room_name in active_calls and user_id in active_calls[room_name]:
+        username = active_calls[room_name][user_id]["username"]
+        del active_calls[room_name][user_id]
+
+        # Notify others
+        await sio.emit(
+            "user_left_call",
+            {"userId": user_id, "username": username},
+            room=f"call_{room_name}",
+        )
+
+        await sio.leave_room(sid, f"call_{room_name}")
+
+        # Update call status
+        if active_calls[room_name]:
+            await sio.emit(
+                "call_status",
+                {
+                    "roomName": room_name,
+                    "active": True,
+                    "participantCount": len(active_calls[room_name]),
+                },
+                room=room_name,
+            )
+        else:
+            # No one left, call ended
+            del active_calls[room_name]
+            await sio.emit(
+                "call_status",
+                {"roomName": room_name, "active": False, "participantCount": 0},
+                room=room_name,
+            )
+
+        logger.info(f"✅ {username} left call")
 
 
 app.include_router(api)

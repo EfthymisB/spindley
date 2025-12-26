@@ -25,6 +25,8 @@
   border-radius: 50%;
   background: transparent;
   color: var(--text-primary);
+  border: none;
+  cursor: pointer;
 }
 
 .cancel-button {
@@ -111,11 +113,12 @@ button:hover {
 .voice-memo-message {
   display: flex;
   align-items: center;
-  gap: 0.5rem;
+  gap: 1rem;
   background: var(--voice-message-bg);
   border-radius: 8px;
   color: var(--text-primary);
   justify-content: space-evenly;
+  padding: 0.5rem;
 }
 
 .voice-memo-duration {

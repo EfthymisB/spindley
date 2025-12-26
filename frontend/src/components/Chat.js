@@ -7,6 +7,7 @@ import {
   Bell,
   BellOff,
   Hash,
+  LoaderCircle,
   LogOut,
   MessageCircle,
   MessageCircleOff,
@@ -36,6 +37,7 @@ import Avatar from './Avatar'
 import AvatarUpload from './AvatarUpload'
 import formatDate, { parseEmojis } from './Utils'
 import GifPicker from './GifPicker'
+import GroupVideoCall from './GroupVideoCall'
 import MediaDisplay from './MediaDisplay'
 import MediaUpload from './MediaUpload'
 import MentionInput from './MentionInput'
@@ -83,7 +85,7 @@ function Chat ({ username, userId, token, onLogout }) {
 
   // Initialize notification sound
   useEffect(() => {
-    notificationSoundRef.current = new Audio('/message_received.mp3')
+    notificationSoundRef.current = new Audio('/audio/message_received.mp3')
     notificationSoundRef.current.volume = 0.5
   }, [])
 
@@ -960,6 +962,14 @@ function Chat ({ username, userId, token, onLogout }) {
           </div>
 
           <div className='chat-header-actions'>
+            {/* {currentRoom !== 'general' && socket && (
+              <GroupVideoCall
+                socket={socket}
+                username={username}
+                userId={userId}
+                roomName={currentRoom}
+              />
+            )} */}
             <button
               onClick={handleToggleMute}
               className={`mute-toggle-btn ${currentRoomMuted ? 'muted' : ''}`}
@@ -983,7 +993,9 @@ function Chat ({ username, userId, token, onLogout }) {
         <div className='messages' ref={messagesContainerRef}>
           {loadingMore && (
             <div className='loading-more'>
-              <span className='loading-spinner'>⏳</span>
+              <span className='loading-spinner'>
+                <LoaderCircle size={26} style={{ verticalAlign: 'middle' }} />
+              </span>
               Loading older messages...
             </div>
           )}
@@ -1112,12 +1124,13 @@ function Chat ({ username, userId, token, onLogout }) {
                     onEdit={handleEditMessage}
                     onReply={handleReplyToMessage}
                   />
-                  <span className='timestamp'>
+                  <span className='message-timestamp'>
                     {formatDate(new Date(msg.timestamp))}
                     {msg.is_edited && (
                       <span className='message-edited'>(edited)</span>
                     )}
                   </span>
+                  <span className='message-id'>[{msg.id}]</span>
                 </div>
               </React.Fragment>
             ))

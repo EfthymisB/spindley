@@ -283,19 +283,26 @@
 .message-container {
   display: flex;
   align-items: center;
+  /* gap: 1rem; */
 }
 
 .message-container.own-message {
   flex-direction: row-reverse;
 }
 
-.timestamp {
+.message-timestamp {
+  padding-right: 0.5rem;
+}
+
+.message-timestamp,
+.message-id {
   color: var(--text-muted);
   font-size: 0.75rem;
   opacity: 0;
 }
 
-.message-container:hover .timestamp {
+.message-container:hover .message-timestamp,
+.message-container:hover .message-id {
   opacity: 1;
 }
 
@@ -330,7 +337,7 @@
 
 .input-area .send-button {
   background: var(--accent-primary);
-  color: #ffffff;
+  color: var(--text-primary);
   border: none;
   border-radius: 6px;
   cursor: pointer;
@@ -468,10 +475,15 @@
 
 .loading-more {
   text-align: center;
-  padding: 1rem;
-  color: #7f8c8d;
-  font-size: 0.9rem;
-  background: #f8f9fa;
+  padding: 0.5rem;
+  color: var(--text-secondary);
+  font-size: 1rem;
+  background: linear-gradient(
+    90deg,
+    var(--bg-app) 0%,
+    var(--bg-accent) 50%,
+    var(--bg-app) 100%
+  );
   border-radius: 8px;
   margin: 0.5rem 1rem;
 }
@@ -590,7 +602,7 @@
 
 .mute-toggle-btn {
   background: transparent;
-  border: 1px solid #bdc3c7;
+  border: 1px solid var(--text-secondary);
   color: var(--text-secondary);
   padding: 0.5rem;
   border-radius: 5px;
@@ -617,7 +629,7 @@
 
 .input-area-container {
   background: var(--bg-surface);
-  border-top: 1px solid #bdc3c7;
+  border-top: 1px solid var(--border-strong);
 }
 
 .message-header {

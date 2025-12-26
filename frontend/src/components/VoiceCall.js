@@ -21,65 +21,148 @@ const VoiceCall = forwardRef(({ socket, username, userId }, ref) => {
   const [targetUser, setTargetUser] = useState('')
   const [callStatus, setCallStatus] = useState('')
 
+  const callRequestedRef = useRef(null)
+  const callReceivedRef = useRef(null)
+  const callDeclinedRef = useRef(null)
+
   const peerRef = useRef(null)
   const userAudio = useRef(null)
   const callTimeoutRef = useRef(null)
+  const remoteSidRef = useRef(null)
+  const hasTimedOutRef = useRef(false)
   const CALL_TIMEOUT_MS = 15000
+
+  useEffect(() => {
+    callRequestedRef.current = new Audio('/audio/call_requested.mp3')
+    callRequestedRef.current.volume = 0.5
+    callRequestedRef.current.loop = true
+
+    callReceivedRef.current = new Audio('/audio/call_received.mp3')
+    callReceivedRef.current.volume = 0.5
+    callReceivedRef.current.loop = true
+
+    callDeclinedRef.current = new Audio('/audio/call_declined.mp3')
+    callDeclinedRef.current.volume = 0.5
+  }, [])
+
+  const playSound = ref => {
+    if (ref.current) {
+      ref.current.currentTime = 0
+      ref.current
+        .play()
+        .catch(err =>
+          console.log('Audio play blocked by browser:', err.message)
+        )
+    }
+  }
+
+  const stopSound = ref => {
+    if (ref.current) {
+      ref.current.pause()
+      ref.current.currentTime = 0
+    }
+  }
+  const stopAllSounds = () => {
+    stopSound(callRequestedRef)
+    stopSound(callReceivedRef)
+    stopSound(callDeclinedRef)
+  }
 
   useEffect(() => {
     if (!socket) return
 
     socket.on('incoming_call', data => {
-      console.log('Incoming call from:', data.from_username)
+      console.log('📞 Incoming call from:', data.from_username)
+      hasTimedOutRef.current = false
+      playSound(callReceivedRef)
       setIncomingCall(data)
 
       callTimeoutRef.current = setTimeout(() => {
-        if (incomingCall) {
-          declineCall()
-          socket.emit('call_missed', {
-            from_username: data.from_username,
-            to_username: username
-          })
+        console.log('⏱️ Call timed out on receiver side')
+
+        if (hasTimedOutRef.current) {
+          console.log('Already timed out, skipping')
+          return
         }
+
+        hasTimedOutRef.current = true
+        stopAllSounds()
+
+        socket.emit('call_missed', {
+          from_username: data.from_username,
+          to_username: username,
+          from_sid: data.from_sid
+        })
+
+        socket.emit('call_declined', {
+          target_sid: data.from_sid,
+          username: username
+        })
+
+        setIncomingCall(null)
       }, CALL_TIMEOUT_MS)
     })
 
     socket.on('call_accepted', data => {
-      console.log('Call accepted')
+      console.log('✅ Call accepted')
+      stopAllSounds()
       clearTimeout(callTimeoutRef.current)
+      hasTimedOutRef.current = false
       setCallStatus('connecting')
+
+      remoteSidRef.current = data.from_sid
+
       if (peerRef.current) {
         peerRef.current.signal(data.signal)
       }
     })
 
     socket.on('call_declined', data => {
-      console.log('Call declined')
+      console.log('❌ Call declined by:', data.username)
+
+      if (hasTimedOutRef.current) {
+        console.log('Call already timed out, ignoring decline event')
+        return
+      }
+
+      stopAllSounds()
       clearTimeout(callTimeoutRef.current)
+      hasTimedOutRef.current = false
       setCallStatus('')
       setInCall(false)
+      setIncomingCall(null)
+
+      playSound(callDeclinedRef)
       alert(`${data.username} declined your call`)
       cleanup()
     })
 
     socket.on('call_missed', data => {
-      console.log('Call was missed')
+      console.log('📵 Call was missed by:', data.username)
+
+      if (hasTimedOutRef.current) {
+        console.log('Call already timed out locally, ignoring missed event')
+        return
+      }
+
+      stopAllSounds()
       clearTimeout(callTimeoutRef.current)
+      hasTimedOutRef.current = false
       setCallStatus('')
       setInCall(false)
+      setIncomingCall(null)
+
+      playSound(callDeclinedRef)
       alert(`${data.username} didn't answer`)
       cleanup()
     })
 
     socket.on('call_ended', () => {
-      console.log('Call ended by other party')
-      endCall()
-    })
-
-    socket.on('ice_candidate', data => {
-      if (peerRef.current && data.candidate) {
-        peerRef.current.signal(data.candidate)
-      }
+      console.log('📴 Call ended by other party')
+      stopAllSounds()
+      clearTimeout(callTimeoutRef.current)
+      hasTimedOutRef.current = false
+      endCall(false)
     })
 
     return () => {
@@ -88,11 +171,14 @@ const VoiceCall = forwardRef(({ socket, username, userId }, ref) => {
       socket.off('call_declined')
       socket.off('call_missed')
       socket.off('call_ended')
+
+      stopAllSounds()
+
       if (callTimeoutRef.current) {
         clearTimeout(callTimeoutRef.current)
       }
     }
-  }, [socket, incomingCall, username])
+  }, [socket, username])
 
   const cleanup = () => {
     if (peerRef.current) {
@@ -102,6 +188,7 @@ const VoiceCall = forwardRef(({ socket, username, userId }, ref) => {
     if (userAudio.current && userAudio.current.srcObject) {
       userAudio.current.srcObject.getTracks().forEach(track => track.stop())
     }
+    remoteSidRef.current = null
   }
 
   const startCall = async targetUsername => {
@@ -112,6 +199,9 @@ const VoiceCall = forwardRef(({ socket, username, userId }, ref) => {
 
     try {
       setCallStatus('ringing')
+      hasTimedOutRef.current = false
+      playSound(callRequestedRef)
+
       const stream = await navigator.mediaDevices.getUserMedia({
         audio: {
           echoCancellation: true,
@@ -144,7 +234,8 @@ const VoiceCall = forwardRef(({ socket, username, userId }, ref) => {
       })
 
       peer.on('stream', remoteStream => {
-        console.log('Received remote stream')
+        console.log('📡 Received remote stream')
+        stopAllSounds()
         setCallStatus('connected')
         const audio = new Audio()
         audio.srcObject = remoteStream
@@ -159,25 +250,23 @@ const VoiceCall = forwardRef(({ socket, username, userId }, ref) => {
       peerRef.current = peer
       setInCall(true)
       setTargetUser('')
-
-      callTimeoutRef.current = setTimeout(() => {
-        if (callStatus !== 'connected') {
-          socket.emit('call_missed', {
-            from_username: username,
-            to_username: targetUsername
-          })
-          alert('Call timeout - no answer')
-          endCall()
-        }
-      }, CALL_TIMEOUT_MS)
     } catch (err) {
       console.error('Failed to start call:', err)
+      stopAllSounds()
       setCallStatus('')
       alert('Could not access microphone. Please check permissions.')
     }
   }
 
   const acceptCall = async () => {
+    stopAllSounds()
+    clearTimeout(callTimeoutRef.current)
+    hasTimedOutRef.current = false
+
+    // Play sound on user interaction (this will work)
+    playSound(callReceivedRef)
+    setTimeout(() => stopSound(callReceivedRef), 100) // Stop it immediately, was just for testing browser permission
+
     try {
       const stream = await navigator.mediaDevices.getUserMedia({
         audio: {
@@ -187,7 +276,6 @@ const VoiceCall = forwardRef(({ socket, username, userId }, ref) => {
         }
       })
 
-      // streamRef.current = stream
       if (userAudio.current) {
         userAudio.current.srcObject = stream
       }
@@ -212,7 +300,7 @@ const VoiceCall = forwardRef(({ socket, username, userId }, ref) => {
       })
 
       peer.on('stream', remoteStream => {
-        console.log('Received remote stream')
+        console.log('📡 Received remote stream')
         setCallStatus('connected')
         const audio = new Audio()
         audio.srcObject = remoteStream
@@ -226,6 +314,9 @@ const VoiceCall = forwardRef(({ socket, username, userId }, ref) => {
 
       peer.signal(incomingCall.signal)
       peerRef.current = peer
+
+      remoteSidRef.current = incomingCall.from_sid
+
       setInCall(true)
       setIncomingCall(null)
     } catch (err) {
@@ -235,7 +326,9 @@ const VoiceCall = forwardRef(({ socket, username, userId }, ref) => {
   }
 
   const declineCall = () => {
+    stopAllSounds()
     clearTimeout(callTimeoutRef.current)
+    hasTimedOutRef.current = false
 
     if (incomingCall) {
       socket.emit('call_declined', {
@@ -247,11 +340,15 @@ const VoiceCall = forwardRef(({ socket, username, userId }, ref) => {
     setIncomingCall(null)
   }
 
-  const endCall = () => {
+  const endCall = (notifyOther = true) => {
+    stopAllSounds()
     clearTimeout(callTimeoutRef.current)
+    hasTimedOutRef.current = false
 
-    if (inCall) {
-      socket.emit('call_ended')
+    if (notifyOther && remoteSidRef.current) {
+      socket.emit('call_ended', {
+        target_sid: remoteSidRef.current
+      })
     }
 
     cleanup()
