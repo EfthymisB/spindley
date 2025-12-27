@@ -60,7 +60,8 @@
 }
 
 /* Small avatar for user list */
-.user-avatar-small {
+.user-avatar-small,
+.user-avatar-tiny {
   width: 32px;
   height: 32px;
   border-radius: 50%;
@@ -69,7 +70,8 @@
   flex-shrink: 0;
 }
 
-.user-avatar-placeholder-small {
+.user-avatar-placeholder-small,
+.user-avatar-placeholder-tiny {
   width: 32px;
   height: 32px;
   border-radius: 50%;
@@ -83,6 +85,16 @@
   text-transform: uppercase;
   flex-shrink: 0;
   border: 2px solid #34495e;
+}
+
+.user-avatar-tiny {
+  width: 25px;
+  height: 25px;
+}
+
+.user-avatar-placeholder-tiny {
+  width: 25px;
+  height: 25px;
 }
 
 /* Avatar in messages */

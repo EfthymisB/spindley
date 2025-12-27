@@ -708,9 +708,13 @@ async def get_messages(
             {
                 "id": msg.id,
                 "content": (
-                    decrypt_message(msg.content)
-                    if msg.message_type == "text"
-                    else msg.content
+                    msg.content
+                    if msg.message_type in ["deleted", "system"]
+                    else (
+                        decrypt_message(msg.content)
+                        if msg.message_type == "text"
+                        else msg.content
+                    )
                 ),
                 "sender_id": msg.sender_id,
                 "sender_username": msg.sender.username,
@@ -727,21 +731,42 @@ async def get_messages(
                 "media_size": msg.media_size,
                 "media_filename": msg.media_filename,
                 "mentioned_user_ids": (
-                    msg.mentioned_user_ids.split(",") if msg.mentioned_user_ids else []
+                    list(
+                        map(
+                            int,
+                            (
+                                msg.mentioned_user_ids.split(",")
+                                if msg.mentioned_user_ids
+                                else []
+                            ),
+                        )
+                    )
                 ),
                 "is_edited": msg.is_edited,
                 "edited_at": msg.edited_at.isoformat() if msg.edited_at else None,
                 "reply_to_message_id": msg.reply_to_message_id,
                 "reply_to": (
-                    {  # Add this
+                    {
                         "id": msg.reply_to.id,
                         "content": (
-                            decrypt_message(msg.reply_to.content)
-                            if msg.reply_to.message_type == "text"
-                            else msg.reply_to.content
+                            msg.reply_to.content
+                            if msg.reply_to.message_type in ["deleted", "system"]
+                            else (
+                                decrypt_message(msg.reply_to.content)
+                                if msg.reply_to.message_type == "text"
+                                else msg.reply_to.content
+                            )
                         ),
+                        "sender_id": msg.reply_to.sender_id,
                         "sender_username": msg.reply_to.sender.username,
+                        "sender_avatar_url": msg.reply_to.sender.avatar_url,
                         "message_type": msg.reply_to.message_type,
+                        "voice_memo_url": msg.reply_to.voice_memo_url,
+                        "voice_memo_duration": msg.reply_to.voice_memo_duration,
+                        "media_thumbnail_url": msg.reply_to.media_thumbnail_url,
+                        "media_height": msg.reply_to.media_height,
+                        "media_size": msg.reply_to.media_size,
+                        "media_filename": msg.reply_to.media_filename,
                     }
                     if msg.reply_to
                     else None
@@ -1297,7 +1322,70 @@ async def send_message(sid, data):
         )
 
 
-# Add this Socket.IO event handler
+@api.delete("/messages/{message_id}")
+async def delete_message(
+    message_id: int,
+    current_user: User = Depends(get_current_user),
+    session: AsyncSession = Depends(get_session),
+):
+    """Delete a message (replaces with 'Message was deleted')"""
+    try:
+        # Get message
+        result = await session.execute(select(Message).where(Message.id == message_id))
+        message = result.scalar_one_or_none()
+
+        if not message:
+            raise HTTPException(status_code=404, detail="Message not found")
+
+        if message.sender_id != current_user.id:
+            raise HTTPException(status_code=403, detail="Not your message")
+
+        # Mark as deleted
+        message.content = "[This message was deleted]"
+        message.message_type = "deleted"
+        message.edited_at = datetime.now(timezone.utc)
+        message.is_edited = False  # Not "edited", it's "deleted"
+
+        # Clear media URLs if any
+        message.voice_memo_url = None
+        message.voice_memo_duration = None
+        message.media_url = None
+        message.media_thumbnail_url = None
+        message.media_width = None
+        message.media_height = None
+        message.media_size = None
+        message.media_filename = None
+
+        await session.commit()
+        await session.refresh(message)
+
+        logger.info(f"🗑️  {current_user.username} deleted message {message_id}")
+
+        # Broadcast deletion via Socket.IO
+        await sio.emit(
+            "message_deleted",
+            {
+                "message_id": message_id,
+                "room": message.room,
+                "deleted_at": message.edited_at.isoformat(),
+            },
+        )
+
+        return {
+            "id": message.id,
+            "content": "[This message was deleted]",
+            "message_type": "deleted",
+            "deleted_at": message.edited_at.isoformat(),
+        }
+
+    except HTTPException:
+        raise
+    except Exception as e:
+        logger.error(f"❌ Failed to delete message: {e}")
+        logger.exception(e)
+        raise HTTPException(status_code=500, detail="Failed to delete message")
+
+
 @sio.event
 async def typing(sid, data):
     """Handle typing indicator"""
@@ -1472,17 +1560,6 @@ async def call_ended(sid, data):
         await sio.emit("call_ended", room=target_sid)
     else:
         logger.warning("❌ call_ended: No target_sid provided")
-
-
-@sio.event
-async def ice_candidate(sid, data):
-    target_sid = data.get("target_sid")
-    logger.debug(f"🧊 ICE candidate exchanged")
-    await sio.emit(
-        "ice_candidate",
-        {"candidate": data.get("candidate"), "from_sid": sid},
-        room=target_sid,
-    )
 
 
 @sio.event

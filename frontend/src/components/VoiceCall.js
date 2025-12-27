@@ -18,7 +18,6 @@ import './VoiceCall.css'
 const VoiceCall = forwardRef(({ socket, username, userId }, ref) => {
   const [inCall, setInCall] = useState(false)
   const [incomingCall, setIncomingCall] = useState(null)
-  const [targetUser, setTargetUser] = useState('')
   const [callStatus, setCallStatus] = useState('')
 
   const callRequestedRef = useRef(null)
@@ -249,7 +248,6 @@ const VoiceCall = forwardRef(({ socket, username, userId }, ref) => {
 
       peerRef.current = peer
       setInCall(true)
-      setTargetUser('')
     } catch (err) {
       console.error('Failed to start call:', err)
       stopAllSounds()
@@ -265,7 +263,7 @@ const VoiceCall = forwardRef(({ socket, username, userId }, ref) => {
 
     // Play sound on user interaction (this will work)
     playSound(callReceivedRef)
-    setTimeout(() => stopSound(callReceivedRef), 100) // Stop it immediately, was just for testing browser permission
+    setTimeout(() => stopSound(callReceivedRef), 100)
 
     try {
       const stream = await navigator.mediaDevices.getUserMedia({
@@ -367,37 +365,7 @@ const VoiceCall = forwardRef(({ socket, username, userId }, ref) => {
 
   return (
     <div className='voice-call'>
-      <h4>
-        <Phone
-          size={16}
-          style={{ marginRight: '0.5rem', verticalAlign: 'middle' }}
-        />
-        Voice Calls
-      </h4>
-
       <audio ref={userAudio} muted />
-
-      {!inCall && !incomingCall && (
-        <div className='call-controls'>
-          <input
-            type='text'
-            placeholder='Username to call'
-            value={targetUser}
-            onChange={e => setTargetUser(e.target.value)}
-          />
-          <button
-            onClick={() => startCall(targetUser)}
-            disabled={!targetUser.trim()}
-            className='call-button'
-          >
-            <PhoneOutgoing
-              size={16}
-              style={{ verticalAlign: 'middle', paddingRight: '0.5rem' }}
-            />
-            Call
-          </button>
-        </div>
-      )}
 
       {incomingCall && !inCall && (
         <div className='incoming-call'>

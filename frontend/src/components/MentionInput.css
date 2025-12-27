@@ -19,11 +19,12 @@
 }
 
 .mention-suggestion {
-  padding: 0.75rem;
+  padding: 0.25rem;
   cursor: pointer;
-  display: flex;
+  display: grid;
+  grid-template-columns: 1.5fr 4fr 1fr;
   align-items: center;
-  justify-content: space-between;
+  gap: 0.5rem;
   transition: background 0.2s;
 }
 
@@ -56,4 +57,22 @@
   background: #fff3cd;
   color: #856404;
   font-weight: 500;
+}
+
+.mention-suggestions::-webkit-scrollbar {
+  width: 8px;
+}
+
+.mention-suggestions::-webkit-scrollbar-track {
+  background: var(--border-strong);
+  border-radius: 4px;
+}
+
+.mention-suggestions::-webkit-scrollbar-thumb {
+  background: var(--text-muted);
+  border-radius: 4px;
+}
+
+.mention-suggestions::-webkit-scrollbar-thumb:hover {
+  background: var(--text-secondary);
 }

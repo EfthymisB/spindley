@@ -157,6 +157,14 @@
   display: block;
 }
 
+.media-message.reply {
+  max-width: 100px;
+}
+
+.media-message.reply:hover {
+  transform: none;
+}
+
 .media-message video {
   width: 100%;
   display: block;

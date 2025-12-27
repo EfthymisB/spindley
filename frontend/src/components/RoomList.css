@@ -40,6 +40,8 @@
 .rooms {
   flex: 1;
   overflow-y: auto;
+  max-height: 400px; /* Adjust based on your layout */
+  min-height: 200px;
 }
 
 .room-item {
@@ -104,7 +106,9 @@
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
-  flex: 1;
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
 }
 
 .preview-text.empty {
@@ -249,63 +253,21 @@
   text-align: center;
 }
 
-
-/* ////////////////////////////////////////////////// */
-
-.rooms {
-  /* flex: 1; */
-  /* overflow-y: auto; */
-  /* overflow-x: hidden; */
-  /* position: relative; */
-  max-height: 300px; /* Adjust based on your layout */
-  min-height: 200px;
-  /* Hide scrollbar but keep functionality */
-  scrollbar-width: none; /* Firefox */
-  -ms-overflow-style: none; /* IE/Edge */
-}
-
+/* Scrollbar styling */
 .rooms::-webkit-scrollbar {
-  display: none; /* Chrome/Safari */
+  width: 8px;
 }
 
-/* Room list container with fade */
-.room-list {
-  /* display: flex;
-  flex-direction: column;
-  height: 100%;
-  background: #2c3e50;
-  color: white;
-  position: relative; */
+.rooms::-webkit-scrollbar-track {
+  background: var(--border-strong);
+  border-radius: 4px;
 }
 
-/* Fade overlays */
-.room-list::before,
-.room-list::after {
-  content: '';
-  position: absolute;
-  left: 0;
-  right: 0;
-  height: 40px;
-  pointer-events: none;
-  opacity: 0;
-  transition: opacity 0.3s;
-  z-index: 10;
+.rooms::-webkit-scrollbar-thumb {
+  background: var(--text-muted);
+  border-radius: 4px;
 }
 
-.room-list::before {
-  top: 0;
-  background: linear-gradient(to bottom, #2c3e50 0%, transparent 100%);
-}
-
-.room-list::after {
-  bottom: 0;
-  background: linear-gradient(to top, #2c3e50 0%, transparent 100%);
-}
-
-.room-list.show-top-fade::before {
-  opacity: 1;
-}
-
-.room-list.show-bottom-fade::after {
-  opacity: 1;
+.rooms::-webkit-scrollbar-thumb:hover {
+  background: var(--text-secondary);
 }

@@ -1,9 +1,15 @@
 import React, { useState, useEffect, useRef } from 'react'
-import { Pencil, PencilOff, Reply, MoreVertical, Clock } from 'lucide-react'
-import formatDate from './Utils'
+import {
+  Clock,
+  MoreVertical,
+  Pencil,
+  PencilOff,
+  Reply,
+  Trash2
+} from 'lucide-react'
 import './MessageActions.css'
 
-function MessageActions ({ message, currentUserId, onEdit, onReply }) {
+function MessageActions ({ message, currentUserId, onEdit, onReply, onDelete }) {
   const [showMenu, setShowMenu] = useState(false)
   const [canEdit, setCanEdit] = useState(false)
   const [timeRemaining, setTimeRemaining] = useState(null)
@@ -69,6 +75,10 @@ function MessageActions ({ message, currentUserId, onEdit, onReply }) {
   }, [])
 
   const isOwnMessage = message.sender_id === currentUserId
+  const canDelete =
+    isOwnMessage &&
+    message.message_type !== 'deleted' &&
+    message.message_type !== 'system'
 
   return (
     <div
@@ -119,6 +129,18 @@ function MessageActions ({ message, currentUserId, onEdit, onReply }) {
           {!canEdit && isOwnMessage && message.message_type === 'text' && (
             <button disabled className='edit-expired'>
               <PencilOff size={14} /> Edit expired
+            </button>
+          )}
+
+          {canDelete && (
+            <button
+              onClick={() => {
+                onDelete(message)
+                setShowMenu(false)
+              }}
+              className='delete-button'
+            >
+              <Trash2 size={14} /> Delete
             </button>
           )}
         </div>

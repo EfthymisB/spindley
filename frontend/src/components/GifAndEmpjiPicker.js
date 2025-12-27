@@ -1,11 +1,14 @@
 import React, { useState, useEffect, useRef } from 'react'
-import { Image as ImageIcon, Search } from 'lucide-react'
-import './GifPicker.css'
+import { Smile, Search } from 'lucide-react'
+import './GifAndEmpjiPicker.css'
+import data from '@emoji-mart/data/sets/15/native.json'
+import Picker from '@emoji-mart/react'
 
 const GIPHY_API_KEY = process.env.REACT_APP_GIPHY_API_KEY
 
-function GifPicker ({ onGifSelect }) {
-  const [showPicker, setShowPicker] = useState(false)
+function GifAndEmojiPicker ({ onGifSelect, onEmojiSelect }) {
+  const [showGifPicker, setShowGifPicker] = useState(false)
+  const [showEmojiPicker, setShowEmojiPicker] = useState(false)
   const [search, setSearch] = useState('')
   const [gifs, setGifs] = useState([])
   const [loading, setLoading] = useState(false)
@@ -13,19 +16,19 @@ function GifPicker ({ onGifSelect }) {
   const wrapperRef = useRef(null)
 
   useEffect(() => {
-    if (showPicker) {
+    if (showGifPicker) {
       loadTrendingGifs()
     }
 
     function handleClickOutside (e) {
       if (wrapperRef.current && !wrapperRef.current.contains(e.target)) {
-        setShowPicker(false)
+        setShowGifPicker(false)
       }
     }
 
     function handleKeyDown (e) {
       if (e.key === 'Escape') {
-        setShowPicker(false)
+        setShowGifPicker(false)
       }
     }
 
@@ -35,7 +38,7 @@ function GifPicker ({ onGifSelect }) {
       document.removeEventListener('mousedown', handleClickOutside)
       document.removeEventListener('keydown', handleKeyDown)
     }
-  }, [showPicker])
+  }, [showGifPicker])
 
   const loadTrendingGifs = async () => {
     setLoading(true)
@@ -75,32 +78,43 @@ function GifPicker ({ onGifSelect }) {
   }
 
   useEffect(() => {
-    if (showPicker) {
+    if (showGifPicker) {
       const timer = setTimeout(() => {
         searchGifs(search)
       }, 500)
       return () => clearTimeout(timer)
     }
-  }, [search, showPicker])
+  }, [search, showGifPicker])
 
   const handleGifClick = gif => {
     onGifSelect(gif.images.fixed_height.url)
-    setShowPicker(false)
+    setShowGifPicker(false)
     setSearch('')
+  }
+
+  const handleEmojiSelect = emoji => {
+    onEmojiSelect(emoji.native)
+    // setShowEmojiPicker(false)
   }
 
   return (
     <div ref={wrapperRef} className='gif-picker-container'>
       <button
+        className='emoji-picker-toggle'
+        onClick={() => setShowEmojiPicker(!showEmojiPicker)}
+        title='Add Emojis'
+      >
+        <Smile size={20} style={{ verticalAlign: 'middle' }} />
+      </button>
+      <button
         className='gif-picker-toggle'
-        onClick={() => setShowPicker(!showPicker)}
+        onClick={() => setShowGifPicker(!showGifPicker)}
         title='Add GIF'
       >
-        {/* <ImageIcon size={20} /> */}
         <div className='gif-text'> GIF</div>
       </button>
 
-      {showPicker && (
+      {showGifPicker && (
         <div className='gif-picker-popup'>
           <div className='gif-picker-header'>
             <div className='gif-search'>
@@ -141,8 +155,21 @@ function GifPicker ({ onGifSelect }) {
           </div>
         </div>
       )}
+
+      {showEmojiPicker && (
+        <div className='emoji-picker-popup'>
+          <Picker
+            data={data}
+            onEmojiSelect={handleEmojiSelect}
+            perLine={8}
+            previewPosition='none'
+            emojiSize={20}
+            emojiButtonSize={30}
+          />
+        </div>
+      )}
     </div>
   )
 }
 
-export default GifPicker
+export default GifAndEmojiPicker

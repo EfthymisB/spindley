@@ -12,6 +12,7 @@ import {
   Check,
   Image,
   Plus,
+  Trash2,
   User,
   Users,
   Video,
@@ -90,7 +91,8 @@ const RoomList = forwardRef(({ currentRoom, onRoomChange, userId }, ref) => {
   // Expose loadRooms AND rooms data to parent
   useImperativeHandle(ref, () => ({
     loadRooms,
-    getRooms: () => rooms
+    getRooms: () => rooms,
+    refreshRooms: loadRooms
   }))
 
   const loadUsers = async () => {
@@ -265,31 +267,17 @@ const RoomList = forwardRef(({ currentRoom, onRoomChange, userId }, ref) => {
                 <div className='room-preview'>
                   {room.last_message_preview ? (
                     <span className='preview-text'>
-                      {room.last_message_preview}
-                      {room.last_message_type === 'voice_memo' ? (
-                        <AudioLines
-                          size={18}
-                          style={{
-                            verticalAlign: 'middle',
-                            paddingLeft: '0.5rem'
-                          }}
-                        />
+                      {room.last_message_type === 'deleted'
+                        ? 'Deleted message'
+                        : room.last_message_preview}
+                      {room.last_message_type === 'deleted' ? (
+                        <Trash2 size={18} />
+                      ) : room.last_message_type === 'voice_memo' ? (
+                        <AudioLines size={18} />
                       ) : room.last_message_type === 'image' ? (
-                        <Image
-                          size={18}
-                          style={{
-                            verticalAlign: 'middle',
-                            paddingLeft: '0.5rem'
-                          }}
-                        />
+                        <Image size={18} />
                       ) : room.last_message_type === 'video' ? (
-                        <Video
-                          size={18}
-                          style={{
-                            verticalAlign: 'middle',
-                            paddingLeft: '0.5rem'
-                          }}
-                        />
+                        <Video size={18} />
                       ) : null}
                     </span>
                   ) : (

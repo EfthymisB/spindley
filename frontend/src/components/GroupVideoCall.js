@@ -1,0 +1,407 @@
+import React, { useState, useRef, useEffect } from 'react'
+import Peer from 'simple-peer'
+import {
+  Video,
+  Mic,
+  MicOff,
+  PhoneOff,
+  Users,
+  Camera,
+  CameraOff
+} from 'lucide-react'
+import './GroupVideoCall.css'
+
+function GroupVideoCall ({ socket, username, userId, roomName }) {
+  const [inCall, setInCall] = useState(false)
+  const [peers, setPeers] = useState({})
+  const [audioEnabled, setAudioEnabled] = useState(true)
+  const [videoEnabled, setVideoEnabled] = useState(true)
+  const [isVideoCall, setIsVideoCall] = useState(false)
+  const [callActive, setCallActive] = useState(false)
+  const [participantCount, setParticipantCount] = useState(0)
+
+  const localStreamRef = useRef(null)
+  const localVideoRef = useRef(null)
+  const peersRef = useRef({})
+
+  useEffect(() => {
+    if (localStreamRef.current && localVideoRef.current) {
+      console.log('✅ Setting video source in useEffect')
+      localVideoRef.current.srcObject = localStreamRef.current
+      localVideoRef.current.play().catch(err => {
+        console.error('Failed to play local video:', err)
+      })
+    }
+  }, [inCall, isVideoCall])
+
+  useEffect(() => {
+    if (!socket) return
+
+    // Check if call is active in this room
+    socket.on('call_status', data => {
+      if (data.roomName === roomName) {
+        setCallActive(data.active)
+        setParticipantCount(data.participantCount || 0)
+      }
+    })
+
+    // Someone wants to connect with us
+    socket.on('user_joined_call', async data => {
+      console.log('📞 User joined call:', data.username, 'UserID:', data.userId)
+
+      if (!localStreamRef.current) {
+        console.warn('No local stream available yet')
+        return
+      }
+
+      // Create a peer to send our stream to them
+      const peer = new Peer({
+        initiator: true,
+        trickle: false,
+        stream: localStreamRef.current,
+        config: {
+          iceServers: [
+            { urls: 'stun:stun.l.google.com:19302' },
+            { urls: 'stun:stun1.l.google.com:19302' }
+          ]
+        }
+      })
+
+      peer.on('signal', signal => {
+        console.log('Sending signal to', data.username)
+        socket.emit('send_call_signal', {
+          targetUserId: data.userId,
+          signal,
+          userId
+        })
+      })
+
+      peer.on('stream', remoteStream => {
+        console.log('📺 Received stream from:', data.username)
+
+        peersRef.current[data.userId] = {
+          peer,
+          stream: remoteStream,
+          username: data.username
+        }
+        setPeers({ ...peersRef.current })
+      })
+
+      peer.on('error', err => {
+        console.error('Peer error with', data.username, err)
+      })
+
+      peersRef.current[data.userId] = {
+        peer,
+        stream: null,
+        username: data.username
+      }
+    })
+
+    // Receiving signal from existing participant
+    socket.on('call_signal', data => {
+      console.log('📡 Received signal from userId:', data.userId)
+
+      const { userId: fromUserId, signal } = data
+
+      // If we already have a peer for this user, add their signal
+      if (peersRef.current[fromUserId]) {
+        console.log('Adding signal to existing peer')
+        peersRef.current[fromUserId].peer.signal(signal)
+      } else {
+        // Create a new peer for incoming connection
+        console.log('Creating new peer for signal from', fromUserId)
+
+        if (!localStreamRef.current) {
+          console.warn('No local stream for new peer')
+          return
+        }
+
+        const peer = new Peer({
+          initiator: false,
+          trickle: false,
+          stream: localStreamRef.current,
+          config: {
+            iceServers: [
+              { urls: 'stun:stun.l.google.com:19302' },
+              { urls: 'stun:stun1.l.google.com:19302' }
+            ]
+          }
+        })
+
+        peer.on('signal', returnSignal => {
+          console.log('Sending return signal to', fromUserId)
+          socket.emit('send_call_signal', {
+            targetUserId: fromUserId,
+            signal: returnSignal,
+            userId
+          })
+        })
+
+        peer.on('stream', remoteStream => {
+          console.log('📺 Received stream from userId:', fromUserId)
+
+          peersRef.current[fromUserId].stream = remoteStream
+          setPeers({ ...peersRef.current })
+        })
+
+        peer.on('error', err => {
+          console.error('Peer error:', err)
+        })
+
+        peer.signal(signal)
+
+        peersRef.current[fromUserId] = {
+          peer,
+          stream: null,
+          username: data.username || 'Unknown'
+        }
+        setPeers({ ...peersRef.current })
+      }
+    })
+
+    // User left the call
+    socket.on('user_left_call', data => {
+      console.log('👋 User left call:', data.username)
+
+      if (peersRef.current[data.userId]) {
+        peersRef.current[data.userId].peer.destroy()
+        delete peersRef.current[data.userId]
+        setPeers({ ...peersRef.current })
+      }
+    })
+
+    return () => {
+      socket.off('call_status')
+      socket.off('user_joined_call')
+      socket.off('call_signal')
+      socket.off('user_left_call')
+    }
+  }, [socket, username, userId, roomName])
+
+  const startCall = async (withVideo = false) => {
+    try {
+      console.log('🎙️ Starting call, video:', withVideo)
+      setIsVideoCall(withVideo)
+
+      const stream = await navigator.mediaDevices.getUserMedia({
+        audio: {
+          echoCancellation: true,
+          noiseSuppression: true,
+          autoGainControl: true
+        },
+        video: withVideo
+          ? {
+              width: { ideal: 1280 },
+              height: { ideal: 720 },
+              facingMode: 'user'
+            }
+          : false
+      })
+
+      console.log('✅ Got media stream:', stream.getTracks())
+
+      localStreamRef.current = stream
+
+      setInCall(true)
+
+      // Notify server we're joining the call
+      console.log('📡 Emitting join_call')
+      socket.emit('join_call', {
+        roomName,
+        username,
+        userId,
+        isVideo: withVideo
+      })
+    } catch (err) {
+      console.error('❌ Failed to get media:', err)
+      alert(
+        `Could not access ${
+          withVideo ? 'camera/microphone' : 'microphone'
+        }. Error: ${err.message}`
+      )
+    }
+  }
+
+  const endCall = () => {
+    console.log('📴 Ending call')
+
+    // Stop all tracks
+    if (localStreamRef.current) {
+      localStreamRef.current.getTracks().forEach(track => {
+        track.stop()
+        console.log('Stopped track:', track.kind)
+      })
+      localStreamRef.current = null
+    }
+
+    // Clear video source
+    if (localVideoRef.current) {
+      localVideoRef.current.srcObject = null
+    }
+
+    // Destroy all peer connections
+    Object.entries(peersRef.current).forEach(([peerId, { peer }]) => {
+      console.log('Destroying peer:', peerId)
+      peer.destroy()
+    })
+
+    peersRef.current = {}
+    setPeers({})
+    setInCall(false)
+
+    // Notify server
+    socket.emit('leave_call', { roomName, userId })
+  }
+
+  const toggleAudio = () => {
+    if (localStreamRef.current) {
+      const audioTrack = localStreamRef.current.getAudioTracks()[0]
+      if (audioTrack) {
+        audioTrack.enabled = !audioTrack.enabled
+        setAudioEnabled(audioTrack.enabled)
+        console.log('Audio:', audioTrack.enabled ? 'enabled' : 'disabled')
+      }
+    }
+  }
+
+  const toggleVideo = () => {
+    if (localStreamRef.current && isVideoCall) {
+      const videoTrack = localStreamRef.current.getVideoTracks()[0]
+      if (videoTrack) {
+        videoTrack.enabled = !videoTrack.enabled
+        setVideoEnabled(videoTrack.enabled)
+        console.log('Video:', videoTrack.enabled ? 'enabled' : 'disabled')
+      }
+    }
+  }
+
+  return (
+    <div className='group-video-call'>
+      {!inCall ? (
+        <div className='call-start-buttons'>
+          <button
+            onClick={() => startCall(false)}
+            className='audio-call-btn'
+            title={
+              callActive
+                ? `Join call (${participantCount} in call)`
+                : 'Start audio call'
+            }
+          >
+            <Mic size={18} />
+            {callActive ? 'Join' : 'Audio'}
+          </button>
+          <button
+            onClick={() => startCall(true)}
+            className='video-call-btn'
+            title={
+              callActive
+                ? `Join with video (${participantCount} in call)`
+                : 'Start video call'
+            }
+          >
+            <Video size={18} />
+            {callActive ? 'Join +📹' : 'Video'}
+          </button>
+        </div>
+      ) : (
+        <div className='call-interface'>
+          <div className='video-grid'>
+            {/* Local video */}
+            <div className='video-container local'>
+              {isVideoCall ? (
+                <video ref={localVideoRef} autoPlay muted playsInline />
+              ) : (
+                <div className='audio-only-avatar'>
+                  <div className='avatar-circle'>
+                    {username[0].toUpperCase()}
+                  </div>
+                </div>
+              )}
+              <div className='video-label'>
+                {username} (You)
+                {!videoEnabled && isVideoCall && <CameraOff size={14} />}
+                {!audioEnabled && <MicOff size={14} />}
+              </div>
+            </div>
+
+            {/* Remote videos */}
+            {Object.entries(peers).map(([peerId, peerData]) => (
+              <RemoteVideo
+                key={peerId}
+                stream={peerData.stream}
+                username={peerData.username}
+                isVideoCall={isVideoCall}
+              />
+            ))}
+          </div>
+
+          <div className='call-controls'>
+            <button
+              onClick={toggleAudio}
+              className={`control-btn ${!audioEnabled ? 'disabled' : ''}`}
+              title={audioEnabled ? 'Mute' : 'Unmute'}
+            >
+              {audioEnabled ? <Mic size={20} /> : <MicOff size={20} />}
+            </button>
+
+            {isVideoCall && (
+              <button
+                onClick={toggleVideo}
+                className={`control-btn ${!videoEnabled ? 'disabled' : ''}`}
+                title={videoEnabled ? 'Stop video' : 'Start video'}
+              >
+                {videoEnabled ? <Camera size={20} /> : <CameraOff size={20} />}
+              </button>
+            )}
+
+            <button onClick={endCall} className='end-call-btn'>
+              <PhoneOff size={20} />
+            </button>
+          </div>
+
+          <div className='call-info'>
+            <Users size={16} />
+            {Object.keys(peers).length + 1} in call
+          </div>
+        </div>
+      )}
+    </div>
+  )
+}
+
+// Component for remote video streams
+function RemoteVideo ({ stream, username, isVideoCall }) {
+  const videoRef = useRef(null)
+
+  useEffect(() => {
+    if (videoRef.current && stream) {
+      videoRef.current.srcObject = stream
+      console.log('Set remote video for:', username)
+    }
+  }, [stream, username])
+
+  if (!stream) {
+    return (
+      <div className='video-container remote loading'>
+        <div className='loading-indicator'>Connecting to {username}...</div>
+      </div>
+    )
+  }
+
+  return (
+    <div className='video-container remote'>
+      {isVideoCall ? (
+        <video ref={videoRef} autoPlay playsInline />
+      ) : (
+        <div className='audio-only-avatar'>
+          <div className='avatar-circle'>{username[0].toUpperCase()}</div>
+        </div>
+      )}
+      <div className='video-label'>{username}</div>
+    </div>
+  )
+}
+
+export default GroupVideoCall

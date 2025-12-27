@@ -8,7 +8,8 @@ function MediaDisplay ({
   thumbnailUrl,
   width,
   height,
-  filename
+  filename,
+  isReply = false
 }) {
   const [lightboxOpen, setLightboxOpen] = useState(false)
 
@@ -49,8 +50,11 @@ function MediaDisplay ({
   if (mediaType === 'image' || mediaType === 'gif') {
     return (
       <>
-        <div className='media-message' onClick={() => setLightboxOpen(true)}>
-          <img src={fullThumbnailUrl} alt='Image' loading='lazy' />
+        <div
+          className={`media-message ${isReply ? 'reply' : ''}`}
+          {...(!isReply && { onClick: () => setLightboxOpen(true) })}
+        >
+          <img src={fullThumbnailUrl} alt='Image' />
         </div>
 
         {lightboxOpen && (

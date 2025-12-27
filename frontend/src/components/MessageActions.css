@@ -144,6 +144,8 @@
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+  display: flex;
+  justify-content: center;
 }
 
 /* Edited indicator */

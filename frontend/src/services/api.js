@@ -45,6 +45,10 @@ export const editMessage = (messageId, newContent) => {
   })
 }
 
+export const deleteMessage = messageId => {
+  return api.delete(`/messages/${messageId}`)
+}
+
 export const getRooms = () => api.get('/rooms')
 
 export const getUsers = () => api.get('/users')

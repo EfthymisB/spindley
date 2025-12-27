@@ -2,7 +2,12 @@ import React, { useState, useRef } from 'react'
 import { Play, Pause, AudioLines } from 'lucide-react'
 import './VoiceMemoRecorder.css'
 
-function VoiceMemoPlayer ({ voiceMemoUrl, duration, isOwnMessage }) {
+function VoiceMemoPlayer ({
+  voiceMemoUrl,
+  duration,
+  isOwnMessage,
+  isReply = false
+}) {
   const [isPlaying, setIsPlaying] = useState(false)
   const [currentTime, setCurrentTime] = useState(0)
   const audioRef = useRef(null)
@@ -42,13 +47,18 @@ function VoiceMemoPlayer ({ voiceMemoUrl, duration, isOwnMessage }) {
 
   return (
     <div className={`voice-memo-message ${isOwnMessage ? 'own-message' : ''}`}>
-      <audio
-        ref={audioRef}
-        src={fullAudioUrl}
-        onTimeUpdate={handleTimeUpdate}
-        onEnded={handleEnded}
-      />
-      <button onClick={togglePlayback} className='voice-memo-play-button'>
+      {!isReply && (
+        <audio
+          ref={audioRef}
+          src={fullAudioUrl}
+          onTimeUpdate={handleTimeUpdate}
+          onEnded={handleEnded}
+        />
+      )}
+      <button
+        {...(!isReply && { onClick: () => togglePlayback() })}
+        className='voice-memo-play-button'
+      >
         {isPlaying ? (
           <Pause size={20} style={{ verticalAlign: 'middle' }} />
         ) : (
@@ -59,14 +69,6 @@ function VoiceMemoPlayer ({ voiceMemoUrl, duration, isOwnMessage }) {
         <span className='voice-memo-duration'>
           {isPlaying ? formatTime(currentTime) : formatTime(duration || 0)}
         </span>
-        {/* <div className='voice-memo-waveform'>
-          <div className='waveform-bar'></div>
-          <div className='waveform-bar'></div>
-          <div className='waveform-bar'></div>
-          <div className='waveform-bar'></div>
-          <div className='waveform-bar'></div>
-          <div className='waveform-bar'></div>
-        </div> */}
       </div>
       <AudioLines size={20} style={{ verticalAlign: 'middle' }} />
     </div>

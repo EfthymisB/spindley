@@ -2,11 +2,12 @@
   position: relative;
   display: flex;
   align-items: center;
+  gap: 0.5rem;
 }
 
-.gif-picker-toggle {
+.gif-picker-toggle,
+.emoji-picker-toggle {
   align-items: center;
-  background-color: #4491ad;
   border: none;
   padding: 0.5rem;
   display: flex;
@@ -14,6 +15,16 @@
   transition: background 0.2s;
   border-radius: 5px;
 }
+
+.gif-picker-toggle {
+  background-color: #4491ad;
+}
+
+.emoji-picker-toggle {
+  background-color: #44ad70;
+  color: var(--text-primary);
+}
+
 .gif-text {
   width: 20px;
   height: 20px;
@@ -29,7 +40,7 @@
 
 .gif-picker-popup {
   position: absolute;
-  bottom: calc(100% + 10px);
+  bottom: calc(100% + 0.75rem);
   /* right: 0; */
   background: var(--bg-elevated);
   border-radius: 12px;
@@ -39,6 +50,11 @@
   display: flex;
   flex-direction: column;
   z-index: 1000;
+}
+
+.emoji-picker-popup {
+  position: absolute;
+  bottom: calc(100% + 0.75rem);
 }
 
 .gif-picker-header {

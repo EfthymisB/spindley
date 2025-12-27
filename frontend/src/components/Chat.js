@@ -1,8 +1,6 @@
 import React, { useState, useEffect, useRef, useCallback } from 'react'
 import io from 'socket.io-client'
-import ReactMarkdown from 'react-markdown'
-import remarkGfm from 'remark-gfm'
-import DOMPurify from 'dompurify'
+
 import {
   Bell,
   BellOff,
@@ -31,21 +29,26 @@ import {
 } from '../services/api'
 
 import './Chat.css'
-import { parseMentions, highlightMentions } from './MentionUtils'
+import ProcessContent, { parseMentions } from './MentionUtils'
 import { uploadAvatar } from '../services/api'
 import Avatar from './Avatar'
 import AvatarUpload from './AvatarUpload'
+import { deleteMessage } from '../services/api'
 import formatDate, { parseEmojis } from './Utils'
-import GifPicker from './GifPicker'
+import GifAndEmojiPicker from './GifAndEmpjiPicker'
 import GroupVideoCall from './GroupVideoCall'
 import MediaDisplay from './MediaDisplay'
 import MediaUpload from './MediaUpload'
 import MentionInput from './MentionInput'
 import MessageActions from './MessageActions'
+import Roadmap from './Roadmap'
 import RoomList from './RoomList'
 import VoiceCall from './VoiceCall'
 import VoiceMemoPlayer from './VoiceMemoPlayer'
 import VoiceMemoRecorder from './VoiceMemoRecorder'
+
+const MESSAGES_CHUNK_SIZE = 50
+const TYPING_DEBOUNCE_TIME = 2000
 
 function Chat ({ username, userId, token, onLogout }) {
   const [messages, setMessages] = useState([])
@@ -472,6 +475,9 @@ function Chat ({ username, userId, token, onLogout }) {
           })
         )
       }
+      if (roomListRef.current) {
+        roomListRef.current.refreshRooms()
+      }
     }
 
     socket.on('message_edited', handleMessageEdited)
@@ -481,14 +487,70 @@ function Chat ({ username, userId, token, onLogout }) {
     }
   }, [socket, currentRoom])
 
-  const scrollToMessage = messageId => {
-    const element = document.getElementById(`message-${messageId}`)
-    if (element && !element.classList.contains('message-highlight')) {
+  useEffect(() => {
+    if (!socket) return
+
+    const handleMessageDeleted = data => {
+      console.log('Message deleted:', data)
+
+      // Update message in state if it's in current room
+      if (data.room === currentRoom) {
+        setMessages(prev =>
+          prev.map(msg =>
+            msg.id === data.message_id
+              ? {
+                  ...msg,
+                  content: '[This message was deleted]',
+                  message: '[This message was deleted]',
+                  message_type: 'deleted',
+                  voice_memo_url: null,
+                  voice_memo_duration: null,
+                  media_url: null,
+                  media_thumbnail_url: null,
+                  media_width: null,
+                  media_height: null,
+                  media_size: null,
+                  media_filename: null
+                }
+              : msg
+          )
+        )
+      }
+      if (roomListRef.current) {
+        roomListRef.current.refreshRooms()
+      }
+    }
+
+    socket.on('message_deleted', handleMessageDeleted)
+
+    return () => {
+      socket.off('message_deleted', handleMessageDeleted)
+    }
+  }, [socket, currentRoom])
+
+  const scrollToMessage = async messageId => {
+    let element = document.getElementById(`message-${messageId}`)
+
+    while (!element && hasMoreMessages) {
+      document
+        .getElementById(`message-${messages[0].id}`)
+        .scrollIntoView({ behavior: 'smooth', block: 'center' })
+      await new Promise(resolve => setTimeout(resolve, 250))
+      element = document.getElementById(`message-${messageId}`)
+    }
+
+    if (!element) {
+      alert('Message not found after loading all messages')
+      return
+    }
+
+    if (!element.classList.contains('message-highlight')) {
       element.scrollIntoView({ behavior: 'smooth', block: 'center' })
       element.classList.add('message-highlight')
       setTimeout(() => {
         element.classList.remove('message-highlight')
-      }, 3000)
+      }, 2000)
+      element.scrollIntoView({ behavior: 'smooth', block: 'center' })
     }
   }
 
@@ -517,7 +579,11 @@ function Chat ({ username, userId, token, onLogout }) {
         setLoading(true)
       }
 
-      const response = await getMessages(room, 25, beforeMessageId)
+      const response = await getMessages(
+        room,
+        MESSAGES_CHUNK_SIZE,
+        beforeMessageId
+      )
 
       if (isInitial) {
         setMessages(response.data.messages)
@@ -526,7 +592,7 @@ function Chat ({ username, userId, token, onLogout }) {
       }
 
       setLastReadMessageId(response.data.last_read_message_id)
-      setHasMoreMessages(response.data.messages.length === 25)
+      setHasMoreMessages(response.data.messages.length === MESSAGES_CHUNK_SIZE)
 
       if (isInitial) {
         await markRoomAsRead(room)
@@ -558,11 +624,17 @@ function Chat ({ username, userId, token, onLogout }) {
       previousScrollHeightRef.current = container.scrollHeight
 
       try {
-        const response = await getMessages(currentRoom, 25, beforeMessageId)
+        const response = await getMessages(
+          currentRoom,
+          MESSAGES_CHUNK_SIZE,
+          beforeMessageId
+        )
 
         if (response.data.messages.length > 0) {
           setMessages(prev => [...response.data.messages, ...prev])
-          setHasMoreMessages(response.data.messages.length === 25)
+          setHasMoreMessages(
+            response.data.messages.length === MESSAGES_CHUNK_SIZE
+          )
 
           setTimeout(() => {
             const newScrollHeight = container.scrollHeight
@@ -731,6 +803,21 @@ function Chat ({ username, userId, token, onLogout }) {
     }, 0)
   }
 
+  const handleDeleteMessage = async message => {
+    const confirmDelete = window.confirm(
+      'Are you sure you want to delete this message? This cannot be undone.'
+    )
+
+    if (!confirmDelete) return
+
+    try {
+      await deleteMessage(message.id)
+    } catch (err) {
+      console.error('Failed to delete message:', err)
+      alert(err.response?.data?.detail || 'Failed to delete message')
+    }
+  }
+
   const handleReplyToMessage = message => {
     setReplyingTo(message)
     setTimeout(() => {
@@ -763,6 +850,20 @@ function Chat ({ username, userId, token, onLogout }) {
         media_filename: 'giphy.gif'
       })
     }
+  }
+
+  const handleEmojiSelect = emoji => {
+    // add emoji based on the cursor position
+    const textarea = document.querySelector('.input-area textarea')
+    const cursorPos = textarea.selectionStart
+    const textBeforeCursor = textarea.value.substring(0, cursorPos)
+    const textAfterCursor = textarea.value.substring(cursorPos)
+    textarea.value = textBeforeCursor + emoji + textAfterCursor
+    textarea.setSelectionRange(
+      cursorPos + emoji.length,
+      cursorPos + emoji.length
+    )
+    textarea.focus()
   }
 
   const handleKeyPress = e => {
@@ -931,6 +1032,11 @@ function Chat ({ username, userId, token, onLogout }) {
             notifications
           </label>
         </div>
+        <div className='test'>
+          <div className='sidebar-footer'>
+            <Roadmap />
+          </div>
+        </div>
       </div>
 
       <div className='chat-main'>
@@ -962,14 +1068,14 @@ function Chat ({ username, userId, token, onLogout }) {
           </div>
 
           <div className='chat-header-actions'>
-            {/* {currentRoom !== 'general' && socket && (
+            {currentRoom !== 'general' && socket && (
               <GroupVideoCall
                 socket={socket}
                 username={username}
                 userId={userId}
                 roomName={currentRoom}
               />
-            )} */}
+            )}
             <button
               onClick={handleToggleMute}
               className={`mute-toggle-btn ${currentRoomMuted ? 'muted' : ''}`}
@@ -1062,14 +1168,15 @@ function Chat ({ username, userId, token, onLogout }) {
                     className={[
                       'message',
                       msg.sender_id === userId && 'own-message',
-                      getMessagePosition(messages, i)
+                      getMessagePosition(messages, i),
+                      msg.message_type === 'deleted' && 'deleted-message'
                     ]
                       .filter(Boolean)
                       .join(' ')}
                     id={`message-${msg.id}`}
                   >
                     <div className='message-content'>
-                      {msg.reply_to && (
+                      {msg.reply_to && msg.message_type !== 'deleted' && (
                         <div
                           className='message-reply-to'
                           onClick={() => scrollToMessage(msg.reply_to.id)}
@@ -1078,25 +1185,50 @@ function Chat ({ username, userId, token, onLogout }) {
                             Replying to {msg.reply_to.sender_username}
                           </div>
                           <div className='message-reply-to-content'>
-                            {msg.reply_to.message_type === 'voice_memo'
-                              ? '🎤 Voice memo'
-                              : msg.reply_to.message_type === 'image'
-                              ? '📷 Image'
-                              : msg.reply_to.message_type === 'video'
-                              ? '🎥 Video'
-                              : msg.reply_to.content}
+                            {msg.reply_to.message_type === 'voice_memo' ? (
+                              <VoiceMemoPlayer
+                                voiceMemoUrl={msg.reply_to.voice_memo_url}
+                                duration={msg.reply_to.voice_memo_duration}
+                                isOwnMessage={msg.reply_to.sender_id === userId}
+                                isReply={true}
+                              />
+                            ) : ['image', 'video', 'gif'].includes(
+                                msg.reply_to.message_type
+                              ) ? (
+                              <MediaDisplay
+                                mediaUrl={msg.reply_to.media_url}
+                                mediaType={msg.reply_to.message_type}
+                                thumbnailUrl={msg.reply_to.media_thumbnail_url}
+                                width={msg.reply_to.media_width}
+                                height={msg.reply_to.media_height}
+                                filename={msg.reply_to.media_filename}
+                                isReply={true}
+                              />
+                            ) : msg.reply_to.message_type === 'video' ? (
+                              '🎥 Video'
+                            ) : (
+                              msg.reply_to.content
+                            )}
                           </div>
                         </div>
                       )}
-                      {msg.message_type === 'voice_memo' ? (
+                      {msg.message_type === 'deleted' ? (
+                        <div className='deleted-message-content'>
+                          <em>🗑️ This message was deleted</em>
+                        </div>
+                      ) : msg.message_type === 'system' ? (
+                        <div className='system-message-content'>
+                          <em>{msg.message || msg.content}</em>
+                        </div>
+                      ) : msg.message_type === 'voice_memo' ? (
                         <VoiceMemoPlayer
                           voiceMemoUrl={msg.voice_memo_url}
                           duration={msg.voice_memo_duration}
                           isOwnMessage={msg.sender_id === userId}
                         />
-                      ) : msg.message_type === 'image' ||
-                        msg.message_type === 'video' ||
-                        msg.message_type === 'gif' ? (
+                      ) : ['image', 'video', 'gif'].includes(
+                          msg.message_type
+                        ) ? (
                         <MediaDisplay
                           mediaUrl={msg.media_url}
                           mediaType={msg.message_type}
@@ -1106,15 +1238,15 @@ function Chat ({ username, userId, token, onLogout }) {
                           filename={msg.media_filename}
                         />
                       ) : (
-                        <ReactMarkdown remarkPlugins={[remarkGfm]}>
-                          {DOMPurify.sanitize(
-                            highlightMentions(
-                              parseEmojis(msg.message || msg.content),
-                              userId,
-                              msg.mentioned_user_ids || []
+                        <ProcessContent
+                          content={msg.message || msg.content}
+                          currentUser={username}
+                          mentionedUsers={allUsers
+                            .filter(user =>
+                              msg.mentioned_user_ids.includes(user.id)
                             )
-                          )}
-                        </ReactMarkdown>
+                            .map(user => user.username)}
+                        />
                       )}
                     </div>
                   </div>
@@ -1123,6 +1255,7 @@ function Chat ({ username, userId, token, onLogout }) {
                     currentUserId={userId}
                     onEdit={handleEditMessage}
                     onReply={handleReplyToMessage}
+                    onDelete={handleDeleteMessage}
                   />
                   <span className='message-timestamp'>
                     {formatDate(new Date(msg.timestamp))}
@@ -1197,7 +1330,10 @@ function Chat ({ username, userId, token, onLogout }) {
           )}
 
           <div className='input-area'>
-            <GifPicker onGifSelect={handleGifSelect} />
+            <GifAndEmojiPicker
+              onGifSelect={handleGifSelect}
+              onEmojiSelect={handleEmojiSelect}
+            />
             <MediaUpload onSend={handleSendMedia} disabled={!socket} />
             <VoiceMemoRecorder
               onSend={handleSendVoiceMemo}

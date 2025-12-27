@@ -1,7 +1,6 @@
 .voice-call {
-  margin-top: 2rem;
+  margin-top: auto;
   padding-top: 1rem;
-  border-top: 1px solid var(--border-subtle);
 }
 
 .voice-call h4 {

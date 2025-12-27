@@ -2,7 +2,7 @@ import React from 'react'
 import './AvatarUpload.css'
 
 function Avatar ({ avatarUrl, username, size = 'small', className = '' }) {
-  const sizeClass = size === 'large' ? 'user-avatar-large' : 'user-avatar-small'
+  const sizeClass = `user-avatar-${size}`
 
   // Get API base URL
   const isDevelopment = window.location.hostname === 'localhost'

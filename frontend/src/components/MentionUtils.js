@@ -1,4 +1,14 @@
-// Parse message for mentions
+import ReactMarkdown from 'react-markdown'
+import remarkGfm from 'remark-gfm'
+import rehypeRaw from 'rehype-raw'
+import DOMPurify from 'dompurify'
+import EmojiConvertor from 'emoji-js'
+
+const emoji = new EmojiConvertor()
+emoji.replace_mode = 'unified' // output Unicode emojis
+emoji.allow_native = true // keep native emojis
+emoji.use_emoticons = true // :) <3 :D
+
 export const parseMentions = (text, users) => {
   if (!text) return { text, mentionedUserIds: [] }
 
@@ -8,9 +18,7 @@ export const parseMentions = (text, users) => {
   let match
   while ((match = mentionRegex.exec(text)) !== null) {
     const username = match[1]
-    const user = users.find(
-      u => u.username.toLowerCase() === username.toLowerCase()
-    )
+    const user = users.find(u => u.username === username)
     if (user) {
       mentionedUserIds.push(user.id)
     }
@@ -19,14 +27,28 @@ export const parseMentions = (text, users) => {
   return { text, mentionedUserIds }
 }
 
-// Highlight mentions in text
-export const highlightMentions = (text, currentUserId, mentionedUserIds) => {
-  if (!text) return text
+export function ProcessContent ({ content, currentUser, mentionedUsers }) {
+  const parseEmojis = text => {
+    return emoji.replace_emoticons(emoji.replace_colons(text))
+  }
 
-  const isMentioned = mentionedUserIds.includes(currentUserId)
-
-  return text.replace(/@(\w+)/g, match => {
-    const className = isMentioned ? 'mention mention-me' : 'mention'
-    return `<span class="${className}">${match}</span>`
+  let parsedContext = DOMPurify.sanitize(parseEmojis(content))
+  mentionedUsers.forEach(user => {
+    const regex = new RegExp(`@${user}`, 'g')
+    const className = `mention ${user === currentUser ? 'mention-me' : ''}`
+    parsedContext = parsedContext.replace(
+      regex,
+      `<span class="${className}">${user}</span>`
+    )
   })
+  return (
+    <ReactMarkdown
+      remarkPlugins={[remarkGfm]}
+      rehypePlugins={[rehypeRaw]} // This allows HTML tags
+    >
+      {parsedContext}
+    </ReactMarkdown>
+  )
 }
+
+export default ProcessContent

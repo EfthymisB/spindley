@@ -1,5 +1,6 @@
 import React, { useState, useRef, useEffect } from 'react'
 import './MentionInput.css'
+import Avatar from './Avatar'
 
 function MentionInput ({
   value,
@@ -112,6 +113,11 @@ function MentionInput ({
               }`}
               onClick={() => insertMention(user.username)}
             >
+              <Avatar
+                avatarUrl={user.avatar_url}
+                username={user.username}
+                size='tiny'
+              />
               <span className='mention-username'>@{user.username}</span>
               {user.is_online && <span className='mention-online-dot'></span>}
             </div>

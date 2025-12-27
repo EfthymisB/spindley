@@ -1,16 +1,3 @@
-import EmojiConvertor from 'emoji-js'
-
-const emoji = new EmojiConvertor()
-
-// configuration
-emoji.replace_mode = 'unified' // output Unicode emojis
-emoji.allow_native = true // keep native emojis
-emoji.use_emoticons = true // :) <3 :D
-
-export function parseEmojis (text) {
-  return emoji.replace_emoticons(emoji.replace_colons(text))
-}
-
 function formatDate (date) {
   const now = new Date()
   const isToday = date.toDateString() === now.toDateString()

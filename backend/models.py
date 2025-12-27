@@ -1,7 +1,7 @@
 from sqlalchemy import Column, Integer, String, DateTime, ForeignKey, Boolean, Text
 from sqlalchemy.ext.declarative import declarative_base
 from sqlalchemy.orm import relationship
-from datetime import datetime
+from datetime import datetime, timezone
 
 Base = declarative_base()
 
@@ -27,7 +27,9 @@ class Message(Base):
     content = Column(Text, nullable=False)
     sender_id = Column(Integer, ForeignKey("users.id"))
     room = Column(String(50), default="general")
-    timestamp = Column(DateTime, default=datetime.utcnow, index=True)
+    timestamp = Column(
+        DateTime(timezone=True), default=lambda: datetime.now(timezone.utc), index=True
+    )
     # 'text', 'voice_memo', 'image', 'video'
     message_type = Column(String(20), default="text")
 
@@ -46,7 +48,7 @@ class Message(Base):
     reply_to_message_id = Column(Integer, ForeignKey("messages.id"), nullable=True)
 
     # Edit tracking
-    edited_at = Column(DateTime, nullable=True)
+    edited_at = Column(DateTime(timezone=True), nullable=True)
     is_edited = Column(Boolean, default=False)
 
     sender = relationship("User", back_populates="messages")
