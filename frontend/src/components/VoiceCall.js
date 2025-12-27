@@ -215,17 +215,20 @@ const VoiceCall = forwardRef(({ socket, username, userId }, ref) => {
 
       const peer = new Peer({
         initiator: true,
-        trickle: false,
+        trickle: true,
         stream: stream,
         config: {
           iceServers: [
             { urls: 'stun:stun.l.google.com:19302' },
-            { urls: 'stun:stun1.l.google.com:19302' }
+            { urls: 'stun:stun1.l.google.com:19302' },
+            { urls: 'stun:stun.services.mozilla.com' },
+            { urls: 'stun:stun.l.google.com:19302' }
           ]
         }
       })
 
       peer.on('signal', signal => {
+        console.log('📡 Sending signal to', targetUsername)
         socket.emit('call_user', {
           target_username: targetUsername,
           signal: signal
@@ -280,17 +283,20 @@ const VoiceCall = forwardRef(({ socket, username, userId }, ref) => {
 
       const peer = new Peer({
         initiator: false,
-        trickle: false,
+        trickle: true,
         stream: stream,
         config: {
           iceServers: [
             { urls: 'stun:stun.l.google.com:19302' },
-            { urls: 'stun:stun1.l.google.com:19302' }
+            { urls: 'stun:stun1.l.google.com:19302' },
+            { urls: 'stun:stun.services.mozilla.com' },
+            { urls: 'stun:stun.l.google.com:19302' }
           ]
         }
       })
 
       peer.on('signal', signal => {
+        console.log('📡 Sending answer signal')
         socket.emit('accept_call', {
           target_sid: incomingCall.from_sid,
           signal: signal

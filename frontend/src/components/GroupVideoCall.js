@@ -7,8 +7,15 @@ import {
   PhoneOff,
   Users,
   Camera,
-  CameraOff
+  CameraOff,
+  Settings
 } from 'lucide-react'
+import {
+  VIDEO_QUALITY_PRESETS,
+  detectOptimalQuality,
+  getVideoConstraints
+} from '../utils/videoQuality'
+
 import './GroupVideoCall.css'
 
 function GroupVideoCall ({ socket, username, userId, roomName }) {
@@ -19,10 +26,17 @@ function GroupVideoCall ({ socket, username, userId, roomName }) {
   const [isVideoCall, setIsVideoCall] = useState(false)
   const [callActive, setCallActive] = useState(false)
   const [participantCount, setParticipantCount] = useState(0)
+  const [showSettings, setShowSettings] = useState(false)
+  const [videoQuality, setVideoQuality] = useState('auto')
 
   const localStreamRef = useRef(null)
   const localVideoRef = useRef(null)
   const peersRef = useRef({})
+
+  useEffect(() => {
+    const optimal = detectOptimalQuality()
+    console.log('🎯 Detected optimal quality:', optimal)
+  }, [])
 
   useEffect(() => {
     if (localStreamRef.current && localVideoRef.current) {
@@ -54,42 +68,43 @@ function GroupVideoCall ({ socket, username, userId, roomName }) {
         return
       }
 
-      // Create a peer to send our stream to them
-      const peer = new Peer({
-        initiator: true,
-        trickle: false,
-        stream: localStreamRef.current,
-        config: {
-          iceServers: [
-            { urls: 'stun:stun.l.google.com:19302' },
-            { urls: 'stun:stun1.l.google.com:19302' }
-          ]
-        }
-      })
+      const peer = createPeer(data.userId, null, localStreamRef.current)
 
-      peer.on('signal', signal => {
-        console.log('Sending signal to', data.username)
-        socket.emit('send_call_signal', {
-          targetUserId: data.userId,
-          signal,
-          userId
-        })
-      })
+      // const peer = new Peer({
+      //   initiator: true,
+      //   trickle: false,
+      //   stream: localStreamRef.current,
+      //   config: {
+      //     iceServers: [
+      //       { urls: 'stun:stun.l.google.com:19302' },
+      //       { urls: 'stun:stun1.l.google.com:19302' }
+      //     ]
+      //   }
+      // })
 
-      peer.on('stream', remoteStream => {
-        console.log('📺 Received stream from:', data.username)
+      // peer.on('signal', signal => {
+      //   console.log('Sending signal to', data.username)
+      //   socket.emit('send_call_signal', {
+      //     targetUserId: data.userId,
+      //     signal,
+      //     userId
+      //   })
+      // })
 
-        peersRef.current[data.userId] = {
-          peer,
-          stream: remoteStream,
-          username: data.username
-        }
-        setPeers({ ...peersRef.current })
-      })
+      // peer.on('stream', remoteStream => {
+      //   console.log('📺 Received stream from:', data.username)
 
-      peer.on('error', err => {
-        console.error('Peer error with', data.username, err)
-      })
+      //   peersRef.current[data.userId] = {
+      //     peer,
+      //     stream: remoteStream,
+      //     username: data.username
+      //   }
+      //   setPeers({ ...peersRef.current })
+      // })
+
+      // peer.on('error', err => {
+      //   console.error('Peer error with', data.username, err)
+      // })
 
       peersRef.current[data.userId] = {
         peer,
@@ -117,39 +132,41 @@ function GroupVideoCall ({ socket, username, userId, roomName }) {
           return
         }
 
-        const peer = new Peer({
-          initiator: false,
-          trickle: false,
-          stream: localStreamRef.current,
-          config: {
-            iceServers: [
-              { urls: 'stun:stun.l.google.com:19302' },
-              { urls: 'stun:stun1.l.google.com:19302' }
-            ]
-          }
-        })
+        const peer = createPeer(fromUserId, signal, localStreamRef.current)
 
-        peer.on('signal', returnSignal => {
-          console.log('Sending return signal to', fromUserId)
-          socket.emit('send_call_signal', {
-            targetUserId: fromUserId,
-            signal: returnSignal,
-            userId
-          })
-        })
+        // const peer = new Peer({
+        //   initiator: false,
+        //   trickle: false,
+        //   stream: localStreamRef.current,
+        //   config: {
+        //     iceServers: [
+        //       { urls: 'stun:stun.l.google.com:19302' },
+        //       { urls: 'stun:stun1.l.google.com:19302' }
+        //     ]
+        //   }
+        // })
 
-        peer.on('stream', remoteStream => {
-          console.log('📺 Received stream from userId:', fromUserId)
+        // peer.on('signal', returnSignal => {
+        //   console.log('Sending return signal to', fromUserId)
+        //   socket.emit('send_call_signal', {
+        //     targetUserId: fromUserId,
+        //     signal: returnSignal,
+        //     userId
+        //   })
+        // })
 
-          peersRef.current[fromUserId].stream = remoteStream
-          setPeers({ ...peersRef.current })
-        })
+        // peer.on('stream', remoteStream => {
+        //   console.log('📺 Received stream from userId:', fromUserId)
 
-        peer.on('error', err => {
-          console.error('Peer error:', err)
-        })
+        //   peersRef.current[fromUserId].stream = remoteStream
+        //   setPeers({ ...peersRef.current })
+        // })
 
-        peer.signal(signal)
+        // peer.on('error', err => {
+        //   console.error('Peer error:', err)
+        // })
+
+        // peer.signal(signal)
 
         peersRef.current[fromUserId] = {
           peer,
@@ -179,10 +196,68 @@ function GroupVideoCall ({ socket, username, userId, roomName }) {
     }
   }, [socket, username, userId, roomName])
 
+  const createPeer = (targetUserId, incomingSignal, stream) => {
+    const peer = new Peer({
+      initiator: !incomingSignal,
+      trickle: true, // ← CHANGED: Enable ICE trickling
+      stream: stream,
+      config: {
+        iceServers: [
+          { urls: 'stun:stun.l.google.com:19302' },
+          { urls: 'stun:stun1.l.google.com:19302' },
+          { urls: 'stun:stun.services.mozilla.com' },
+          { urls: 'stun:stun3.l.google.com:19302' }
+        ]
+      }
+    })
+
+    if (incomingSignal) {
+      peer.signal(incomingSignal)
+    }
+
+    // This will fire MULTIPLE times with trickle: true
+    peer.on('signal', signal => {
+      console.log('📡 Sending signal to', targetUserId)
+      socket.emit('send_call_signal', {
+        targetUserId,
+        signal,
+        userId
+      })
+    })
+
+    peer.on('stream', remoteStream => {
+      console.log('📺 Received stream from user:', targetUserId)
+
+      if (peersRef.current[targetUserId]) {
+        peersRef.current[targetUserId].stream = remoteStream
+        setPeers({ ...peersRef.current })
+      }
+    })
+
+    peer.on('connect', () => {
+      console.log('🎉 Peer connected:', targetUserId)
+    })
+
+    peer.on('error', err => {
+      console.error('❌ Peer error:', err)
+    })
+
+    return peer
+  }
+
   const startCall = async (withVideo = false) => {
     try {
-      console.log('🎙️ Starting call, video:', withVideo)
+      console.log(
+        '🎙️ Starting call, video:',
+        withVideo,
+        'quality:',
+        videoQuality
+      )
       setIsVideoCall(withVideo)
+
+      const actualQuality =
+        videoQuality === 'auto' ? detectOptimalQuality() : videoQuality
+      console.log('📊 Using quality:', actualQuality)
 
       const stream = await navigator.mediaDevices.getUserMedia({
         audio: {
@@ -190,22 +265,22 @@ function GroupVideoCall ({ socket, username, userId, roomName }) {
           noiseSuppression: true,
           autoGainControl: true
         },
-        video: withVideo
-          ? {
-              width: { ideal: 1280 },
-              height: { ideal: 720 },
-              facingMode: 'user'
-            }
-          : false
+        video: withVideo ? getVideoConstraints(videoQuality, 'user') : false
       })
 
       console.log('✅ Got media stream:', stream.getTracks())
 
-      localStreamRef.current = stream
+      if (withVideo) {
+        const videoTrack = stream.getVideoTracks()[0]
+        const settings = videoTrack.getSettings()
+        console.log(
+          `📹 Video resolution: ${settings.width}x${settings.height} @ ${settings.frameRate}fps`
+        )
+      }
 
+      localStreamRef.current = stream
       setInCall(true)
 
-      // Notify server we're joining the call
       console.log('📡 Emitting join_call')
       socket.emit('join_call', {
         roomName,
@@ -276,34 +351,120 @@ function GroupVideoCall ({ socket, username, userId, roomName }) {
     }
   }
 
+  const changeVideoQuality = async newQuality => {
+    setVideoQuality(newQuality)
+
+    // If in a video call, restart stream with new quality
+    if (inCall && isVideoCall && localStreamRef.current) {
+      console.log('🔄 Changing video quality to:', newQuality)
+
+      try {
+        // Stop old video track
+        const oldVideoTrack = localStreamRef.current.getVideoTracks()[0]
+        if (oldVideoTrack) {
+          oldVideoTrack.stop()
+        }
+
+        // Get new video stream with new quality
+        const newVideoStream = await navigator.mediaDevices.getUserMedia({
+          video: getVideoConstraints(newQuality, 'user')
+        })
+
+        const newVideoTrack = newVideoStream.getVideoTracks()[0]
+        const settings = newVideoTrack.getSettings()
+        console.log(
+          `📹 New resolution: ${settings.width}x${settings.height} @ ${settings.frameRate}fps`
+        )
+
+        // Replace track in local stream
+        localStreamRef.current.removeTrack(oldVideoTrack)
+        localStreamRef.current.addTrack(newVideoTrack)
+
+        // Update local video element
+        if (localVideoRef.current) {
+          localVideoRef.current.srcObject = localStreamRef.current
+        }
+
+        // Replace track in all peer connections
+        Object.values(peersRef.current).forEach(({ peer }) => {
+          const sender = peer._pc
+            ?.getSenders()
+            .find(s => s.track?.kind === 'video')
+          if (sender) {
+            sender.replaceTrack(newVideoTrack)
+            console.log('✅ Replaced track in peer connection')
+          }
+        })
+      } catch (err) {
+        console.error('Failed to change quality:', err)
+        alert('Failed to change video quality')
+      }
+    }
+  }
+
   return (
     <div className='group-video-call'>
       {!inCall ? (
-        <div className='call-start-buttons'>
-          <button
-            onClick={() => startCall(false)}
-            className='audio-call-btn'
-            title={
-              callActive
-                ? `Join call (${participantCount} in call)`
-                : 'Start audio call'
-            }
-          >
-            <Mic size={18} />
-            {callActive ? 'Join' : 'Audio'}
-          </button>
-          <button
-            onClick={() => startCall(true)}
-            className='video-call-btn'
-            title={
-              callActive
-                ? `Join with video (${participantCount} in call)`
-                : 'Start video call'
-            }
-          >
-            <Video size={18} />
-            {callActive ? 'Join +📹' : 'Video'}
-          </button>
+        <div className='call-start-section'>
+          {/* Quality Settings */}
+          <div className='quality-settings'>
+            {showSettings && (
+              <div className='quality-dropdown'>
+                {Object.entries(VIDEO_QUALITY_PRESETS).map(([key, preset]) => (
+                  <button
+                    key={key}
+                    className={`quality-option ${
+                      videoQuality === key ? 'active' : ''
+                    }`}
+                    onClick={() => {
+                      setVideoQuality(key)
+                      setShowSettings(false)
+                    }}
+                  >
+                    <div className='quality-option-label'>{preset.label}</div>
+                    {key === detectOptimalQuality() && (
+                      <span className='recommended-badge'>Recommended</span>
+                    )}
+                  </button>
+                ))}
+              </div>
+            )}
+          </div>
+
+          {/* Call Buttons */}
+          <div className='call-start-buttons'>
+            <button
+              onClick={() => startCall(false)}
+              className='audio-call-btn'
+              title={
+                callActive
+                  ? `Join call (${participantCount} in call)`
+                  : 'Start audio call'
+              }
+            >
+              <Mic size={18} />
+              {callActive ? 'Join' : 'Audio'}
+            </button>
+            <button
+              onClick={() => startCall(true)}
+              className='video-call-btn'
+              title={
+                callActive
+                  ? `Join with video (${participantCount} in call)`
+                  : 'Start video call'
+              }
+            >
+              <Video size={18} />
+              {callActive ? 'Join +📹' : 'Video'}
+            </button>
+            <button
+              className='settings-toggle'
+              onClick={() => setShowSettings(!showSettings)}
+              title='Video quality settings'
+            >
+              <Settings size={18} />
+            </button>
+          </div>
         </div>
       ) : (
         <div className='call-interface'>
@@ -356,6 +517,39 @@ function GroupVideoCall ({ socket, username, userId, roomName }) {
               </button>
             )}
 
+            {/* Quality settings during call */}
+            {isVideoCall && (
+              <div className='quality-control-in-call'>
+                <button
+                  className='control-btn'
+                  onClick={() => setShowSettings(!showSettings)}
+                  title='Change quality'
+                >
+                  <Settings size={20} />
+                </button>
+                {showSettings && (
+                  <div className='quality-dropdown-in-call'>
+                    {Object.entries(VIDEO_QUALITY_PRESETS).map(
+                      ([key, preset]) => (
+                        <button
+                          key={key}
+                          className={`quality-option ${
+                            videoQuality === key ? 'active' : ''
+                          }`}
+                          onClick={() => {
+                            changeVideoQuality(key)
+                            setShowSettings(false)
+                          }}
+                        >
+                          {preset.label.split(' - ')[0]}
+                        </button>
+                      )
+                    )}
+                  </div>
+                )}
+              </div>
+            )}
+
             <button onClick={endCall} className='end-call-btn'>
               <PhoneOff size={20} />
             </button>
@@ -364,6 +558,9 @@ function GroupVideoCall ({ socket, username, userId, roomName }) {
           <div className='call-info'>
             <Users size={16} />
             {Object.keys(peers).length + 1} in call
+            <span className='quality-indicator'>
+              • {VIDEO_QUALITY_PRESETS[videoQuality].label.split(' - ')[0]}
+            </span>
           </div>
         </div>
       )}

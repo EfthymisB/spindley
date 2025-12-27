@@ -45,8 +45,12 @@ Add **Video Call** support. |✅ 18:33
 Clicking on a replied message doesn't jump on the original message if it's not loaded in the chat. |🔧 18:54
 The tagging system is broken. |🔧 22:31
 User cannot see their camera stream when in a Video Call. |🔧 23:56
+<br><div className="roadmap-date">Dec 27 2025</div>
+Add **Voice/Video Call button** at the top-right corner of the Room's chat|✅ 12:23
+Add **Voice/Video stream quality** options.|✅ 12:43
+<br><div className="roadmap-bugfix">Bug Fixes</div>
+Adjusted Group Video call layout. |🔧 13:33
 <br><div className="roadmap-wishlist">Wish list 🙏</div>
-Add **Call button** at the top-right corner of the Room's chat
 Only **Invited emails** can register
 Add **Account 2FA** support
 Fix **CSS for SmartPhones**
