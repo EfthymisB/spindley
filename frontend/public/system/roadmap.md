@@ -48,13 +48,13 @@ User cannot see their camera stream when in a Video Call. |🔧 23:56
 <br><div className="roadmap-date">Dec 27 2025</div>
 Add **Voice/Video Call button** at the top-right corner of the Room's chat|✅ 12:23
 Add **Voice/Video stream quality** options.|✅ 12:43
+The owner of a room should be able to **Add/Remove users**.|✅ 15:43
 <br><div className="roadmap-bugfix">Bug Fixes</div>
 Adjusted Group Video call layout. |🔧 13:33
 <br><div className="roadmap-wishlist">Wish list 🙏</div>
 Only **Invited emails** can register
 Add **Account 2FA** support
 Fix **CSS for SmartPhones**
-The owner of a room should be able to Add/Remove users.
 <br><div className="roadmap-buglist">Bugs 🐛</div>
 Upload Images with Alpha channel.
 When switching rooms, the user disconnects from an existing voice/videocall but others can still listen/watch them.

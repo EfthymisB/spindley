@@ -34,7 +34,7 @@ from fastapi.security import OAuth2PasswordRequestForm
 from fastapi.staticfiles import StaticFiles
 
 from pydantic import BaseModel
-from sqlalchemy import select, and_, or_, func
+from sqlalchemy import select, and_, or_, func, delete
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
@@ -155,6 +155,16 @@ class DMCreate(BaseModel):
 
 class MessageEdit(BaseModel):
     new_content: str
+
+
+class AddUserToRoom(BaseModel):
+    room_name: str
+    username: str
+
+
+class RemoveUserFromRoom(BaseModel):
+    room_name: str
+    username: str
 
 
 # Authentication endpoints (keeping existing ones)
@@ -450,6 +460,272 @@ async def create_room(
     return {"id": new_room.id, "name": new_room.name, "room_type": new_room.room_type}
 
 
+@api.post("/rooms/members/add")
+async def add_user_to_room(
+    data: AddUserToRoom,
+    current_user: User = Depends(get_current_user),
+    session: AsyncSession = Depends(get_session),
+):
+    """Add a user to a room (owner only)"""
+    try:
+        # Get room
+        room_result = await session.execute(
+            select(Room).where(Room.name == data.room_name)
+        )
+        room = room_result.scalar_one_or_none()
+
+        if not room:
+            raise HTTPException(status_code=404, detail="Room not found")
+
+        # Check if DM room
+        if room.room_type == "dm":
+            raise HTTPException(status_code=400, detail="Cannot add users to DM rooms")
+
+        # Check if current user is owner
+        if room.created_by != current_user.id:
+            raise HTTPException(status_code=403, detail="Only room owner can add users")
+
+        # Get user to add
+        user_result = await session.execute(
+            select(User).where(User.username == data.username)
+        )
+        user_to_add = user_result.scalar_one_or_none()
+
+        if not user_to_add:
+            raise HTTPException(status_code=404, detail="User not found")
+
+        # Check if already a member
+        existing_member = await session.execute(
+            select(RoomMember).where(
+                and_(
+                    RoomMember.room_id == room.id, RoomMember.user_id == user_to_add.id
+                )
+            )
+        )
+        if existing_member.scalar_one_or_none():
+            raise HTTPException(status_code=400, detail="User is already a member")
+
+        # Add user to room
+        new_member = RoomMember(room_id=room.id, user_id=user_to_add.id)
+        session.add(new_member)
+
+        system_message = Message(
+            content=f"👥 {current_user.username} added {data.username} to the room",
+            sender_id=current_user.id,
+            room=data.room_name,
+            message_type="system.member_added",
+        )
+        session.add(system_message)
+        await session.commit()
+        await session.refresh(system_message)
+        await session.refresh(system_message, ["sender"])
+
+        room.last_message_id = system_message.id
+        await session.commit()
+
+        logger.info(
+            f"👥 {current_user.username} added {data.username} to {data.room_name}"
+        )
+
+        await sio.emit(
+            "new_message",
+            {
+                "id": system_message.id,
+                "username": current_user.username,
+                "sender_username": current_user.username,
+                "message": system_message.content,
+                "content": system_message.content,
+                "timestamp": system_message.timestamp.isoformat(),
+                "sender_id": current_user.id,
+                "room": data.room_name,
+                "message_type": "system.member_added",
+                "is_edited": False,
+                "edited_at": None,
+                "metadata": {
+                    "added_user": data.username,
+                    "added_by": current_user.username,
+                },
+            },
+        )
+
+        await sio.emit(
+            "room_membership_changed",
+            {
+                "action": "added",
+                "room_name": data.room_name,
+                "username": data.username,
+                "added_by": current_user.username,
+            },
+        )
+
+        return {"message": f"Added {data.username} to {data.room_name}"}
+
+    except HTTPException:
+        raise
+    except Exception as e:
+        logger.error(f"❌ Failed to add user to room: {e}")
+        raise HTTPException(status_code=500, detail=str(e))
+
+
+# Remove user from room
+@api.post("/rooms/members/remove")
+async def remove_user_from_room(
+    data: RemoveUserFromRoom,
+    current_user: User = Depends(get_current_user),
+    session: AsyncSession = Depends(get_session),
+):
+    """Remove a user from a room (owner only)"""
+    try:
+        # Get room
+        room_result = await session.execute(
+            select(Room).where(Room.name == data.room_name)
+        )
+        room = room_result.scalar_one_or_none()
+
+        if not room:
+            raise HTTPException(status_code=404, detail="Room not found")
+
+        # Check if DM room
+        if room.room_type == "dm":
+            raise HTTPException(
+                status_code=400, detail="Cannot remove users from DM rooms"
+            )
+
+        # Check if current user is owner
+        if room.created_by != current_user.id:
+            raise HTTPException(
+                status_code=403, detail="Only room owner can remove users"
+            )
+
+        # Get user to remove
+        user_result = await session.execute(
+            select(User).where(User.username == data.username)
+        )
+        user_to_remove = user_result.scalar_one_or_none()
+
+        if not user_to_remove:
+            raise HTTPException(status_code=404, detail="User not found")
+
+        # Cannot remove the owner
+        if user_to_remove.id == room.created_by:
+            raise HTTPException(status_code=400, detail="Cannot remove room owner")
+
+        # Remove user from room
+        result = await session.execute(
+            delete(RoomMember).where(
+                and_(
+                    RoomMember.room_id == room.id,
+                    RoomMember.user_id == user_to_remove.id,
+                )
+            )
+        )
+
+        if result.rowcount == 0:
+            raise HTTPException(status_code=400, detail="User is not a member")
+
+        # Create system message
+        system_message = Message(
+            content=f"{current_user.username} removed {data.username} from the room",
+            sender_id=current_user.id,
+            room=data.room_name,
+            message_type="system.member_removed",
+        )
+        session.add(system_message)
+        await session.commit()
+        await session.refresh(system_message)
+        await session.refresh(system_message, ["sender"])
+
+        # Update room's last message
+        room.last_message_id = system_message.id
+        await session.commit()
+
+        logger.info(
+            f"👥 {current_user.username} removed {data.username} from {data.room_name}"
+        )
+
+        # Broadcast system message
+        await sio.emit(
+            "new_message",
+            {
+                "id": system_message.id,
+                "username": current_user.username,
+                "sender_username": current_user.username,
+                "message": system_message.content,
+                "content": system_message.content,
+                "timestamp": system_message.timestamp.isoformat(),
+                "sender_id": current_user.id,
+                "room": data.room_name,
+                "message_type": "system.member_removed",
+                "is_edited": False,
+                "edited_at": None,
+                "metadata": {
+                    "removed_user": data.username,
+                    "removed_by": current_user.username,
+                },
+            },
+        )
+
+        # Notify the removed user to refresh their room list
+        await sio.emit(
+            "room_membership_changed",
+            {
+                "action": "removed",
+                "room_name": data.room_name,
+                "username": data.username,
+                "removed_by": current_user.username,
+            },
+        )
+
+        return {"message": f"Removed {data.username} from {data.room_name}"}
+
+    except HTTPException:
+        raise
+    except Exception as e:
+        logger.error(f"❌ Failed to remove user from room: {e}")
+        raise HTTPException(status_code=500, detail=str(e))
+
+
+@api.get("/rooms/{room_name}/members")
+async def get_room_members(
+    room_name: str,
+    current_user: User = Depends(get_current_user),
+    session: AsyncSession = Depends(get_session),
+):
+    """Get all members of a room"""
+    try:
+        # Get room
+        room_result = await session.execute(select(Room).where(Room.name == room_name))
+        room = room_result.scalar_one_or_none()
+
+        if not room:
+            raise HTTPException(status_code=404, detail="Room not found")
+
+        # Get members
+        members_result = await session.execute(
+            select(User)
+            .join(RoomMember, RoomMember.user_id == User.id)
+            .where(RoomMember.room_id == room.id)
+        )
+        members = members_result.scalars().all()
+
+        return {
+            "members": [
+                {
+                    "id": member.id,
+                    "username": member.username,
+                    "avatar_url": member.avatar_url,
+                    "is_owner": member.id == room.created_by,
+                }
+                for member in members
+            ],
+            "is_owner": current_user.id == room.created_by,
+        }
+
+    except Exception as e:
+        logger.error(f"❌ Failed to get room members: {e}")
+        raise HTTPException(status_code=500, detail=str(e))
+
+
 @api.post("/rooms/dm")
 async def create_dm(
     dm_data: DMCreate,
@@ -709,7 +985,10 @@ async def get_messages(
                 "id": msg.id,
                 "content": (
                     msg.content
-                    if msg.message_type in ["deleted", "system"]
+                    if (
+                        msg.message_type == "deleted"
+                        or msg.message_type.startswith("system.")
+                    )
                     else (
                         decrypt_message(msg.content)
                         if msg.message_type == "text"
@@ -750,7 +1029,10 @@ async def get_messages(
                         "id": msg.reply_to.id,
                         "content": (
                             msg.reply_to.content
-                            if msg.reply_to.message_type in ["deleted", "system"]
+                            if (
+                                msg.message_type == "deleted"
+                                or msg.message_type.startswith("system.")
+                            )
                             else (
                                 decrypt_message(msg.reply_to.content)
                                 if msg.reply_to.message_type == "text"
@@ -1522,7 +1804,7 @@ async def call_missed(sid, data):
             content=f"📞 Missed call from {from_username}",
             sender_id=from_user.id,
             room=dm_name,
-            message_type="system",
+            message_type="system.missed_call",
         )
         session.add(missed_call_msg)
         await session.commit()
@@ -1545,7 +1827,7 @@ async def call_missed(sid, data):
                 "timestamp": missed_call_msg.timestamp.isoformat(),
                 "sender_id": from_user.id,
                 "room": dm_name,
-                "message_type": "system",
+                "message_type": "system.missed_call",
             },
         )
 

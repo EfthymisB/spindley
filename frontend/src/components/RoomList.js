@@ -111,7 +111,8 @@ const RoomList = forwardRef(({ currentRoom, onRoomChange, userId }, ref) => {
       onRoomChange(
         response.data.name,
         response.data.display_name,
-        response.member_count
+        response.data.member_count,
+        response.data.room_type
       )
       setShowNewChat(false)
     } catch (err) {
@@ -132,7 +133,8 @@ const RoomList = forwardRef(({ currentRoom, onRoomChange, userId }, ref) => {
       onRoomChange(
         response.data.name,
         response.data.name,
-        response.data.member_count
+        response.data.member_count,
+        response.data.member_type
       )
       setShowNewGroup(false)
       setGroupName('')
@@ -236,7 +238,12 @@ const RoomList = forwardRef(({ currentRoom, onRoomChange, userId }, ref) => {
                 currentRoom === room.name ? 'active' : ''
               } ${room.notifications_muted ? 'muted' : ''}`}
               onClick={() =>
-                onRoomChange(room.name, room.display_name, room.member_count)
+                onRoomChange(
+                  room.name,
+                  room.display_name,
+                  room.member_count,
+                  room.room_type
+                )
               }
             >
               <div className='room-icon-wrapper'>

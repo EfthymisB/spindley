@@ -63,6 +63,24 @@ export const createRoom = (name, room_type, member_ids) =>
 export const createDM = target_user_id =>
   api.post('/rooms/dm', { target_user_id })
 
+export const getRoomMembers = roomName => {
+  return api.get(`/rooms/${roomName}/members`)
+}
+
+export const addUserToRoom = (roomName, username) => {
+  return api.post('/rooms/members/add', {
+    room_name: roomName,
+    username: username
+  })
+}
+
+export const removeUserFromRoom = (roomName, username) => {
+  return api.post('/rooms/members/remove', {
+    room_name: roomName,
+    username: username
+  })
+}
+
 export const markRoomAsRead = room_name =>
   api.post(`/messages/${encodeURIComponent(room_name)}/mark_read`)
 

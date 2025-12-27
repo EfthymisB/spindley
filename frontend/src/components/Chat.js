@@ -11,6 +11,7 @@ import {
   MessageCircleOff,
   PhoneOutgoing,
   Send,
+  Settings,
   User as UserIcon,
   Users,
   X
@@ -43,6 +44,8 @@ import MentionInput from './MentionInput'
 import MessageActions from './MessageActions'
 import Roadmap from './Roadmap'
 import RoomList from './RoomList'
+import RoomSettings from './RoomSettings'
+import Toast from './Toast'
 import VoiceCall from './VoiceCall'
 import VoiceMemoPlayer from './VoiceMemoPlayer'
 import VoiceMemoRecorder from './VoiceMemoRecorder'
@@ -64,6 +67,7 @@ function Chat ({ username, userId, token, onLogout }) {
   const [loadingMore, setLoadingMore] = useState(false)
   const [hasMoreMessages, setHasMoreMessages] = useState(true)
   const [currentRoom, setCurrentRoom] = useState('general')
+  const [currentRoomType, setCurrentRoomType] = useState('general')
   const [currentRoomDisplay, setCurrentRoomDisplay] = useState('general')
   const [currentRoomMemberCount, setCurrentRoomMemberCount] = useState(0)
   const [lastReadMessageId, setLastReadMessageId] = useState(null)
@@ -72,6 +76,8 @@ function Chat ({ username, userId, token, onLogout }) {
   const [currentRoomMuted, setCurrentRoomMuted] = useState(false)
   const [editingMessage, setEditingMessage] = useState(null)
   const [replyingTo, setReplyingTo] = useState(null)
+  const [showRoomSettings, setShowRoomSettings] = useState(false)
+  const [toast, setToast] = useState(null)
 
   const messagesEndRef = useRef(null)
   const messagesContainerRef = useRef(null)
@@ -121,6 +127,59 @@ function Chat ({ username, userId, token, onLogout }) {
       isLoadingUsersRef.current = false
     }
   }, [])
+
+  // Add useEffect to listen for room membership changes
+  useEffect(() => {
+    if (!socket) return
+
+    const handleRoomMembershipChanged = data => {
+      console.log('👥 Room membership changed:', data)
+
+      // Check if this affects the current user
+      const currentUsername = username // Your username
+
+      if (data.username === currentUsername) {
+        // This user was added or removed
+        if (data.action === 'added') {
+          // User was added to a room
+          setToast({
+            message: `You were added to ${data.room_name} by ${data.added_by}`,
+            type: 'added'
+          })
+          // Refresh room list
+          if (roomListRef.current) {
+            roomListRef.current.refreshRooms()
+          }
+        } else if (data.action === 'removed') {
+          // User was removed from a room
+          setToast({
+            message: `You were removed from ${data.room_name} by ${data.removed_by}`,
+            type: 'removed'
+          })
+          // If currently in that room, switch to general
+          if (currentRoom === data.room_name) {
+            handleRoomChange('general')
+          }
+
+          // Refresh room list
+          if (roomListRef.current) {
+            roomListRef.current.refreshRooms()
+          }
+        }
+      } else {
+        // Someone else was added/removed, just refresh room list
+        if (roomListRef.current) {
+          roomListRef.current.refreshRooms()
+        }
+      }
+    }
+
+    socket.on('room_membership_changed', handleRoomMembershipChanged)
+
+    return () => {
+      socket.off('room_membership_changed', handleRoomMembershipChanged)
+    }
+  }, [socket, username, currentRoom])
 
   // COMBINED: Load user info AND all users on mount - ONLY ONCE
   useEffect(() => {
@@ -687,7 +746,8 @@ function Chat ({ username, userId, token, onLogout }) {
       handleRoomChange(
         response.data.name,
         response.data.display_name,
-        response.data.member_count
+        response.data.member_count,
+        response.data.room_type
       )
     } catch (err) {
       console.error('Failed to create DM:', err)
@@ -695,10 +755,16 @@ function Chat ({ username, userId, token, onLogout }) {
     }
   }
 
-  const handleRoomChange = async (roomName, displayName, member_count) => {
+  const handleRoomChange = async (
+    roomName,
+    displayName,
+    member_count,
+    room_type
+  ) => {
     setCurrentRoom(roomName)
     setCurrentRoomDisplay(displayName)
     setCurrentRoomMemberCount(member_count)
+    setCurrentRoomType(room_type)
   }
 
   const handleTyping = () => {
@@ -909,14 +975,24 @@ function Chat ({ username, userId, token, onLogout }) {
     )
   }
 
+  const isSystemMessage = message => {
+    return message.message_type.startsWith('system.')
+  }
+
   const isFirstInGroup = (messages, i) => {
     if (i === 0) return true
-    return messages[i - 1].sender_id !== messages[i].sender_id
+    return (
+      messages[i - 1].sender_id !== messages[i].sender_id ||
+      isSystemMessage(messages[i - 1])
+    )
   }
 
   const isLastInGroup = (messages, i) => {
     if (i === messages.length - 1) return true
-    return messages[i + 1].sender_id !== messages[i].sender_id
+    return (
+      messages[i + 1].sender_id !== messages[i].sender_id ||
+      isSystemMessage(messages[i + 1])
+    )
   }
 
   const getMessagePosition = (messages, i) => {
@@ -945,18 +1021,18 @@ function Chat ({ username, userId, token, onLogout }) {
             </button>
           </div>
         </div>
-        <h4>
-          <Users
-            size={18}
-            style={{
-              marginRight: '0.5rem',
-              marginLeft: '0.5rem',
-              verticalAlign: 'middle'
-            }}
-          />
-          {onlineCount - 1}/{allUsers.length - 1} online
-        </h4>
         <div className='online-users-container'>
+          <h4>
+            <Users
+              size={18}
+              style={{
+                marginRight: '0.5rem',
+                marginLeft: '0.5rem',
+                verticalAlign: 'middle'
+              }}
+            />
+            {onlineCount - 1}/{allUsers.length - 1} online
+          </h4>
           <div className='online-users' ref={onlineUsersRef}>
             {allUsers
               .sort((a, b) => {
@@ -1032,39 +1108,48 @@ function Chat ({ username, userId, token, onLogout }) {
             notifications
           </label>
         </div>
-        <div className='test'>
-          <div className='sidebar-footer'>
-            <Roadmap />
-          </div>
+        <div className='sidebar-footer'>
+          <Roadmap />
         </div>
       </div>
 
       <div className='chat-main'>
         <div className='chat-header'>
           <div>
-            <h2>
-              {currentRoom === 'general' ? (
-                <Hash
-                  size={24}
-                  style={{ marginRight: '0.5rem', verticalAlign: 'middle' }}
-                />
-              ) : (
-                <UserIcon
-                  size={24}
-                  style={{ marginRight: '0.5rem', verticalAlign: 'middle' }}
-                />
+            <div className='room-settings-container'>
+              <h2>
+                {currentRoom === 'general' ? (
+                  <Hash
+                    size={24}
+                    style={{ marginRight: '0.5rem', verticalAlign: 'middle' }}
+                  />
+                ) : (
+                  <UserIcon
+                    size={24}
+                    style={{ marginRight: '0.5rem', verticalAlign: 'middle' }}
+                  />
+                )}
+                {currentRoomDisplay}
+              </h2>
+              {currentRoom !== 'general' && (
+                <button
+                  className='room-settings-btn'
+                  onClick={() => setShowRoomSettings(true)}
+                  title='Room settings'
+                >
+                  <Settings size={18} style={{ verticalAlign: 'middle' }} />
+                </button>
               )}
-              {currentRoomDisplay}
-            </h2>
-            {currentRoomTyping.length > 0 && (
-              <div className='typing-indicator-header'>
-                {currentRoomTyping.length === 1
-                  ? `${currentRoomTyping[0]} is typing...`
-                  : currentRoomTyping.length === 2
-                  ? `${currentRoomTyping[0]} and ${currentRoomTyping[1]} are typing...`
-                  : `${currentRoomTyping.length} people are typing...`}
-              </div>
-            )}
+              {currentRoomTyping.length > 0 && (
+                <div className='typing-indicator-header'>
+                  {currentRoomTyping.length === 1
+                    ? `${currentRoomTyping[0]} is typing...`
+                    : currentRoomTyping.length === 2
+                    ? `${currentRoomTyping[0]} and ${currentRoomTyping[1]} are typing...`
+                    : `${currentRoomTyping.length} people are typing...`}
+                </div>
+              )}
+            </div>
           </div>
 
           <div className='chat-header-actions'>
@@ -1135,7 +1220,9 @@ function Chat ({ username, userId, token, onLogout }) {
                   </div>
                 )}
 
-                {currentRoomMemberCount > 2 && isFirstInGroup(messages, i) ? (
+                {currentRoomMemberCount > 2 &&
+                !isSystemMessage(msg) &&
+                isFirstInGroup(messages, i) ? (
                   <div
                     className={`message-header ${
                       msg.sender_id === userId ? 'own-message' : ''
@@ -1148,11 +1235,16 @@ function Chat ({ username, userId, token, onLogout }) {
                 ) : null}
 
                 <div
-                  className={`message-container ${
-                    msg.sender_id === userId ? 'own-message' : ''
-                  }`}
+                  className={[
+                    'message-container',
+                    msg.sender_id === userId ? 'own-message' : '',
+                    isSystemMessage(msg) &&
+                      msg.message_type.split('.').join(' ')
+                  ]
+                    .filter(Boolean)
+                    .join(' ')}
                 >
-                  {msg.sender_id !== userId ? (
+                  {msg.sender_id !== userId && !isSystemMessage(msg) ? (
                     <div className='message-avatar'>
                       {isLastInGroup(messages, i) ? (
                         <Avatar
@@ -1214,10 +1306,14 @@ function Chat ({ username, userId, token, onLogout }) {
                       )}
                       {msg.message_type === 'deleted' ? (
                         <div className='deleted-message-content'>
-                          <em>🗑️ This message was deleted</em>
+                          <em>This message was deleted</em>
                         </div>
-                      ) : msg.message_type === 'system' ? (
-                        <div className='system-message-content'>
+                      ) : isSystemMessage(msg) ? (
+                        <div
+                          className={`system-message-content ${
+                            msg.message_type.split('.')[1]
+                          }`}
+                        >
                           <em>{msg.message || msg.content}</em>
                         </div>
                       ) : msg.message_type === 'voice_memo' ? (
@@ -1250,13 +1346,17 @@ function Chat ({ username, userId, token, onLogout }) {
                       )}
                     </div>
                   </div>
-                  <MessageActions
-                    message={msg}
-                    currentUserId={userId}
-                    onEdit={handleEditMessage}
-                    onReply={handleReplyToMessage}
-                    onDelete={handleDeleteMessage}
-                  />
+                  {!isSystemMessage(msg) ? (
+                    <>
+                      <MessageActions
+                        message={msg}
+                        currentUserId={userId}
+                        onEdit={handleEditMessage}
+                        onReply={handleReplyToMessage}
+                        onDelete={handleDeleteMessage}
+                      />
+                    </>
+                  ) : null}
                   <span className='message-timestamp'>
                     {formatDate(new Date(msg.timestamp))}
                     {msg.is_edited && (
@@ -1357,6 +1457,21 @@ function Chat ({ username, userId, token, onLogout }) {
           </div>
         </div>
       </div>
+      {showRoomSettings && (
+        <RoomSettings
+          roomName={currentRoom}
+          roomType={currentRoomType}
+          allUsers={allUsers}
+          onClose={() => setShowRoomSettings(false)}
+        />
+      )}
+      {toast && (
+        <Toast
+          message={toast.message}
+          type={toast.type}
+          onClose={() => setToast(null)}
+        />
+      )}
     </div>
   )
 }

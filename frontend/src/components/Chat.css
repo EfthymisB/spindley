@@ -55,18 +55,6 @@
   width: 35px;
   height: 35px;
   padding-right: 0.5rem;
-  /* border-radius: 50%; */
-  /* background: #667eea; */
-  /* display: flex; */
-  /* align-items: center; */
-  /* justify-content: center; */
-  /* font-weight: bold; */
-}
-
-/* Room list */
-.room-list {
-  width: 250px;
-  flex-shrink: 0;
 }
 
 .sidebar {
@@ -74,24 +62,18 @@
   flex-direction: column;
   width: 250px;
   background: var(--bg-sidebar);
-  color: var(--text-primary);
   padding: 0.5rem;
   overflow-y: auto;
-  flex-shrink: 0;
+  overflow: hidden;
+  height: 100vh;
+  box-sizing: border-box;
 }
 
 .sidebar h3 {
   margin-top: 0;
-  border-bottom: 1px solid var(--border-strong);
-  padding-bottom: 0.5rem;
+  padding-top: 0.5rem;
+  color: var(--text-primary);
   text-align: center;
-}
-
-.user-info {
-  background: var(--bg-surface);
-  padding: 0.75rem;
-  border-radius: 6px;
-  margin-bottom: 1rem;
 }
 
 .sidebar-footer {
@@ -100,30 +82,40 @@
   flex-direction: column;
 }
 
-.online-users {
-  margin-top: 0.5rem;
-  max-height: 400px;
+.online-users-container {
+  display: flex;
+  flex-direction: column;
+  flex: 1 1 auto;
   overflow-y: auto;
-  overflow-x: hidden;
-  position: relative;
+}
+
+.online-users {
+  flex: 1 1 auto;
+  overflow-y: auto;
+  min-height: 0;
+  border-bottom: 2px solid var(--border-subtle);
 }
 
 /* Scrollbar styling */
-.online-users::-webkit-scrollbar {
+.online-users::-webkit-scrollbar,
+.messages::-webkit-scrollbar {
   width: 8px;
 }
 
-.online-users::-webkit-scrollbar-track {
+.online-users::-webkit-scrollbar-track,
+.messages::-webkit-scrollbar-track {
   background: var(--border-strong);
   border-radius: 4px;
 }
 
-.online-users::-webkit-scrollbar-thumb {
+.online-users::-webkit-scrollbar-thumb,
+.messages::-webkit-scrollbar-thumb {
   background: var(--text-muted);
   border-radius: 4px;
 }
 
-.online-users::-webkit-scrollbar-thumb:hover {
+.online-users::-webkit-scrollbar-thumb:hover,
+.messages::-webkit-scrollbar-thumb:hover {
   background: var(--text-secondary);
 }
 
@@ -226,23 +218,6 @@
   gap: 0.15rem;
 }
 
-.messages::-webkit-scrollbar {
-  width: 0.5rem;
-}
-
-.messages::-webkit-scrollbar-track {
-  background: none;
-}
-
-.messages::-webkit-scrollbar-thumb {
-  background: var(--accent-primary);
-  border-radius: 5px;
-}
-
-.messages::-webkit-scrollbar-thumb:hover {
-  background: var(--accent-hover);
-}
-
 /* Messages */
 .message {
   padding: 0.75rem;
@@ -312,6 +287,59 @@
 
 .message-content {
   word-wrap: break-word;
+}
+
+/* system messages */
+
+.message-container.system.member_added,
+.message-container.system.member_removed {
+  margin: 0 auto;
+  flex-direction: row;
+}
+
+.message-container.system.member_added:hover,
+.message-container.system.member_removed:hover {
+  background: none;
+}
+
+.message-container.system.member_added:hover .message-id,
+.message-container.system.member_removed:hover .message-id {
+  opacity: 0;
+}
+
+.message-container.system.member_added .message-timestamp,
+.message-container.system.member_removed .message-timestamp {
+  opacity: 1;
+}
+
+.message-container.system.member_added .message,
+.message-container.system.member_removed .message {
+  background: none;
+}
+
+.system-message-content {
+  color: var(--text-muted);
+  font-style: italic;
+  text-align: center;
+}
+
+.system-message-content.member_added {
+  color: var(--green);
+}
+
+.system-message-content.member_removed {
+  color: var(--red);
+}
+
+.system-message-call {
+  color: #3498db;
+  background: rgba(52, 152, 219, 0.1);
+  border-radius: 4px;
+  padding: 0.75rem;
+}
+
+.system-message-info {
+  color: #95a5a6;
 }
 
 /* Input */
@@ -407,10 +435,7 @@
 }
 
 .user-info {
-  background: var(--bg-surface);
-  padding: 0.75rem;
-  border-radius: 5px;
-  margin-bottom: 1rem;
+  padding-left: 0.5rem;
 }
 
 /* .user-info-header {

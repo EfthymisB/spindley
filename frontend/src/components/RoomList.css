@@ -1,15 +1,15 @@
 .room-list {
   display: flex;
   flex-direction: column;
-  background: var(--bg-sidebar);
-  color: var(--text-primary);
+  flex: 1 1 auto;
+  overflow-y: auto;
 }
 
 .room-list-header {
   display: flex;
   justify-content: space-between;
   align-items: center;
-  padding: 1rem;
+  padding: 0.5rem;
 }
 
 .room-list-header h3 {
@@ -35,13 +35,6 @@
 .new-chat-btn:hover,
 .new-group-btn:hover {
   background: var(--bg-elevated);
-}
-
-.rooms {
-  flex: 1;
-  overflow-y: auto;
-  max-height: 400px; /* Adjust based on your layout */
-  min-height: 200px;
 }
 
 .room-item {
@@ -251,6 +244,12 @@
   font-weight: bold;
   min-width: 20px;
   text-align: center;
+}
+
+.rooms {
+  flex: 1 1 auto;
+  overflow-y: auto;
+  min-height: 0;
 }
 
 /* Scrollbar styling */

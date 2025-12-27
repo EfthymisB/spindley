@@ -31,7 +31,7 @@ class Message(Base):
         DateTime(timezone=True), default=lambda: datetime.now(timezone.utc), index=True
     )
     # 'text', 'voice_memo', 'image', 'video'
-    message_type = Column(String(20), default="text")
+    message_type = Column(String(50), default="text")
 
     # Media fields
     voice_memo_url = Column(String(255), nullable=True)
