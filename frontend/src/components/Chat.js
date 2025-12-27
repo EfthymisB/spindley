@@ -78,6 +78,7 @@ function Chat ({ username, userId, token, onLogout }) {
   const [replyingTo, setReplyingTo] = useState(null)
   const [showRoomSettings, setShowRoomSettings] = useState(false)
   const [toast, setToast] = useState(null)
+  const mentionInputRef = useRef(null)
 
   const messagesEndRef = useRef(null)
   const messagesContainerRef = useRef(null)
@@ -919,17 +920,9 @@ function Chat ({ username, userId, token, onLogout }) {
   }
 
   const handleEmojiSelect = emoji => {
-    // add emoji based on the cursor position
-    const textarea = document.querySelector('.input-area textarea')
-    const cursorPos = textarea.selectionStart
-    const textBeforeCursor = textarea.value.substring(0, cursorPos)
-    const textAfterCursor = textarea.value.substring(cursorPos)
-    textarea.value = textBeforeCursor + emoji + textAfterCursor
-    textarea.setSelectionRange(
-      cursorPos + emoji.length,
-      cursorPos + emoji.length
-    )
-    textarea.focus()
+    if (mentionInputRef.current) {
+      mentionInputRef.current.insertText(emoji)
+    }
   }
 
   const handleKeyPress = e => {
@@ -1440,6 +1433,7 @@ function Chat ({ username, userId, token, onLogout }) {
               disabled={!socket}
             />
             <MentionInput
+              ref={mentionInputRef}
               value={inputMessage}
               onChange={handleInputChange}
               onKeyPress={handleKeyPress}

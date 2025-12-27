@@ -1,7 +1,7 @@
 import React, { useState, useEffect, useRef } from 'react'
 import { Smile, Search } from 'lucide-react'
 import './GifAndEmpjiPicker.css'
-import data from '@emoji-mart/data/sets/15/native.json'
+import data from '@emoji-mart/data/sets/15/facebook.json'
 import Picker from '@emoji-mart/react'
 
 const GIPHY_API_KEY = process.env.REACT_APP_GIPHY_API_KEY
@@ -15,28 +15,35 @@ function GifAndEmojiPicker ({ onGifSelect, onEmojiSelect }) {
 
   const wrapperRef = useRef(null)
 
+  // Handle clicking outside or pressing Escape
   useEffect(() => {
-    if (showGifPicker) {
-      loadTrendingGifs()
-    }
-
     function handleClickOutside (e) {
       if (wrapperRef.current && !wrapperRef.current.contains(e.target)) {
         setShowGifPicker(false)
+        setShowEmojiPicker(false)
       }
     }
 
     function handleKeyDown (e) {
       if (e.key === 'Escape') {
         setShowGifPicker(false)
+        setShowEmojiPicker(false)
       }
     }
 
     document.addEventListener('mousedown', handleClickOutside)
     document.addEventListener('keydown', handleKeyDown)
+
     return () => {
       document.removeEventListener('mousedown', handleClickOutside)
       document.removeEventListener('keydown', handleKeyDown)
+    }
+  }, []) // Empty dependency array - only set up listeners once
+
+  // Load trending GIFs when GIF picker opens
+  useEffect(() => {
+    if (showGifPicker) {
+      loadTrendingGifs()
     }
   }, [showGifPicker])
 
@@ -77,6 +84,7 @@ function GifAndEmojiPicker ({ onGifSelect, onEmojiSelect }) {
     }
   }
 
+  // Debounced search
   useEffect(() => {
     if (showGifPicker) {
       const timer = setTimeout(() => {
@@ -97,21 +105,36 @@ function GifAndEmojiPicker ({ onGifSelect, onEmojiSelect }) {
     // setShowEmojiPicker(false)
   }
 
+  const toggleGifPicker = () => {
+    setShowGifPicker(prev => !prev)
+    if (!showGifPicker) {
+      setShowEmojiPicker(false)
+    }
+  }
+
+  const toggleEmojiPicker = () => {
+    setShowEmojiPicker(prev => !prev)
+    if (!showEmojiPicker) {
+      setShowGifPicker(false)
+    }
+  }
+
   return (
     <div ref={wrapperRef} className='gif-picker-container'>
       <button
         className='emoji-picker-toggle'
-        onClick={() => setShowEmojiPicker(!showEmojiPicker)}
+        onClick={toggleEmojiPicker}
         title='Add Emojis'
       >
-        <Smile size={20} style={{ verticalAlign: 'middle' }} />
+        <Smile size={20} />
       </button>
+
       <button
         className='gif-picker-toggle'
-        onClick={() => setShowGifPicker(!showGifPicker)}
+        onClick={toggleGifPicker}
         title='Add GIF'
       >
-        <div className='gif-text'> GIF</div>
+        <div className='gif-text'>GIF</div>
       </button>
 
       {showGifPicker && (
