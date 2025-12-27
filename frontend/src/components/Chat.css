@@ -51,6 +51,13 @@
   color: var(--text-primary);
 }
 
+.logo {
+  cursor: pointer;
+  color: var(--text-primary);
+  margin: auto;
+  padding: 0.5rem;
+}
+
 .current-user-avatar {
   width: 35px;
   height: 35px;
@@ -60,7 +67,7 @@
 .sidebar {
   display: flex;
   flex-direction: column;
-  width: 250px;
+  min-width: 250px;
   background: var(--bg-sidebar);
   padding: 0.5rem;
   overflow-y: auto;
@@ -318,9 +325,13 @@
 }
 
 .system-message-content {
+  display: flex;
   color: var(--text-muted);
   font-style: italic;
   text-align: center;
+  justify-content: center;
+  align-items: center;
+  gap: 0.5rem;
 }
 
 .system-message-content.member_added {

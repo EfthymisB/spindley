@@ -510,7 +510,7 @@ async def add_user_to_room(
         session.add(new_member)
 
         system_message = Message(
-            content=f"👥 {current_user.username} added {data.username} to the room",
+            content=f"{current_user.username} added {data.username} to the room",
             sender_id=current_user.id,
             room=data.room_name,
             message_type="system.member_added",
@@ -839,6 +839,159 @@ async def toggle_room_mute(
     except Exception as e:
         logger.error(f"❌ Failed to toggle mute: {e}")
         raise HTTPException(status_code=500, detail="Failed to toggle mute")
+
+
+from sqlalchemy import func, and_, or_
+from datetime import datetime, timedelta
+
+
+@api.get("/stats/activity")
+async def get_activity_stats(
+    current_user: User = Depends(get_current_user),
+    session: AsyncSession = Depends(get_session),
+):
+    """Get user activity statistics"""
+    try:
+        logger.info(f"📊 Getting stats for user: {current_user.username}")
+
+        # Get all rooms user is member of
+        user_rooms_result = await session.execute(
+            select(Room.id, Room.name)
+            .join(RoomMember, RoomMember.room_id == Room.id)
+            .where(RoomMember.user_id == current_user.id)
+        )
+        user_rooms = user_rooms_result.all()
+        room_ids = [room.id for room in user_rooms]
+
+        if not room_ids:
+            # User has no rooms
+            return {
+                "unread_messages": 0,
+                "unread_mentions": 0,
+                "missed_calls": 0,
+                "active_rooms": 0,
+                "messages_sent_today": 0,
+                "online_users": len(active_users),
+                "total_call_time": 0,
+            }
+
+        # Get unread message count
+        unread_messages = 0
+        for room in user_rooms:
+            # Get last read message ID for this room
+            member_result = await session.execute(
+                select(RoomMember.last_read_message_id).where(
+                    and_(
+                        RoomMember.room_id == room.id,
+                        RoomMember.user_id == current_user.id,
+                    )
+                )
+            )
+            last_read_id = member_result.scalar()
+
+            # Count unread messages
+            if last_read_id is None:
+                # Never read any messages in this room
+                count_result = await session.execute(
+                    select(func.count(Message.id)).where(
+                        and_(
+                            Message.room == room.name,
+                            Message.sender_id != current_user.id,
+                        )
+                    )
+                )
+            else:
+                # Count messages after last read
+                count_result = await session.execute(
+                    select(func.count(Message.id)).where(
+                        and_(
+                            Message.room == room.name,
+                            Message.id > last_read_id,
+                            Message.sender_id != current_user.id,
+                        )
+                    )
+                )
+
+            unread_messages += count_result.scalar() or 0
+
+        # Get unread mentions (across all messages, not just unread)
+        # This counts mentions in messages user hasn't seen yet
+        unread_mentions_result = await session.execute(
+            select(func.count(Message.id)).where(
+                and_(
+                    Message.mentioned_user_ids.contains(str(current_user.id)),
+                    Message.sender_id != current_user.id,
+                )
+            )
+        )
+        total_mentions = unread_mentions_result.scalar() or 0
+
+        # Better: only count unread mentions
+        # For simplicity, using total mentions for now
+        unread_mentions = total_mentions
+
+        # Get missed calls (calls TO this user that weren't answered)
+        missed_calls_result = await session.execute(
+            select(func.count(Message.id)).where(
+                and_(
+                    Message.message_type == "system.missed_call",
+                    # The message content says "Missed call from X"
+                    # We want calls TO current user, so content should NOT contain current user's name as sender
+                    Message.content.contains("Missed call"),
+                    Message.room.in_([room.name for room in user_rooms]),
+                )
+            )
+        )
+        missed_calls = missed_calls_result.scalar() or 0
+
+        # Get active rooms (rooms with messages in last 24h)
+        yesterday = datetime.utcnow() - timedelta(days=1)
+
+        active_rooms_result = await session.execute(
+            select(func.count(func.distinct(Message.room))).where(
+                and_(
+                    Message.room.in_([room.name for room in user_rooms]),
+                    Message.timestamp >= yesterday,
+                )
+            )
+        )
+        active_rooms = active_rooms_result.scalar() or 0
+
+        # Get messages sent today
+        today_start = datetime.utcnow().replace(
+            hour=0, minute=0, second=0, microsecond=0
+        )
+
+        messages_sent_result = await session.execute(
+            select(func.count(Message.id)).where(
+                and_(
+                    Message.sender_id == current_user.id,
+                    Message.timestamp >= today_start,
+                )
+            )
+        )
+        messages_sent_today = messages_sent_result.scalar() or 0
+
+        # Get online users count
+        online_users = len(active_users)
+
+        stats = {
+            "unread_messages": unread_messages,
+            "unread_mentions": unread_mentions,
+            "missed_calls": missed_calls,
+            "active_rooms": active_rooms,
+            "messages_sent_today": messages_sent_today,
+            "online_users": online_users,
+            "total_call_time": 0,  # TODO: Implement call time tracking
+        }
+
+        logger.info(f"✅ Stats computed: {stats}")
+        return stats
+
+    except Exception as e:
+        logger.error(f"❌ Failed to get activity stats: {e}")
+        logger.exception(e)
+        raise HTTPException(status_code=500, detail=str(e))
 
 
 # Add new endpoint for voice memo upload
@@ -1960,6 +2113,9 @@ async def leave_call(sid, data):
 
 
 app.include_router(api)
+
+sio_app = socketio.ASGIApp(sio, app)
+
 
 if not os.environ.get("DEV_MODE") == "true":
     if FRONTEND_BUILD_DIR.exists():

@@ -49,8 +49,14 @@ User cannot see their camera stream when in a Video Call. |🔧 23:56
 Add **Voice/Video Call button** at the top-right corner of the Room's chat|✅ 12:23
 Add **Voice/Video stream quality** options.|✅ 12:43
 The owner of a room should be able to **Add/Remove users**.|✅ 15:43
+Send Automatic system messages on the room when a user is being Added/Removed.|✅ 21:43
+Add Welcome page with Activity statistics instead of jumping straight in the General room.|✅ 22:42
+Clicking on App's main header now vavigates to the Welcome page.|✅ 22:55
 <br><div className="roadmap-bugfix">Bug Fixes</div>
 Adjusted Group Video call layout. |🔧 13:33
+Unable to send message when adding just emojis. |🔧 17:36
+The emoji picker element would not collapse when clicking outside of it. |🔧 18:12
+Call Stream settings dropdown would not open. |🔧 23:06
 <br><div className="roadmap-wishlist">Wish list 🙏</div>
 Only **Invited emails** can register
 Add **Account 2FA** support

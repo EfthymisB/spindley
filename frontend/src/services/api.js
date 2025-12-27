@@ -88,6 +88,8 @@ export const toggleRoomMute = roomName => {
   return api.post(`/rooms/${roomName}/toggle-mute`)
 }
 
+export const getActivityStats = () => api.get('/stats/activity')
+
 export const uploadVoiceMemo = (room, audioBlob) => {
   const formData = new FormData()
   formData.append('file', audioBlob, 'voice-memo.webm')

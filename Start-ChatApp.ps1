@@ -27,7 +27,7 @@ function Start-Development {
     Write-Host "Loaded development config"
     
     Write-Host "Starting Backend..."
-    $backendCmd = "cd backend; .\venv\Scripts\Activate.ps1; uvicorn main:socket_app --host 0.0.0.0 --port 8000 --reload"
+    $backendCmd = "cd backend; .\venv\Scripts\Activate.ps1; uvicorn main:sio_app --reload --host 0.0.0.0 --port 8000"
     Start-Process powershell -ArgumentList "-NoExit", "-Command", $backendCmd
     
     Start-Sleep -Seconds 3

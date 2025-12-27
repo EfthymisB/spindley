@@ -14,12 +14,15 @@ import {
   Settings,
   User as UserIcon,
   Users,
+  UserMinus2,
+  UserPlus2,
   X
 } from 'lucide-react'
 
 import {
   createDM,
   editMessage,
+  getActivityStats,
   getAllUsersStatus,
   getCurrentUser,
   getMessages,
@@ -49,6 +52,7 @@ import Toast from './Toast'
 import VoiceCall from './VoiceCall'
 import VoiceMemoPlayer from './VoiceMemoPlayer'
 import VoiceMemoRecorder from './VoiceMemoRecorder'
+import WelcomePage from './WelcomePage'
 
 const MESSAGES_CHUNK_SIZE = 50
 const TYPING_DEBOUNCE_TIME = 2000
@@ -66,7 +70,9 @@ function Chat ({ username, userId, token, onLogout }) {
   const [loading, setLoading] = useState(true)
   const [loadingMore, setLoadingMore] = useState(false)
   const [hasMoreMessages, setHasMoreMessages] = useState(true)
-  const [currentRoom, setCurrentRoom] = useState('general')
+  const [currentRoom, setCurrentRoom] = useState(null)
+  const [rooms, setRooms] = useState([])
+  const [activityStats, setActivityStats] = useState(null)
   const [currentRoomType, setCurrentRoomType] = useState('general')
   const [currentRoomDisplay, setCurrentRoomDisplay] = useState('general')
   const [currentRoomMemberCount, setCurrentRoomMemberCount] = useState(0)
@@ -108,6 +114,15 @@ function Chat ({ username, userId, token, onLogout }) {
       })
     }
   }, [soundEnabled])
+
+  const loadActivityStats = async () => {
+    try {
+      const response = await getActivityStats()
+      setActivityStats(response.data)
+    } catch (err) {
+      console.error('Failed to load activity stats:', err)
+    }
+  }
 
   // Load all users function
   const loadAllUsers = useCallback(async () => {
@@ -303,9 +318,15 @@ function Chat ({ username, userId, token, onLogout }) {
     }
   }, [username, userId, token])
 
+  useEffect(() => {
+    if (socket) {
+      loadActivityStats()
+    }
+  }, [socket])
+
   // Handle new messages with current room context
   useEffect(() => {
-    if (!socket) return
+    if (!socket || !currentRoom) return
 
     const handleNewMessage = data => {
       if (data.room === currentRoom) {
@@ -384,6 +405,7 @@ function Chat ({ username, userId, token, onLogout }) {
 
   // Load messages when room changes
   useEffect(() => {
+    if (!currentRoom) return
     isInitialLoadRef.current = true
     setMessages([])
     setHasMoreMessages(true)
@@ -939,8 +961,6 @@ function Chat ({ username, userId, token, onLogout }) {
 
   const handleCallUser = targetUsername => {
     if (voiceCallRef.current) {
-      // console.log(voiceCallRef)
-      // console.log(voiceCallRef.current)
       voiceCallRef.current.startCall(targetUsername)
     }
   }
@@ -960,7 +980,7 @@ function Chat ({ username, userId, token, onLogout }) {
 
   const onlineCount = allUsers.filter(user => user.is_online).length
 
-  if (loading && messages.length === 0) {
+  if (currentRoom && loading && messages.length === 0) {
     return (
       <div className='chat-container'>
         <div className='loading'>Loading messages...</div>
@@ -997,7 +1017,9 @@ function Chat ({ username, userId, token, onLogout }) {
   return (
     <div className='chat-container'>
       <div className='sidebar'>
-        <h3>Chat App</h3>
+        <h3 className='logo' onClick={() => window.location.reload()}>
+          Chat App
+        </h3>
         <div className='user-info'>
           <div className='user-info-header'>
             <AvatarUpload
@@ -1080,6 +1102,7 @@ function Chat ({ username, userId, token, onLogout }) {
           currentRoom={currentRoom}
           onRoomChange={handleRoomChange}
           userId={userId}
+          onRoomsLoaded={setRooms}
         />
         {socket && (
           <VoiceCall
@@ -1107,349 +1130,385 @@ function Chat ({ username, userId, token, onLogout }) {
       </div>
 
       <div className='chat-main'>
-        <div className='chat-header'>
-          <div>
-            <div className='room-settings-container'>
-              <h2>
-                {currentRoom === 'general' ? (
-                  <Hash
-                    size={24}
-                    style={{ marginRight: '0.5rem', verticalAlign: 'middle' }}
-                  />
-                ) : (
-                  <UserIcon
-                    size={24}
-                    style={{ marginRight: '0.5rem', verticalAlign: 'middle' }}
-                  />
-                )}
-                {currentRoomDisplay}
-              </h2>
-              {currentRoom !== 'general' && (
-                <button
-                  className='room-settings-btn'
-                  onClick={() => setShowRoomSettings(true)}
-                  title='Room settings'
-                >
-                  <Settings size={18} style={{ verticalAlign: 'middle' }} />
-                </button>
-              )}
-              {currentRoomTyping.length > 0 && (
-                <div className='typing-indicator-header'>
-                  {currentRoomTyping.length === 1
-                    ? `${currentRoomTyping[0]} is typing...`
-                    : currentRoomTyping.length === 2
-                    ? `${currentRoomTyping[0]} and ${currentRoomTyping[1]} are typing...`
-                    : `${currentRoomTyping.length} people are typing...`}
-                </div>
-              )}
-            </div>
-          </div>
-
-          <div className='chat-header-actions'>
-            {currentRoom !== 'general' && socket && (
-              <GroupVideoCall
-                socket={socket}
-                username={username}
-                userId={userId}
-                roomName={currentRoom}
-              />
-            )}
-            <button
-              onClick={handleToggleMute}
-              className={`mute-toggle-btn ${currentRoomMuted ? 'muted' : ''}`}
-              title={
-                currentRoomMuted ? 'Unmute notifications' : 'Mute notifications'
-              }
-            >
-              {currentRoomMuted ? (
-                <BellOff size={20} style={{ verticalAlign: 'middle' }} />
-              ) : (
-                <Bell size={20} style={{ verticalAlign: 'middle' }} />
-              )}
-            </button>
-            <span className='message-count'>
-              {messages.length} message{messages.length !== 1 ? 's' : ''}
-              {!hasMoreMessages && messages.length > 0 && ' (all loaded)'}
-            </span>
-          </div>
-        </div>
-
-        <div className='messages' ref={messagesContainerRef}>
-          {loadingMore && (
-            <div className='loading-more'>
-              <span className='loading-spinner'>
-                <LoaderCircle size={26} style={{ verticalAlign: 'middle' }} />
-              </span>
-              Loading older messages...
-            </div>
-          )}
-
-          {!hasMoreMessages && messages.length > 0 && (
-            <div className='no-more-messages'>
-              <MessageCircle
-                size={20}
-                style={{ verticalAlign: 'middle', paddingRight: '0.5rem' }}
-              />
-              Beginning of conversation
-            </div>
-          )}
-
-          {messages.length === 0 ? (
-            <div className='no-messages'>
-              <MessageCircleOff
-                size={20}
-                style={{ verticalAlign: 'middle', paddingRight: '0.5rem' }}
-              />
-              No messages yet. Start the conversation!
-            </div>
-          ) : (
-            messages.map((msg, i) => (
-              <React.Fragment key={msg.id || i}>
-                {shouldShowNewMessagesDivider(i) && (
-                  <div className='new-messages-divider'>
-                    <span className='divider-line left'></span>
-                    <span className='divider-text'>New Messages</span>
-                    <span className='divider-line right'></span>
-                  </div>
-                )}
-
-                {currentRoomMemberCount > 2 &&
-                !isSystemMessage(msg) &&
-                isFirstInGroup(messages, i) ? (
-                  <div
-                    className={`message-header ${
-                      msg.sender_id === userId ? 'own-message' : ''
-                    }`}
-                  >
-                    <span className='message-username'>
-                      {msg.sender_username}
-                    </span>
-                  </div>
-                ) : null}
-
-                <div
-                  className={[
-                    'message-container',
-                    msg.sender_id === userId ? 'own-message' : '',
-                    isSystemMessage(msg) &&
-                      msg.message_type.split('.').join(' ')
-                  ]
-                    .filter(Boolean)
-                    .join(' ')}
-                >
-                  {msg.sender_id !== userId && !isSystemMessage(msg) ? (
-                    <div className='message-avatar'>
-                      {isLastInGroup(messages, i) ? (
-                        <Avatar
-                          avatarUrl={msg.sender_avatar_url}
-                          username={msg.sender_username}
-                          size='small'
-                        />
-                      ) : null}
-                    </div>
-                  ) : null}
-
-                  <div
-                    className={[
-                      'message',
-                      msg.sender_id === userId && 'own-message',
-                      getMessagePosition(messages, i),
-                      msg.message_type === 'deleted' && 'deleted-message'
-                    ]
-                      .filter(Boolean)
-                      .join(' ')}
-                    id={`message-${msg.id}`}
-                  >
-                    <div className='message-content'>
-                      {msg.reply_to && msg.message_type !== 'deleted' && (
-                        <div
-                          className='message-reply-to'
-                          onClick={() => scrollToMessage(msg.reply_to.id)}
-                        >
-                          <div className='message-reply-to-header'>
-                            Replying to {msg.reply_to.sender_username}
-                          </div>
-                          <div className='message-reply-to-content'>
-                            {msg.reply_to.message_type === 'voice_memo' ? (
-                              <VoiceMemoPlayer
-                                voiceMemoUrl={msg.reply_to.voice_memo_url}
-                                duration={msg.reply_to.voice_memo_duration}
-                                isOwnMessage={msg.reply_to.sender_id === userId}
-                                isReply={true}
-                              />
-                            ) : ['image', 'video', 'gif'].includes(
-                                msg.reply_to.message_type
-                              ) ? (
-                              <MediaDisplay
-                                mediaUrl={msg.reply_to.media_url}
-                                mediaType={msg.reply_to.message_type}
-                                thumbnailUrl={msg.reply_to.media_thumbnail_url}
-                                width={msg.reply_to.media_width}
-                                height={msg.reply_to.media_height}
-                                filename={msg.reply_to.media_filename}
-                                isReply={true}
-                              />
-                            ) : msg.reply_to.message_type === 'video' ? (
-                              '🎥 Video'
-                            ) : (
-                              msg.reply_to.content
-                            )}
-                          </div>
-                        </div>
-                      )}
-                      {msg.message_type === 'deleted' ? (
-                        <div className='deleted-message-content'>
-                          <em>This message was deleted</em>
-                        </div>
-                      ) : isSystemMessage(msg) ? (
-                        <div
-                          className={`system-message-content ${
-                            msg.message_type.split('.')[1]
-                          }`}
-                        >
-                          <em>{msg.message || msg.content}</em>
-                        </div>
-                      ) : msg.message_type === 'voice_memo' ? (
-                        <VoiceMemoPlayer
-                          voiceMemoUrl={msg.voice_memo_url}
-                          duration={msg.voice_memo_duration}
-                          isOwnMessage={msg.sender_id === userId}
-                        />
-                      ) : ['image', 'video', 'gif'].includes(
-                          msg.message_type
-                        ) ? (
-                        <MediaDisplay
-                          mediaUrl={msg.media_url}
-                          mediaType={msg.message_type}
-                          thumbnailUrl={msg.media_thumbnail_url}
-                          width={msg.media_width}
-                          height={msg.media_height}
-                          filename={msg.media_filename}
-                        />
-                      ) : (
-                        <ProcessContent
-                          content={msg.message || msg.content}
-                          currentUser={username}
-                          mentionedUsers={allUsers
-                            .filter(user =>
-                              msg.mentioned_user_ids.includes(user.id)
-                            )
-                            .map(user => user.username)}
-                        />
-                      )}
-                    </div>
-                  </div>
-                  {!isSystemMessage(msg) ? (
-                    <>
-                      <MessageActions
-                        message={msg}
-                        currentUserId={userId}
-                        onEdit={handleEditMessage}
-                        onReply={handleReplyToMessage}
-                        onDelete={handleDeleteMessage}
+        {!currentRoom ? (
+          <WelcomePage
+            username={username}
+            stats={activityStats}
+            onRoomSelect={handleRoomChange}
+            rooms={rooms}
+          />
+        ) : (
+          <>
+            <div className='chat-header'>
+              <div>
+                <div className='room-settings-container'>
+                  <h2>
+                    {currentRoom === 'general' ? (
+                      <Hash
+                        size={24}
+                        style={{
+                          marginRight: '0.5rem',
+                          verticalAlign: 'middle'
+                        }}
                       />
-                    </>
-                  ) : null}
-                  <span className='message-timestamp'>
-                    {formatDate(new Date(msg.timestamp))}
-                    {msg.is_edited && (
-                      <span className='message-edited'>(edited)</span>
+                    ) : (
+                      <UserIcon
+                        size={24}
+                        style={{
+                          marginRight: '0.5rem',
+                          verticalAlign: 'middle'
+                        }}
+                      />
                     )}
+                    {currentRoomDisplay}
+                  </h2>
+                  {currentRoom !== 'general' && (
+                    <button
+                      className='room-settings-btn'
+                      onClick={() => setShowRoomSettings(true)}
+                      title='Room settings'
+                    >
+                      <Settings size={18} style={{ verticalAlign: 'middle' }} />
+                    </button>
+                  )}
+                  {currentRoomTyping.length > 0 && (
+                    <div className='typing-indicator-header'>
+                      {currentRoomTyping.length === 1
+                        ? `${currentRoomTyping[0]} is typing...`
+                        : currentRoomTyping.length === 2
+                        ? `${currentRoomTyping[0]} and ${currentRoomTyping[1]} are typing...`
+                        : `${currentRoomTyping.length} people are typing...`}
+                    </div>
+                  )}
+                </div>
+              </div>
+
+              <div className='chat-header-actions'>
+                {currentRoom !== 'general' && socket && (
+                  <GroupVideoCall
+                    socket={socket}
+                    username={username}
+                    userId={userId}
+                    roomName={currentRoom}
+                  />
+                )}
+                <button
+                  onClick={handleToggleMute}
+                  className={`mute-toggle-btn ${
+                    currentRoomMuted ? 'muted' : ''
+                  }`}
+                  title={
+                    currentRoomMuted
+                      ? 'Unmute notifications'
+                      : 'Mute notifications'
+                  }
+                >
+                  {currentRoomMuted ? (
+                    <BellOff size={20} style={{ verticalAlign: 'middle' }} />
+                  ) : (
+                    <Bell size={20} style={{ verticalAlign: 'middle' }} />
+                  )}
+                </button>
+                <span className='message-count'>
+                  {messages.length} message{messages.length !== 1 ? 's' : ''}
+                  {!hasMoreMessages && messages.length > 0 && ' (all loaded)'}
+                </span>
+              </div>
+            </div>
+
+            <div className='messages' ref={messagesContainerRef}>
+              {loadingMore && (
+                <div className='loading-more'>
+                  <span className='loading-spinner'>
+                    <LoaderCircle
+                      size={26}
+                      style={{ verticalAlign: 'middle' }}
+                    />
                   </span>
-                  <span className='message-id'>[{msg.id}]</span>
+                  Loading older messages...
                 </div>
-              </React.Fragment>
-            ))
-          )}
+              )}
 
-          {currentRoomTyping.length > 0 && (
-            <div className='typing-indicator-message'>
-              <div className='typing-dots'>
-                <span></span>
-                <span></span>
-                <span></span>
-              </div>
-              <span className='typing-text'>
-                {currentRoomTyping.length === 1
-                  ? `${currentRoomTyping[0]} is typing`
-                  : currentRoomTyping.length === 2
-                  ? `${currentRoomTyping[0]} and ${currentRoomTyping[1]} are typing`
-                  : `${currentRoomTyping.length} people are typing`}
-              </span>
+              {!hasMoreMessages && messages.length > 0 && (
+                <div className='no-more-messages'>
+                  <MessageCircle
+                    size={20}
+                    style={{ verticalAlign: 'middle', paddingRight: '0.5rem' }}
+                  />
+                  Beginning of conversation
+                </div>
+              )}
+
+              {messages.length === 0 ? (
+                <div className='no-messages'>
+                  <MessageCircleOff
+                    size={20}
+                    style={{ verticalAlign: 'middle', paddingRight: '0.5rem' }}
+                  />
+                  No messages yet. Start the conversation!
+                </div>
+              ) : (
+                messages.map((msg, i) => (
+                  <React.Fragment key={msg.id || i}>
+                    {shouldShowNewMessagesDivider(i) && (
+                      <div className='new-messages-divider'>
+                        <span className='divider-line left'></span>
+                        <span className='divider-text'>New Messages</span>
+                        <span className='divider-line right'></span>
+                      </div>
+                    )}
+
+                    {currentRoomMemberCount > 2 &&
+                    !isSystemMessage(msg) &&
+                    isFirstInGroup(messages, i) ? (
+                      <div
+                        className={`message-header ${
+                          msg.sender_id === userId ? 'own-message' : ''
+                        }`}
+                      >
+                        <span className='message-username'>
+                          {msg.sender_username}
+                        </span>
+                      </div>
+                    ) : null}
+
+                    <div
+                      className={[
+                        'message-container',
+                        msg.sender_id === userId ? 'own-message' : '',
+                        isSystemMessage(msg) &&
+                          msg.message_type.split('.').join(' ')
+                      ]
+                        .filter(Boolean)
+                        .join(' ')}
+                    >
+                      {msg.sender_id !== userId && !isSystemMessage(msg) ? (
+                        <div className='message-avatar'>
+                          {isLastInGroup(messages, i) ? (
+                            <Avatar
+                              avatarUrl={msg.sender_avatar_url}
+                              username={msg.sender_username}
+                              size='small'
+                            />
+                          ) : null}
+                        </div>
+                      ) : null}
+
+                      <div
+                        className={[
+                          'message',
+                          msg.sender_id === userId && 'own-message',
+                          getMessagePosition(messages, i),
+                          msg.message_type === 'deleted' && 'deleted-message'
+                        ]
+                          .filter(Boolean)
+                          .join(' ')}
+                        id={`message-${msg.id}`}
+                      >
+                        <div className='message-content'>
+                          {msg.reply_to && msg.message_type !== 'deleted' && (
+                            <div
+                              className='message-reply-to'
+                              onClick={() => scrollToMessage(msg.reply_to.id)}
+                            >
+                              <div className='message-reply-to-header'>
+                                Replying to {msg.reply_to.sender_username}
+                              </div>
+                              <div className='message-reply-to-content'>
+                                {msg.reply_to.message_type === 'voice_memo' ? (
+                                  <VoiceMemoPlayer
+                                    voiceMemoUrl={msg.reply_to.voice_memo_url}
+                                    duration={msg.reply_to.voice_memo_duration}
+                                    isOwnMessage={
+                                      msg.reply_to.sender_id === userId
+                                    }
+                                    isReply={true}
+                                  />
+                                ) : ['image', 'video', 'gif'].includes(
+                                    msg.reply_to.message_type
+                                  ) ? (
+                                  <MediaDisplay
+                                    mediaUrl={msg.reply_to.media_url}
+                                    mediaType={msg.reply_to.message_type}
+                                    thumbnailUrl={
+                                      msg.reply_to.media_thumbnail_url
+                                    }
+                                    width={msg.reply_to.media_width}
+                                    height={msg.reply_to.media_height}
+                                    filename={msg.reply_to.media_filename}
+                                    isReply={true}
+                                  />
+                                ) : msg.reply_to.message_type === 'video' ? (
+                                  '🎥 Video'
+                                ) : (
+                                  msg.reply_to.content
+                                )}
+                              </div>
+                            </div>
+                          )}
+                          {msg.message_type === 'deleted' ? (
+                            <div className='deleted-message-content'>
+                              <em>This message was deleted</em>
+                            </div>
+                          ) : isSystemMessage(msg) ? (
+                            <div
+                              className={`system-message-content ${
+                                msg.message_type.split('.')[1]
+                              }`}
+                            >
+                              {msg.message_type.split('.')[1] ===
+                              'member_removed' ? (
+                                <UserMinus2 size={20} />
+                              ) : (
+                                <UserPlus2 size={20} />
+                              )}
+                              <em>{msg.message || msg.content}</em>
+                            </div>
+                          ) : msg.message_type === 'voice_memo' ? (
+                            <VoiceMemoPlayer
+                              voiceMemoUrl={msg.voice_memo_url}
+                              duration={msg.voice_memo_duration}
+                              isOwnMessage={msg.sender_id === userId}
+                            />
+                          ) : ['image', 'video', 'gif'].includes(
+                              msg.message_type
+                            ) ? (
+                            <MediaDisplay
+                              mediaUrl={msg.media_url}
+                              mediaType={msg.message_type}
+                              thumbnailUrl={msg.media_thumbnail_url}
+                              width={msg.media_width}
+                              height={msg.media_height}
+                              filename={msg.media_filename}
+                            />
+                          ) : (
+                            <ProcessContent
+                              content={msg.message || msg.content}
+                              currentUser={username}
+                              mentionedUsers={allUsers
+                                .filter(user =>
+                                  msg.mentioned_user_ids.includes(user.id)
+                                )
+                                .map(user => user.username)}
+                            />
+                          )}
+                        </div>
+                      </div>
+                      {!isSystemMessage(msg) ? (
+                        <>
+                          <MessageActions
+                            message={msg}
+                            currentUserId={userId}
+                            onEdit={handleEditMessage}
+                            onReply={handleReplyToMessage}
+                            onDelete={handleDeleteMessage}
+                          />
+                        </>
+                      ) : null}
+                      <span className='message-timestamp'>
+                        {formatDate(new Date(msg.timestamp))}
+                        {msg.is_edited && (
+                          <span className='message-edited'>(edited)</span>
+                        )}
+                      </span>
+                      <span className='message-id'>[{msg.id}]</span>
+                    </div>
+                  </React.Fragment>
+                ))
+              )}
+
+              {currentRoomTyping.length > 0 && (
+                <div className='typing-indicator-message'>
+                  <div className='typing-dots'>
+                    <span></span>
+                    <span></span>
+                    <span></span>
+                  </div>
+                  <span className='typing-text'>
+                    {currentRoomTyping.length === 1
+                      ? `${currentRoomTyping[0]} is typing`
+                      : currentRoomTyping.length === 2
+                      ? `${currentRoomTyping[0]} and ${currentRoomTyping[1]} are typing`
+                      : `${currentRoomTyping.length} people are typing`}
+                  </span>
+                </div>
+              )}
+
+              <div ref={messagesEndRef} />
             </div>
-          )}
 
-          <div ref={messagesEndRef} />
-        </div>
-
-        {/* Input area with edit/reply preview */}
-        <div className='input-area-container'>
-          {/* Edit preview */}
-          {editingMessage && (
-            <div className='reply-preview'>
-              <div className='reply-preview-content'>
-                <div className='reply-preview-header'>✏️ Editing message</div>
-                <div className='reply-preview-text'>
-                  {editingMessage.content}
+            {/* Input area with edit/reply preview */}
+            <div className='input-area-container'>
+              {/* Edit preview */}
+              {editingMessage && (
+                <div className='reply-preview'>
+                  <div className='reply-preview-content'>
+                    <div className='reply-preview-header'>
+                      ✏️ Editing message
+                    </div>
+                    <div className='reply-preview-text'>
+                      {editingMessage.content}
+                    </div>
+                  </div>
+                  <button className='reply-preview-close' onClick={cancelEdit}>
+                    <X size={16} />
+                  </button>
                 </div>
+              )}
+
+              {/* Reply preview */}
+              {replyingTo && (
+                <div className='reply-preview'>
+                  <div className='reply-preview-content'>
+                    <div className='reply-preview-header'>
+                      💬 Replying to {replyingTo.sender_username}
+                    </div>
+                    <div className='reply-preview-text'>
+                      {replyingTo.message_type === 'voice_memo'
+                        ? '🎤 Voice memo'
+                        : replyingTo.message_type === 'image'
+                        ? '📷 Image'
+                        : replyingTo.message_type === 'video'
+                        ? '🎥 Video'
+                        : replyingTo.content}
+                    </div>
+                  </div>
+                  <button className='reply-preview-close' onClick={cancelReply}>
+                    <X size={16} />
+                  </button>
+                </div>
+              )}
+
+              <div className='input-area'>
+                <GifAndEmojiPicker
+                  onGifSelect={handleGifSelect}
+                  onEmojiSelect={handleEmojiSelect}
+                />
+                <MediaUpload onSend={handleSendMedia} disabled={!socket} />
+                <VoiceMemoRecorder
+                  onSend={handleSendVoiceMemo}
+                  disabled={!socket}
+                />
+                <MentionInput
+                  ref={mentionInputRef}
+                  value={inputMessage}
+                  onChange={handleInputChange}
+                  onKeyPress={handleKeyPress}
+                  placeholder={`Message ${currentRoomDisplay}...`}
+                  users={allUsers}
+                  currentUserId={userId}
+                />
+                <button
+                  className='send-button'
+                  onClick={sendMessage}
+                  disabled={!inputMessage.trim()}
+                >
+                  <Send size={20} style={{ verticalAlign: 'middle' }} />
+                </button>
               </div>
-              <button className='reply-preview-close' onClick={cancelEdit}>
-                <X size={16} />
-              </button>
             </div>
-          )}
-
-          {/* Reply preview */}
-          {replyingTo && (
-            <div className='reply-preview'>
-              <div className='reply-preview-content'>
-                <div className='reply-preview-header'>
-                  💬 Replying to {replyingTo.sender_username}
-                </div>
-                <div className='reply-preview-text'>
-                  {replyingTo.message_type === 'voice_memo'
-                    ? '🎤 Voice memo'
-                    : replyingTo.message_type === 'image'
-                    ? '📷 Image'
-                    : replyingTo.message_type === 'video'
-                    ? '🎥 Video'
-                    : replyingTo.content}
-                </div>
-              </div>
-              <button className='reply-preview-close' onClick={cancelReply}>
-                <X size={16} />
-              </button>
-            </div>
-          )}
-
-          <div className='input-area'>
-            <GifAndEmojiPicker
-              onGifSelect={handleGifSelect}
-              onEmojiSelect={handleEmojiSelect}
-            />
-            <MediaUpload onSend={handleSendMedia} disabled={!socket} />
-            <VoiceMemoRecorder
-              onSend={handleSendVoiceMemo}
-              disabled={!socket}
-            />
-            <MentionInput
-              ref={mentionInputRef}
-              value={inputMessage}
-              onChange={handleInputChange}
-              onKeyPress={handleKeyPress}
-              placeholder={`Message ${currentRoomDisplay}...`}
-              users={allUsers}
-              currentUserId={userId}
-            />
-            <button
-              className='send-button'
-              onClick={sendMessage}
-              disabled={!inputMessage.trim()}
-            >
-              <Send size={20} style={{ verticalAlign: 'middle' }} />
-            </button>
-          </div>
-        </div>
+          </>
+        )}
       </div>
       {showRoomSettings && (
         <RoomSettings
