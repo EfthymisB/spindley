@@ -9,6 +9,7 @@ import {
   CheckCheck,
   ChevronLeft,
   Hash,
+  ImagePlus,
   LoaderCircle,
   LogOut,
   Menu,
@@ -23,7 +24,8 @@ import {
   UserMinus2,
   UserPlus2,
   X,
-  Plus
+  Plus,
+  Pencil
 } from 'lucide-react'
 
 import {
@@ -79,11 +81,9 @@ function Chat ({ username, userId, token, onLogout }) {
   const [loadingMore, setLoadingMore] = useState(false)
   const [hasMoreMessages, setHasMoreMessages] = useState(true)
   const [currentRoom, setCurrentRoom] = useState(null)
+  const [currentRoomData, setCurrentRoomData] = useState(null)
   const [rooms, setRooms] = useState([])
   const [activityStats, setActivityStats] = useState(null)
-  const [currentRoomType, setCurrentRoomType] = useState('general')
-  const [currentRoomDisplay, setCurrentRoomDisplay] = useState('general')
-  const [currentRoomMemberCount, setCurrentRoomMemberCount] = useState(0)
   const [lastReadMessageId, setLastReadMessageId] = useState(null)
   const [typingUsers, setTypingUsers] = useState({})
   const [soundEnabled, setSoundEnabled] = useState(true)
@@ -114,7 +114,8 @@ function Chat ({ username, userId, token, onLogout }) {
   const isLoadingUsersRef = useRef(false)
   const inputActionsRef = useRef(null)
   // Minimum swipe distance (in px)
-  const minSwipeDistance = 50
+  const minSwipeDistance = 150
+  const leftEdgeThreshold = 40
 
   const onTouchStart = e => {
     setTouchEnd(null)
@@ -131,25 +132,21 @@ function Chat ({ username, userId, token, onLogout }) {
     const distance = touchStart - touchEnd
     const isLeftSwipe = distance > minSwipeDistance
     const isRightSwipe = distance < -minSwipeDistance
+    const startedFromLeftEdge = touchStart <= leftEdgeThreshold
 
     if (isLeftSwipe && sidebarOpen) {
       // Swipe left to close sidebar
       setSidebarOpen(false)
-    } else if (isRightSwipe && !sidebarOpen) {
+    } else if (isRightSwipe && !sidebarOpen && startedFromLeftEdge) {
       // Swipe right to open sidebar
       setSidebarOpen(true)
     }
   }
 
   // Close sidebar when selecting a room on mobile
-  const handleRoomChangeMobile = (
-    roomName,
-    displayName,
-    member_count,
-    room_type
-  ) => {
-    console.log('👉 Selecting room:', roomName)
-    handleRoomChange(roomName, displayName, member_count, room_type)
+  const handleRoomChangeMobile = room => {
+    console.log('👉 Selecting room:', room.roomName)
+    handleRoomChange(room)
     // Close sidebar on mobile after selecting room
     if (window.innerWidth <= 768) {
       setSidebarOpen(false)
@@ -212,6 +209,71 @@ function Chat ({ username, userId, token, onLogout }) {
       isLoadingUsersRef.current = false
     }
   }, [])
+
+  useEffect(() => {
+    if (!socket) return
+
+    const handleSlowModeLimit = data => {
+      setToast({
+        message: `Slow mode: Please wait ${data.remaining_seconds} more seconds before sending another message.`,
+        type: 'warning'
+      })
+    }
+
+    socket.on('slow_mode_limit', handleSlowModeLimit)
+
+    return () => {
+      socket.off('slow_mode_limit', handleSlowModeLimit)
+    }
+  }, [socket])
+
+  useEffect(() => {
+    if (!socket) return
+
+    const handleRoomAvatarUpdated = data => {
+      console.log('Room avatar updated:', data)
+
+      // Refresh room list to show new avatar
+      if (roomListRef.current) {
+        roomListRef.current.refreshRooms()
+      }
+    }
+
+    socket.on('room_avatar_updated', handleRoomAvatarUpdated)
+
+    return () => {
+      socket.off('room_avatar_updated', handleRoomAvatarUpdated)
+    }
+  }, [socket])
+
+  useEffect(() => {
+    if (!socket) return
+
+    const handleRoomDisplayNameUpdated = data => {
+      console.log('Room display name updated:', data)
+
+      // Update local rooms state
+      setRooms(prev =>
+        prev.map(r =>
+          r.name === data.room_name
+            ? { ...r, display_name: data.display_name }
+            : r
+        )
+      )
+
+      // Update current room display if it's the current room
+      if (currentRoom === data.room_name) {
+        currentRoomData.display_name = data.display_name
+        // setCurrentRoomDisplay(data.display_name)
+      }
+    }
+
+    socket.on('room_display_name_updated', handleRoomDisplayNameUpdated)
+
+    return () => {
+      socket.off('room_display_name_updated', handleRoomDisplayNameUpdated)
+    }
+  }, [socket, currentRoom, currentRoomData])
 
   // Handle paste
   useEffect(() => {
@@ -340,7 +402,7 @@ function Chat ({ username, userId, token, onLogout }) {
           })
           // If currently in that room, switch to general
           if (currentRoom === data.room_name) {
-            handleRoomChange('general')
+            handleRoomChange(null)
           }
 
           // Refresh room list
@@ -609,8 +671,6 @@ function Chat ({ username, userId, token, onLogout }) {
     if (!socket) return
 
     const handleMessageRead = data => {
-      console.log('Message read:', data)
-
       // Update message status
       setMessages(prev =>
         prev.map(msg => {
@@ -661,8 +721,6 @@ function Chat ({ username, userId, token, onLogout }) {
     if (!socket) return
 
     const handleMessageRead = data => {
-      console.log('Message read:', data)
-
       // Update message status to 'read'
       setMessages(prev =>
         prev.map(msg => {
@@ -790,7 +848,7 @@ function Chat ({ username, userId, token, onLogout }) {
   useEffect(() => {
     const loadRoomSettings = async () => {
       if (roomListRef.current) {
-        const rooms = roomListRef.current.getRooms() // You'll need to expose this
+        const rooms = roomListRef.current.getRooms()
         const room = rooms.find(r => r.name === currentRoom)
         if (room) {
           setCurrentRoomMuted(room.notifications_muted || false)
@@ -1078,28 +1136,20 @@ function Chat ({ username, userId, token, onLogout }) {
         await roomListRef.current.loadRooms()
       }
 
-      handleRoomChange(
-        response.data.name,
-        response.data.display_name,
-        response.data.member_count,
-        response.data.room_type
-      )
+      handleRoomChange(response.data)
     } catch (err) {
       console.error('Failed to create DM:', err)
       alert('Failed to create direct message')
     }
   }
 
-  const handleRoomChange = async (
-    roomName,
-    displayName,
-    member_count,
-    room_type
-  ) => {
-    setCurrentRoom(roomName)
-    setCurrentRoomDisplay(displayName)
-    setCurrentRoomMemberCount(member_count)
-    setCurrentRoomType(room_type)
+  const handleRoomChange = async room => {
+    setCurrentRoomData(room)
+    console.log(room)
+    setCurrentRoom(room.name)
+    // setCurrentRoomDisplay(displayName)
+    // setCurrentRoomMemberCount(member_count)
+    // setCurrentRoomType(room_type)
   }
 
   const handleTyping = () => {
@@ -1355,6 +1405,10 @@ function Chat ({ username, userId, token, onLogout }) {
     return first && last ? 'single' : first ? 'first' : last ? 'last' : ''
   }
 
+  const getSystemMesssageSubType = message => {
+    return message.message_type.split('.')[1]
+  }
+
   const toggleShowRoomActions = () => {
     setShowRoomActions(!showRoomActions)
   }
@@ -1363,6 +1417,8 @@ function Chat ({ username, userId, token, onLogout }) {
     e.stopPropagation()
     setShowInputActions(!showInputActions)
   }
+
+  // const currentRoomData = rooms.find(r => r.name === currentRoom)
 
   return (
     <div
@@ -1471,7 +1527,7 @@ function Chat ({ username, userId, token, onLogout }) {
           ref={roomListRef}
           currentRoom={currentRoom}
           onRoomChange={handleRoomChangeMobile}
-          userId={userId}
+          username={username}
           onRoomsLoaded={setRooms}
         />
         {socket && (
@@ -1535,7 +1591,7 @@ function Chat ({ username, userId, token, onLogout }) {
                       ) : (
                         <UserIcon size={18} />
                       )}
-                      <span>{currentRoomDisplay}</span>
+                      <span>{currentRoomData.display_name}</span>
                     </div>
                     {currentRoomTyping.length > 0 && (
                       <div className='typing-indicator-header'>
@@ -1672,7 +1728,7 @@ function Chat ({ username, userId, token, onLogout }) {
                       </div>
                     )}
 
-                    {currentRoomMemberCount > 2 &&
+                    {currentRoomData.member_count > 2 &&
                     !isSystemMessage(msg) &&
                     isFirstInGroup(messages, i) ? (
                       <div
@@ -1766,16 +1822,22 @@ function Chat ({ username, userId, token, onLogout }) {
                             </div>
                           ) : isSystemMessage(msg) ? (
                             <div
-                              className={`system-message-content ${
-                                msg.message_type.split('.')[1]
-                              }`}
+                              className={`system-message-content ${getSystemMesssageSubType(
+                                msg
+                              )}`}
                             >
-                              {msg.message_type.split('.')[1] ===
+                              {getSystemMesssageSubType(msg) ===
                               'member_removed' ? (
                                 <UserMinus2 size={20} />
-                              ) : msg.message_type.split('.')[1] ===
+                              ) : getSystemMesssageSubType(msg) ===
                                 'member_added' ? (
                                 <UserPlus2 size={20} />
+                              ) : getSystemMesssageSubType(msg) ===
+                                'avatar_changed' ? (
+                                <ImagePlus size={20} />
+                              ) : getSystemMesssageSubType(msg) ===
+                                'name_changed' ? (
+                                <Pencil size={20} />
                               ) : null}
                               <em>{msg.message || msg.content}</em>
                             </div>
@@ -1949,7 +2011,7 @@ function Chat ({ username, userId, token, onLogout }) {
                   value={inputMessage}
                   onChange={handleInputChange}
                   onKeyPress={handleKeyPress}
-                  placeholder={`Message ${currentRoomDisplay}...`}
+                  placeholder={`Message ${currentRoomData.display_name}...`}
                   users={allUsers}
                   currentUserId={userId}
                 />
@@ -1967,10 +2029,23 @@ function Chat ({ username, userId, token, onLogout }) {
       </div>
       {showRoomSettings && (
         <RoomSettings
-          roomName={currentRoom}
-          roomType={currentRoomType}
+          roomData={currentRoomData}
           allUsers={allUsers}
           onClose={() => setShowRoomSettings(false)}
+          onAvatarUpdate={(roomName, avatarUrl) => {
+            setRooms(prev =>
+              prev.map(r =>
+                r.name === roomName ? { ...r, avatar_url: avatarUrl } : r
+              )
+            )
+          }}
+          onDisplayNameUpdate={(roomName, displayName) => {
+            setRooms(prev =>
+              prev.map(r =>
+                r.name === roomName ? { ...r, display_name: displayName } : r
+              )
+            )
+          }}
         />
       )}
 

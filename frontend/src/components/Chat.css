@@ -290,37 +290,61 @@
 .message-container:hover .message-id {
   opacity: 1;
 }
-
-.message-container.system.member_added .message-id,
-.message-container.system.member_removed .message-id {
-  display: none;
-}
-
-.message-content {
-  word-wrap: break-word;
-}
-
-/* system messages */
-
-.message-container.system.member_added,
-.message-container.system.member_removed {
+/* Common selector for all system variants */
+.message-container.system:is(
+    .member_added,
+    .member_removed,
+    .avatar_changed,
+    .name_changed
+  ) {
   margin: 0 auto;
   flex-direction: row;
 }
 
-.message-container.system.member_added:hover,
-.message-container.system.member_removed:hover {
+.message-container.system:is(
+    .member_added,
+    .member_removed,
+    .avatar_changed,
+    .name_changed
+  ):hover {
   background: none;
 }
 
-.message-container.system.member_added .message-timestamp,
-.message-container.system.member_removed .message-timestamp {
+.message-container.system:is(
+    .member_added,
+    .member_removed,
+    .avatar_changed,
+    .name_changed
+  )
+  .message-id {
+  display: none;
+}
+
+.message-container.system:is(
+    .member_added,
+    .member_removed,
+    .avatar_changed,
+    .name_changed
+  )
+  .message-timestamp {
   opacity: 1;
 }
 
-.message-container.system.member_added .message,
-.message-container.system.member_removed .message {
+.message-container.system:is(
+    .member_added,
+    .member_removed,
+    .avatar_changed,
+    .name_changed
+  )
+  .message {
   background: none;
+  max-width: 100%;
+  font-size: 0.9rem;
+  padding: 0.25rem 0.5rem;
+}
+
+.message-content {
+  word-wrap: break-word;
 }
 
 .system-message-content {
@@ -339,6 +363,14 @@
 
 .system-message-content.member_removed {
   color: var(--red);
+}
+
+.system-message-content.avatar_changed {
+  color: hsl(271, 46%, 65%);
+}
+
+.system-message-content.name_changed {
+  color: hsl(194, 46%, 65%);
 }
 
 .system-message-call {
@@ -939,24 +971,6 @@
   .input-area {
     gap: 0.5rem;
   }
-
-  /* Welcome page adjustments */
-  .welcome-page {
-    padding: 1.5rem 1rem;
-  }
-
-  .stats-grid {
-    grid-template-columns: 1fr;
-  }
-
-  .stat-card {
-    padding: 1.5rem;
-  }
-
-  /* Voice call adjustments */
-  .voice-call-container {
-    padding: 0.75rem;
-  }
 }
 
 /* Tablet adjustments */
@@ -972,10 +986,6 @@
 
 /* Very small screens */
 @media (max-width: 380px) {
-  .sidebar {
-    width: 85%;
-  }
-
   .stat-value {
     font-size: 2rem;
   }
@@ -1006,6 +1016,6 @@
   opacity: 1;
 }
 
-.room-name {
+/* .room-name {
   gap: 0.5rem;
-}
+} */

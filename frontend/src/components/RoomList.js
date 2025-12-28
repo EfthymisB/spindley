@@ -10,7 +10,8 @@ import {
   AudioLines,
   BellOff,
   Check,
-  Image,
+  Image as ImageIcon,
+  ImagePlus,
   Plus,
   Trash2,
   User,
@@ -19,10 +20,11 @@ import {
   X
 } from 'lucide-react'
 import './RoomList.css'
+import Avatar from './Avatar'
 import { formatTimestamp } from './Utils'
 
 const RoomList = forwardRef(
-  ({ currentRoom, onRoomChange, userId, onRoomsLoaded }, ref) => {
+  ({ currentRoom, onRoomChange, username, onRoomsLoaded }, ref) => {
     const [rooms, setRooms] = useState([])
     const [users, setUsers] = useState([])
     const [showNewChat, setShowNewChat] = useState(false)
@@ -79,10 +81,10 @@ const RoomList = forwardRef(
       try {
         isLoadingRef.current = true
         const response = await getRooms()
-        setRooms(response.data)
+        setRooms(response.data.rooms)
         setLoading(false)
         if (onRoomsLoaded) {
-          onRoomsLoaded(response.data)
+          onRoomsLoaded(response.data.rooms)
         }
       } catch (err) {
         console.error('Failed to load rooms:', err)
@@ -243,26 +245,22 @@ const RoomList = forwardRef(
                 } ${room.notifications_muted ? 'muted' : ''}`}
                 onClick={() =>
                   onRoomChange(
-                    room.name,
-                    room.display_name,
-                    room.member_count,
-                    room.room_type
+                    // room.name,
+                    // room.display_name,
+                    // room.member_count,
+                    // room.room_type
+                    room
                   )
                 }
               >
                 <div className='room-icon-wrapper'>
-                  {room.room_type === 'dm' ? (
-                    <User size={20} style={{ verticalAlign: 'middle' }} />
-                  ) : (
-                    <Users size={20} style={{ verticalAlign: 'middle' }} />
-                  )}
-                  {room.notifications_muted && (
-                    <BellOff
-                      size={20}
-                      className='mute-indicator'
-                      style={{ verticalAlign: 'middle' }}
+                  <div className='room-avatar'>
+                    <Avatar
+                      avatarUrl={room.avatar_url}
+                      username={room.display_name || room.name}
+                      size='medium'
                     />
-                  )}
+                  </div>
                 </div>
 
                 <div className='room-content'>
@@ -280,13 +278,19 @@ const RoomList = forwardRef(
                       <span className='preview-text'>
                         {room.last_message_type === 'deleted'
                           ? 'Deleted message'
+                          : room.room_type === 'group'
+                          ? `${
+                              room.last_message_sender === username
+                                ? 'You'
+                                : room.last_message_sender
+                            }: ${room.last_message_preview}`
                           : room.last_message_preview}
                         {room.last_message_type === 'deleted' ? (
                           <Trash2 size={18} />
                         ) : room.last_message_type === 'voice_memo' ? (
                           <AudioLines size={18} />
                         ) : room.last_message_type === 'image' ? (
-                          <Image size={18} />
+                          <ImageIcon size={18} />
                         ) : room.last_message_type === 'video' ? (
                           <Video size={18} />
                         ) : null}
@@ -303,6 +307,12 @@ const RoomList = forwardRef(
                       </span>
                     ) : room.unread_count > 0 && !room.notifications_muted ? (
                       <span className='unread-badge'>{room.unread_count}</span>
+                    ) : room.notifications_muted ? (
+                      <BellOff
+                        size={20}
+                        className='mute-indicator'
+                        style={{ verticalAlign: 'middle' }}
+                      />
                     ) : null}
                   </div>
                 </div>

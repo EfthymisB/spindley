@@ -60,6 +60,7 @@
 }
 
 /* Small avatar for user list */
+.user-avatar-medium,
 .user-avatar-small,
 .user-avatar-tiny {
   width: 32px;
@@ -70,6 +71,7 @@
   flex-shrink: 0;
 }
 
+.user-avatar-placeholder-medium,
 .user-avatar-placeholder-small,
 .user-avatar-placeholder-tiny {
   width: 32px;
@@ -87,9 +89,19 @@
   border: 2px solid #34495e;
 }
 
+.user-avatar-medium {
+  width: 40px;
+  height: 40px;
+}
+
 .user-avatar-tiny {
   width: 25px;
   height: 25px;
+}
+
+.user-avatar-placeholder-medium {
+  width: 40px;
+  height: 40px;
 }
 
 .user-avatar-placeholder-tiny {

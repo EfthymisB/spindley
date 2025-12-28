@@ -7,6 +7,7 @@ from pathlib import Path
 from datetime import datetime, timedelta, timezone
 from typing import Dict, List
 
+
 from dotenv import load_dotenv
 
 load_dotenv()
@@ -106,6 +107,7 @@ socket_app = socketio.ASGIApp(sio, app)
 active_users: Dict[str, dict] = {}  # sid -> {username, user_id}
 online_users: set = set()
 active_calls = {}  # { roomName: { userId: { username, stream_type } } }
+user_last_message_time = {}
 
 
 # helper functions
@@ -194,6 +196,15 @@ class RemoveUserFromRoom(BaseModel):
 
 class MarkAsRead(BaseModel):
     message_ids: list[int]
+
+
+class UpdateRoomSettings(BaseModel):
+    slow_mode_enabled: bool | None = None
+    slow_mode_interval: int | None = None
+
+
+class UpdateRoomDisplayName(BaseModel):
+    display_name: str
 
 
 # Authentication endpoints (keeping existing ones)
@@ -322,111 +333,93 @@ async def get_rooms(
 ):
     """Get all rooms the current user is a member of"""
     result = await session.execute(
-        select(Room)
-        .join(RoomMember)
+        select(Room, RoomMember)
+        .join(RoomMember, RoomMember.room_id == Room.id)
+        .options(selectinload(Room.members).selectinload(RoomMember.user))
         .where(RoomMember.user_id == current_user.id)
-        .options(
-            selectinload(Room.members),
-            selectinload(Room.last_message).selectinload(Message.sender),
-        )
+        .order_by(Room.created_at.desc())
     )
-    rooms = result.scalars().all()
+    user_rooms = result.all()
 
-    room_list = []
-    for room in rooms:
+    room_data = []
+    for room, room_member in user_rooms:
         # Get unread count
-        member_info = None
-        last_read = None
-        for member in room.members:
-            if member.user_id == current_user.id:
-                last_read = member.last_read_message_id
-                member_info = member
-                break
-
-        # Count unread messages
-        if last_read:
-            unread_query = select(func.count(Message.id)).where(
-                and_(
-                    Message.room == room.name,
-                    Message.id > last_read,
-                    Message.sender_id != current_user.id,
-                )
-            )
-            mention_query = select(func.count(Message.id)).where(
-                and_(
-                    Message.room == room.name,
-                    Message.id > last_read,
-                    Message.mentioned_user_ids.like(f"%{current_user.id}%"),
+        if room_member.last_read_message_id:
+            unread_result = await session.execute(
+                select(func.count(Message.id)).where(
+                    and_(
+                        Message.room == room.name,
+                        Message.id > room_member.last_read_message_id,
+                        Message.sender_id != current_user.id,
+                    )
                 )
             )
         else:
-            unread_query = select(func.count(Message.id)).where(
-                and_(Message.room == room.name, Message.sender_id != current_user.id)
-            )
-            mention_query = select(func.count(Message.id)).where(
-                and_(
-                    Message.room == room.name,
-                    Message.mentioned_user_ids.like(f"%{current_user.id}%"),
+            unread_result = await session.execute(
+                select(func.count(Message.id)).where(
+                    and_(
+                        Message.room == room.name,
+                        Message.sender_id != current_user.id,
+                    )
                 )
             )
 
-        unread_result = await session.execute(unread_query)
-        unread_count = unread_result.scalar()
+        unread_count = unread_result.scalar() or 0
 
-        mention_result = await session.execute(mention_query)
-        mention_count = mention_result.scalar()
+        # Get last message preview
+        last_message_result = await session.execute(
+            select(Message)
+            .options(selectinload(Message.sender))
+            .where(Message.room == room.name)
+            .order_by(Message.timestamp.desc())
+            .limit(1)
+        )
+        last_message = last_message_result.scalar_one_or_none()
 
         # Get last message preview from the relationship
         last_message_preview = None
-        last_message_time = None
+        last_message_timestamp = None
+        last_message_sender = None
         last_message_type = None
 
-        if room.last_message:
-            last_msg = room.last_message
-            last_message_time = last_msg.timestamp
-            last_message_type = last_msg.message_type
-
+        if last_message:
+            last_message_timestamp = last_message.timestamp
+            last_message_sender = last_message.sender.username
+            last_message_type = last_message.message_type
             # Create preview based on message type
-            if last_msg.message_type == "voice_memo":
-                preview_text = "Voice memo"
+            if last_message.message_type == "voice_memo":
+                last_message_preview = "Voice memo"
             else:
                 # Decrypt if needed
                 content = (
-                    decrypt_message(last_msg.content)
-                    if last_msg.message_type == "text"
-                    else last_msg.content
+                    decrypt_message(last_message.content)
+                    if last_message.message_type == "text"
+                    else last_message.content
                 )
                 # Truncate long messages
-                preview_text = content[:50] + "..." if len(content) > 50 else content
+                last_message_preview = content[:30] + (
+                    "..." if len(content) > 30 else ""
+                )
 
-            # Add sender name for group chats
-            if room.room_type == "group":
-                sender_name = last_msg.sender.username
-                if sender_name == current_user.username:
-                    last_message_preview = f"You: {preview_text}"
-                else:
-                    last_message_preview = f"{sender_name}: {preview_text}"
-            else:
-                # For DMs, just show the message
-                if last_msg.sender_id == current_user.id:
-                    last_message_preview = f"You: {preview_text}"
-                else:
-                    last_message_preview = preview_text
+        # Determine avatar_url and display_name based on room type
+        avatar_url = room.avatar_url
+        display_name = room.display_name
 
-        # For DM rooms, get the other user's name
-        display_name = room.name
         if room.room_type == "dm":
-            for member in room.members:
-                if member.user_id != current_user.id:
-                    other_user_result = await session.execute(
-                        select(User).where(User.id == member.user_id)
-                    )
-                    other_user = other_user_result.scalar_one_or_none()
-                    if other_user:
-                        display_name = other_user.username
-                    break
+            # For DMs, get the other user's info
+            other_member = next(
+                (m for m in room.members if m.user_id != current_user.id), None
+            )
+            if other_member:
+                other_user_result = await session.execute(
+                    select(User).where(User.id == other_member.user_id)
+                )
+                other_user = other_user_result.scalar_one_or_none()
+                if other_user:
+                    avatar_url = other_user.avatar_url  # Use other user's avatar
+                    display_name = other_user.username  # Use other user's name
 
-        room_list.append(
+        room_data.append(
             {
                 "id": room.id,
                 "name": room.name,
@@ -437,17 +430,19 @@ async def get_rooms(
                 "last_message_preview": last_message_preview,
                 "last_message_type": last_message_type,
                 "last_message_time": (
-                    last_message_time.isoformat() if last_message_time else None
+                    last_message_timestamp.isoformat()
+                    if last_message_timestamp
+                    else None
                 ),
-                "notifications_muted": (
-                    member_info.notifications_muted if member_info else False
-                ),
+                "last_message_sender": last_message_sender,
+                "notifications_muted": room_member.notifications_muted,
+                "avatar_url": avatar_url,
             }
         )
 
-    room_list.sort(key=lambda x: x["last_message_time"] or "", reverse=True)
+    room_data.sort(key=lambda x: x["last_message_time"] or "", reverse=True)
 
-    return room_list
+    return {"rooms": room_data}
 
 
 @api.post("/rooms")
@@ -487,6 +482,96 @@ async def create_room(
     await session.refresh(new_room)
 
     return {"id": new_room.id, "name": new_room.name, "room_type": new_room.room_type}
+
+
+@api.put("/rooms/{room_name}/settings")
+async def update_room_settings(
+    room_name: str,
+    settings: UpdateRoomSettings,
+    current_user: User = Depends(get_current_user),
+    session: AsyncSession = Depends(get_session),
+):
+    """Update room settings (owner only)"""
+    try:
+        # Get room
+        result = await session.execute(select(Room).where(Room.name == room_name))
+        room = result.scalar_one_or_none()
+
+        if not room:
+            raise HTTPException(status_code=404, detail="Room not found")
+
+        # Check if user is owner
+        if room.created_by != current_user.id:
+            raise HTTPException(
+                status_code=403, detail="Only room owner can change settings"
+            )
+
+        # Update settings
+        if settings.slow_mode_enabled is not None:
+            room.slow_mode_enabled = settings.slow_mode_enabled
+
+        if settings.slow_mode_interval is not None:
+            # Validate interval (1 second to 1 hour)
+            if settings.slow_mode_interval < 1 or settings.slow_mode_interval > 3600:
+                raise HTTPException(
+                    status_code=400,
+                    detail="Interval must be between 1 and 3600 seconds",
+                )
+            room.slow_mode_interval = settings.slow_mode_interval
+
+        await session.commit()
+
+        logger.info(
+            f"⚙️ {current_user.username} updated {room_name} settings: slow_mode={room.slow_mode_enabled}, interval={room.slow_mode_interval}"
+        )
+
+        # Broadcast settings change
+        await sio.emit(
+            "room_settings_updated",
+            {
+                "room_name": room_name,
+                "slow_mode_enabled": room.slow_mode_enabled,
+                "slow_mode_interval": room.slow_mode_interval,
+            },
+        )
+
+        return {
+            "slow_mode_enabled": room.slow_mode_enabled,
+            "slow_mode_interval": room.slow_mode_interval,
+        }
+
+    except HTTPException:
+        raise
+    except Exception as e:
+        logger.error(f"❌ Failed to update room settings: {e}")
+        raise HTTPException(status_code=500, detail=str(e))
+
+
+@api.get("/rooms/{room_name}/settings")
+async def get_room_settings(
+    room_name: str,
+    current_user: User = Depends(get_current_user),
+    session: AsyncSession = Depends(get_session),
+):
+    """Get room settings"""
+    try:
+        result = await session.execute(select(Room).where(Room.name == room_name))
+        room = result.scalar_one_or_none()
+
+        if not room:
+            raise HTTPException(status_code=404, detail="Room not found")
+
+        return {
+            "slow_mode_enabled": room.slow_mode_enabled,
+            "slow_mode_interval": room.slow_mode_interval,
+            "is_owner": room.created_by == current_user.id,
+        }
+
+    except HTTPException:
+        raise
+    except Exception as e:
+        logger.error(f"❌ Failed to get room settings: {e}")
+        raise HTTPException(status_code=500, detail=str(e))
 
 
 @api.post("/rooms/members/add")
@@ -755,6 +840,153 @@ async def get_room_members(
         raise HTTPException(status_code=500, detail=str(e))
 
 
+@api.post("/rooms/{room_name}/avatar")
+async def upload_room_avatar(
+    room_name: str,
+    file: UploadFile = File(...),
+    current_user: User = Depends(get_current_user),
+    session: AsyncSession = Depends(get_session),
+):
+    """Upload room avatar (any member can change it)"""
+    try:
+        # Get room
+        room_result = await session.execute(select(Room).where(Room.name == room_name))
+        room = room_result.scalar_one_or_none()
+
+        if not room:
+            raise HTTPException(status_code=404, detail="Room not found")
+
+        # Check if DM (DMs can't have custom avatars)
+        if room.room_type == "dm":
+            raise HTTPException(status_code=400, detail="Cannot change avatar for DMs")
+
+        # Check if user is a member
+        member_result = await session.execute(
+            select(RoomMember).where(
+                and_(
+                    RoomMember.room_id == room.id, RoomMember.user_id == current_user.id
+                )
+            )
+        )
+        member = member_result.scalar_one_or_none()
+
+        if not member:
+            raise HTTPException(
+                status_code=403, detail="You are not a member of this room"
+            )
+
+        # Validate file type
+        if file.content_type not in ALLOWED_IMAGE_TYPES:
+            raise HTTPException(
+                status_code=400,
+                detail="Avatar must be an image (jpeg, png, gif, or webp)",
+            )
+
+        # Read file
+        content = await file.read()
+        file_size = len(content)
+
+        # Validate size (2MB for avatars)
+        max_size = 2 * 1024 * 1024
+        if file_size > max_size:
+            raise HTTPException(
+                status_code=400, detail="Avatar too large. Maximum size: 2MB"
+            )
+
+        # Process image
+        image = Image.open(io.BytesIO(content))
+
+        # Crop to square
+        width, height = image.size
+        size = min(width, height)
+        left = (width - size) // 2
+        top = (height - size) // 2
+        right = left + size
+        bottom = top + size
+        image = image.crop((left, top, right, bottom))
+
+        # Resize to 200x200
+        image = image.resize((200, 200), Image.Resampling.LANCZOS)
+
+        # Convert RGBA to RGB if needed
+        if image.mode in ("RGBA", "LA", "P"):
+            background = Image.new("RGB", image.size, (255, 255, 255))
+            if image.mode == "P":
+                image = image.convert("RGBA")
+            if image.mode in ("RGBA", "LA"):
+                background.paste(image, mask=image.split()[-1])
+            else:
+                background.paste(image)
+            image = background
+        elif image.mode != "RGB":
+            image = image.convert("RGB")
+
+        # Save
+        unique_filename = f"room_avatar_{room.name}_{uuid.uuid4().hex}.jpg"
+        avatar_path = AVATARS_DIR / unique_filename
+
+        image.save(avatar_path, "JPEG", quality=90)
+
+        # Update room
+        old_avatar = room.avatar_url
+        room.avatar_url = f"/api/avatars/{unique_filename}"
+        await session.commit()
+
+        logger.info(f"🖼️ {current_user.username} updated avatar for room {room_name}")
+
+        # Create system message
+        system_message = Message(
+            content=f"{current_user.username} changed the room avatar",
+            sender_id=current_user.id,
+            room=room_name,
+            message_type="system.avatar_changed",
+        )
+        session.add(system_message)
+        await session.commit()
+        await session.refresh(system_message)
+
+        # Broadcast system message
+        await sio.emit(
+            "new_message",
+            {
+                "id": system_message.id,
+                "content": system_message.content,
+                "sender_id": current_user.id,
+                "sender_username": current_user.username,
+                "timestamp": system_message.timestamp.isoformat(),
+                "room": room_name,
+                "message_type": "system.avatar_changed",
+                "is_edited": False,
+                "status": "sent",
+            },
+        )
+
+        # Broadcast avatar update
+        await sio.emit(
+            "room_avatar_updated",
+            {
+                "room_name": room_name,
+                "avatar_url": room.avatar_url,
+                "updated_by": current_user.username,
+            },
+        )
+
+        # Delete old avatar file if exists
+        if old_avatar and old_avatar.startswith("/api/avatars/"):
+            old_file = AVATARS_DIR / old_avatar.split("/")[-1]
+            if old_file.exists():
+                old_file.unlink()
+
+        return {"avatar_url": room.avatar_url, "message": "Avatar updated successfully"}
+
+    except HTTPException:
+        raise
+    except Exception as e:
+        logger.error(f"❌ Failed to upload room avatar: {e}")
+        logger.exception(e)
+        raise HTTPException(status_code=500, detail=str(e))
+
+
 @api.post("/rooms/dm")
 async def create_dm(
     dm_data: DMCreate,
@@ -870,8 +1102,111 @@ async def toggle_room_mute(
         raise HTTPException(status_code=500, detail="Failed to toggle mute")
 
 
-from sqlalchemy import func, and_, or_
-from datetime import datetime, timedelta
+@api.put("/rooms/{room_name}/display-name")
+async def update_room_display_name(
+    room_name: str,
+    data: UpdateRoomDisplayName,
+    current_user: User = Depends(get_current_user),
+    session: AsyncSession = Depends(get_session),
+):
+    """Update room display name (any member can change it)"""
+    try:
+        # Get room
+        room_result = await session.execute(select(Room).where(Room.name == room_name))
+        room = room_result.scalar_one_or_none()
+
+        if not room:
+            raise HTTPException(status_code=404, detail="Room not found")
+
+        # Check if DM (DMs can't have custom display names)
+        if room.room_type == "dm":
+            raise HTTPException(
+                status_code=400, detail="Cannot change display name for DMs"
+            )
+
+        # Check if user is a member
+        member_result = await session.execute(
+            select(RoomMember).where(
+                and_(
+                    RoomMember.room_id == room.id, RoomMember.user_id == current_user.id
+                )
+            )
+        )
+        member = member_result.scalar_one_or_none()
+
+        if not member:
+            raise HTTPException(
+                status_code=403, detail="You are not a member of this room"
+            )
+
+        # Validate display name
+        new_name = data.display_name.strip()
+        if not new_name:
+            raise HTTPException(status_code=400, detail="Display name cannot be empty")
+
+        if len(new_name) > 100:
+            raise HTTPException(
+                status_code=400, detail="Display name too long (max 100 characters)"
+            )
+
+        old_name = room.display_name or room.name
+
+        # Update room
+        room.display_name = new_name
+        await session.commit()
+
+        logger.info(
+            f"✏️ {current_user.username} changed display name for room {room_name}: '{old_name}' → '{new_name}'"
+        )
+
+        # Create system message
+        system_message = Message(
+            content=f"{current_user.username} changed the room name to '{new_name}'",
+            sender_id=current_user.id,
+            room=room_name,
+            message_type="system.name_changed",
+        )
+        session.add(system_message)
+        await session.commit()
+        await session.refresh(system_message)
+
+        # Broadcast system message
+        await sio.emit(
+            "new_message",
+            {
+                "id": system_message.id,
+                "content": system_message.content,
+                "sender_id": current_user.id,
+                "sender_username": current_user.username,
+                "timestamp": system_message.timestamp.isoformat(),
+                "room": room_name,
+                "message_type": "system.name_changed",
+                "is_edited": False,
+                "status": "sent",
+            },
+        )
+
+        # Broadcast display name update
+        await sio.emit(
+            "room_display_name_updated",
+            {
+                "room_name": room_name,
+                "display_name": new_name,
+                "updated_by": current_user.username,
+            },
+        )
+
+        return {
+            "display_name": new_name,
+            "message": "Display name updated successfully",
+        }
+
+    except HTTPException:
+        raise
+    except Exception as e:
+        logger.error(f"❌ Failed to update room display name: {e}")
+        logger.exception(e)
+        raise HTTPException(status_code=500, detail=str(e))
 
 
 @api.get("/stats/activity")
@@ -1777,6 +2112,44 @@ async def send_message(sid, data):
         logger.warning(f"❌ User not found for sid: {sid}")
         return
 
+    room_name = data.get("room", "general")
+    # Check slow mode
+    from database import async_session_maker
+
+    async with async_session_maker() as session:
+        room_result = await session.execute(select(Room).where(Room.name == room_name))
+        room = room_result.scalar_one_or_none()
+
+        if room and room.slow_mode_enabled:
+            # Check if user is room owner (owner exempt from slow mode)
+            is_owner = room.created_by == user_data["user_id"]
+
+            if not is_owner:
+                # Check last message time
+                user_room_key = (user_data["user_id"], room_name)
+                last_message_time = user_last_message_time.get(user_room_key)
+
+                if last_message_time:
+                    time_since_last = (
+                        datetime.now(timezone.utc) - last_message_time
+                    ).total_seconds()
+
+                    if time_since_last < room.slow_mode_interval:
+                        remaining = int(room.slow_mode_interval - time_since_last)
+                        await sio.emit(
+                            "slow_mode_limit",
+                            {
+                                "room": room_name,
+                                "remaining_seconds": remaining,
+                                "interval": room.slow_mode_interval,
+                            },
+                            room=sid,
+                        )
+                        return
+
+                # Update last message time
+                user_last_message_time[user_room_key] = datetime.now(timezone.utc)
+
     message_content = data.get("message", "")
     message_type = data.get("message_type", "text")
     voice_memo_url = data.get("voice_memo_url")
@@ -1796,8 +2169,6 @@ async def send_message(sid, data):
         encrypted_content = encrypt_message(message_content)
     else:
         encrypted_content = message_content
-
-    from database import async_session_maker
 
     async with async_session_maker() as session:
 

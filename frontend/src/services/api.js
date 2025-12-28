@@ -124,6 +124,17 @@ export const uploadAvatar = imageFile => {
   })
 }
 
+export const uploadRoomAvatar = (roomName, file) => {
+  const formData = new FormData()
+  formData.append('file', file)
+
+  return api.post(`/rooms/${roomName}/avatar`, formData, {
+    headers: {
+      'Content-Type': 'multipart/form-data'
+    }
+  })
+}
+
 export const uploadMedia = (room, file) => {
   const formData = new FormData()
   formData.append('file', file)
@@ -134,6 +145,20 @@ export const uploadMedia = (room, file) => {
     headers: {
       'Content-Type': 'multipart/form-data'
     }
+  })
+}
+
+export const getRoomSettings = roomName => {
+  return api.get(`/rooms/${roomName}/settings`)
+}
+
+export const updateRoomSettings = (roomName, settings) => {
+  return api.put(`/rooms/${roomName}/settings`, settings)
+}
+
+export const updateRoomDisplayName = (roomName, displayName) => {
+  return api.put(`/rooms/${roomName}/display-name`, {
+    display_name: displayName
   })
 }
 

@@ -89,7 +89,6 @@
 }
 
 .stat-card:hover {
-  transform: translateY(-4px);
   box-shadow: 0 4px 12px rgba(0, 0, 0, 0.15);
 }
 
@@ -271,7 +270,6 @@
 
 .action-btn.primary:hover,
 .action-btn.secondary:hover:not(:disabled) {
-  transform: translateY(-2px);
   background: var(--bg-elevated);
 }
 
@@ -392,5 +390,155 @@
 @media (max-width: 768px) {
   .action-btn span {
     display: inline; /* Show text on buttons */
+  }
+}
+
+@media (max-width: 380px) {
+  .welcome-page .mobile-only {
+    display: block;
+  }
+
+  .welcome-page {
+    padding: 0.5rem;
+  }
+
+  .welcome-header {
+    margin: 0;
+  }
+
+  .activity-item {
+    padding: 0.5rem 0.5rem;
+  }
+
+  .activity-item svg {
+    width: 16px;
+    height: 16px;
+  }
+
+  .activity-item span {
+    font-size: 0.75rem;
+  }
+
+  .welcome-header h1 {
+    font-size: 1rem;
+  }
+
+  .activity-section h2 {
+    padding: 0;
+    margin-bottom: 0.5rem;
+    font-size: 1rem;
+  }
+
+  .activity-section {
+    padding: 0.5rem;
+    margin-bottom: 0.5rem;
+  }
+
+  .activity-stats {
+    flex-direction: column;
+    gap: 0.25rem;
+  }
+
+  .stats-grid {
+    grid-template-columns: 1fr 1fr;
+    gap: 0.25rem;
+    margin-bottom: 0.5rem;
+  }
+
+  .stat-card {
+    padding: 0.25rem;
+    justify-content: center;
+    gap: 0.25rem;
+  }
+
+  .stat-icon {
+    width: 24px;
+    height: 24px;
+  }
+
+  .stat-icon svg {
+    width: 16px;
+    height: 16px;
+  }
+
+  .stat-content {
+    display: flex;
+    flex-direction: row;
+    justify-content: center;
+    align-items: center;
+    gap: 0.5rem;
+  }
+
+  .stat-label {
+    font-size: 0.65rem;
+  }
+
+  .stat-value {
+    font-size: 0.75rem;
+    margin-bottom: 0;
+  }
+
+  .action-buttons {
+    flex-direction: column;
+  }
+
+  .quick-actions h2 {
+    font-size: 1rem;
+  }
+
+  .unread-rooms-section h2 {
+    font-size: 1rem;
+    margin-bottom: 0.5rem;
+  }
+
+  .unread-room-card {
+    padding: 0.5rem;
+  }
+
+  .unread-room-badge {
+    width: 40px;
+    height: 15px;
+    padding: 0.25rem 0.5rem;
+  }
+
+  .unread-room-name {
+    font-size: 0.75rem;
+  }
+
+  .unread-rooms-grid {
+    grid-template-columns: 1fr 1fr;
+    gap: 0.25rem;
+  }
+
+  .unread-rooms-section {
+    margin-bottom: 0.5rem;
+  }
+
+  .unread-room-preview {
+    font-size: 0.65rem;
+  }
+
+  .action-buttons {
+    flex-direction: row;
+  }
+
+  .action-btn {
+    padding: 0.5rem 0.75rem;
+    font-weight: 300;
+    font-size: 0.75rem;
+  }
+
+  .welcome-page .mobile-menu-btn {
+    color: var(--text-primary);
+    margin: auto;
+    margin-top: 1rem;
+    display: flex;
+    gap: 1rem;
+    background: var(--bg-gradient);
+    justify-items: center;
+    align-items: center;
+    border-radius: 10px;
+    padding: 0.5rem 1rem;
+    font-size: 1.5rem;
   }
 }

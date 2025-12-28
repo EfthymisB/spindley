@@ -105,7 +105,7 @@ class ReadReceipt(Base):
     id = Column(Integer, primary_key=True, index=True)
     user_id = Column(Integer, ForeignKey("users.id"), nullable=False)
     message_id = Column(Integer, ForeignKey("messages.id"), nullable=False)
-    read_at = Column(DateTime, default=datetime.utcnow)
+    read_at = Column(DateTime, default=datetime.now(timezone.utc))
 
     user = relationship("User", back_populates="read_receipts")
     message = relationship("Message", back_populates="read_receipts")
@@ -122,14 +122,20 @@ class Room(Base):
     __tablename__ = "rooms"
     id = Column(Integer, primary_key=True, index=True)
     name = Column(String(100), nullable=False)
+    display_name = Column(String(100), nullable=True)
     room_type = Column(String(20), nullable=False)  # 'group', 'dm'
     created_by = Column(Integer, ForeignKey("users.id"))
-    created_at = Column(DateTime, default=datetime.utcnow)
+    created_at = Column(DateTime, default=datetime.now(timezone.utc))
     last_message_id = Column(Integer, ForeignKey("messages.id"), nullable=True)
     last_message = relationship(
         "Message", foreign_keys=[last_message_id], post_update=True
     )
+    slow_mode_enabled = Column(Boolean, default=False)
+    slow_mode_interval = Column(Integer, default=5)
+    avatar_url = Column(String(255), nullable=True)
+
     members = relationship("RoomMember", back_populates="room")
+    creator = relationship("User", foreign_keys=[created_by])
 
 
 class RoomMember(Base):
@@ -139,7 +145,7 @@ class RoomMember(Base):
     id = Column(Integer, primary_key=True, index=True)
     room_id = Column(Integer, ForeignKey("rooms.id"), nullable=False)
     user_id = Column(Integer, ForeignKey("users.id"), nullable=False)
-    joined_at = Column(DateTime, default=datetime.utcnow)
+    joined_at = Column(DateTime, default=datetime.now(timezone.utc))
     last_read_message_id = Column(Integer, ForeignKey("messages.id"), nullable=True)
 
     notifications_muted = Column(Boolean, default=False)

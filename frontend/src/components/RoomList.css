@@ -41,11 +41,12 @@
   display: flex;
   justify-content: space-between;
   align-items: center;
-  padding: 0.5rem;
+  padding: 0.25rem;
   gap: 0.5rem;
   cursor: pointer;
   transition: background 0.2s;
-  border-left: 3px solid var(--border-subtle);
+  border-radius: 15px;
+  /* border-left: 3px solid var(--border-subtle); */
 }
 
 .room-item:hover {
@@ -63,6 +64,7 @@
   display: flex;
   flex-direction: column;
   gap: 0.25rem;
+  padding-right: 0.25rem;
 }
 
 .room-header {
@@ -72,12 +74,13 @@
   gap: 0.5rem;
 }
 
-.room-name {
+.room-item .room-name {
   font-weight: 600;
   font-size: 0.95rem;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
+  padding: 0;
 }
 
 .room-timestamp {
@@ -250,6 +253,9 @@
   flex: 1 1 auto;
   overflow-y: auto;
   min-height: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
 }
 
 /* Scrollbar styling */

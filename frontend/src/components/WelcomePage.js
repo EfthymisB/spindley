@@ -78,7 +78,7 @@ function WelcomePage ({ username, stats, onRoomSelect, rooms }) {
           </div>
 
           {/* Mentions */}
-          <div className='stat-card highlight'>
+          <div className='stat-card '>
             <div className='stat-icon'>
               <AtSign size={32} />
             </div>

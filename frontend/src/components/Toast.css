@@ -60,3 +60,14 @@
 .toast-close:hover {
   background: var(--bg-elevated);
 }
+
+@media (max-width: 768px) {
+  .toast {
+    padding: 0.5rem 0.75rem;
+    max-width: 80vw;
+  }
+
+  .toast-message {
+    font-size: 0.75rem;
+  }
+}

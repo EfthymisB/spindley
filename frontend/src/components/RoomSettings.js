@@ -1,28 +1,73 @@
-import React, { useState, useEffect } from 'react'
-import { X, UserPlus, UserMinus, Crown } from 'lucide-react'
+import React, { useState, useEffect, useRef } from 'react'
 import {
-  getRoomMembers,
+  X,
+  UserPlus,
+  UserMinus,
+  Crown,
+  Camera,
+  Clock,
+  Edit2,
+  Check
+} from 'lucide-react'
+import {
   addUserToRoom,
-  removeUserFromRoom
+  getRoomMembers,
+  getRoomSettings,
+  removeUserFromRoom,
+  updateRoomDisplayName,
+  updateRoomSettings,
+  uploadRoomAvatar
 } from '../services/api'
 import Avatar from './Avatar'
 import './RoomSettings.css'
 
-function RoomSettings ({ roomName, roomType, allUsers, onClose }) {
+function RoomSettings ({
+  roomData,
+  allUsers,
+  onClose,
+  onAvatarUpdate,
+  onDisplayNameUpdate
+}) {
   const [members, setMembers] = useState([])
   const [isOwner, setIsOwner] = useState(false)
   const [loading, setLoading] = useState(true)
   const [addingUser, setAddingUser] = useState(false)
   const [selectedUser, setSelectedUser] = useState('')
+  const [slowModeEnabled, setSlowModeEnabled] = useState(false)
+  const [slowModeInterval, setSlowModeInterval] = useState(5)
+  const [uploadingAvatar, setUploadingAvatar] = useState(false)
+  const [editingName, setEditingName] = useState(false)
+  const [newDisplayName, setNewDisplayName] = useState(
+    roomData.display_name || roomData.name
+  )
+  const [updatingName, setUpdatingName] = useState(false)
+
+  const avatarInputRef = useRef(null)
+  const nameInputRef = useRef(null)
+
+  const isDevelopment = window.location.hostname === 'localhost'
+  const apiBaseUrl = isDevelopment ? 'http://localhost:8000' : ''
 
   useEffect(() => {
     loadMembers()
-  }, [roomName])
+    loadSettings()
+  }, [roomData])
+
+  useEffect(() => {
+    setNewDisplayName(roomData.display_name || roomData.name)
+  }, [roomData.display_name, roomData.name])
+
+  useEffect(() => {
+    if (editingName && nameInputRef.current) {
+      nameInputRef.current.focus()
+      nameInputRef.current.select()
+    }
+  }, [editingName])
 
   const loadMembers = async () => {
     try {
       setLoading(true)
-      const response = await getRoomMembers(roomName)
+      const response = await getRoomMembers(roomData.name)
       setMembers(response.data.members)
       setIsOwner(response.data.is_owner)
     } catch (err) {
@@ -33,11 +78,46 @@ function RoomSettings ({ roomName, roomType, allUsers, onClose }) {
     }
   }
 
+  const loadSettings = async () => {
+    try {
+      const response = await getRoomSettings(roomData.name)
+      setSlowModeEnabled(response.data.slow_mode_enabled)
+      setSlowModeInterval(response.data.slow_mode_interval)
+      setIsOwner(response.data.is_owner)
+    } catch (err) {
+      console.error('Failed to load settings:', err)
+    }
+  }
+
+  const handleSlowModeToggle = async () => {
+    try {
+      await updateRoomSettings(roomData.name, {
+        slow_mode_enabled: !slowModeEnabled
+      })
+      setSlowModeEnabled(!slowModeEnabled)
+    } catch (err) {
+      console.error('Failed to update slow mode:', err)
+      alert(err.response?.data?.detail || 'Failed to update slow mode')
+    }
+  }
+
+  const handleSlowModeIntervalChange = async newInterval => {
+    try {
+      await updateRoomSettings(roomData.name, {
+        slow_mode_interval: newInterval
+      })
+      setSlowModeInterval(newInterval)
+    } catch (err) {
+      console.error('Failed to update interval:', err)
+      alert(err.response?.data?.detail || 'Failed to update interval')
+    }
+  }
+
   const handleAddUser = async () => {
     if (!selectedUser) return
 
     try {
-      await addUserToRoom(roomName, selectedUser)
+      await addUserToRoom(roomData.name, selectedUser)
       setAddingUser(false)
       setSelectedUser('')
       loadMembers()
@@ -52,11 +132,96 @@ function RoomSettings ({ roomName, roomType, allUsers, onClose }) {
     if (!confirm) return
 
     try {
-      await removeUserFromRoom(roomName, username)
+      await removeUserFromRoom(roomData.name, username)
       loadMembers()
     } catch (err) {
       console.error('Failed to remove user:', err)
       alert(err.response?.data?.detail || 'Failed to remove user')
+    }
+  }
+
+  const handleAvatarChange = async e => {
+    const file = e.target.files[0]
+    if (!file) return
+
+    // Validate
+    if (!file.type.startsWith('image/')) {
+      alert('Please select an image file')
+      return
+    }
+
+    if (file.size > 2 * 1024 * 1024) {
+      alert('Image too large. Maximum size: 2MB')
+      return
+    }
+
+    setUploadingAvatar(true)
+    try {
+      const response = await uploadRoomAvatar(roomData.name, file)
+
+      // Update UI
+      if (onAvatarUpdate) {
+        onAvatarUpdate(roomData.name, response.data.avatar_url)
+      }
+
+      roomData.avatar_url = response.data.avatar_url
+
+      alert('Room avatar updated!')
+    } catch (err) {
+      console.error('Failed to upload avatar:', err)
+      alert(err.response?.data?.detail || 'Failed to upload avatar')
+    } finally {
+      setUploadingAvatar(false)
+      e.target.value = ''
+    }
+  }
+
+  const handleDisplayNameSave = async () => {
+    const trimmedName = newDisplayName.trim()
+
+    if (!trimmedName) {
+      alert('Display name cannot be empty')
+      return
+    }
+
+    if (trimmedName === (roomData.display_name || roomData.name)) {
+      setEditingName(false)
+      return
+    }
+
+    setUpdatingName(true)
+    try {
+      console.log(
+        '📥 Updating display name...from',
+        roomData.display_name,
+        'to',
+        trimmedName
+      )
+      const response = await updateRoomDisplayName(roomData.name, trimmedName)
+
+      if (onDisplayNameUpdate) {
+        onDisplayNameUpdate(roomData.name, response.data.display_name)
+      }
+
+      setEditingName(false)
+    } catch (err) {
+      console.error('Failed to update display name:', err)
+      alert(err.response?.data?.detail || 'Failed to update display name')
+    } finally {
+      setUpdatingName(false)
+    }
+  }
+
+  const handleDisplayNameCancel = () => {
+    setNewDisplayName(roomData.display_name || roomData.name)
+    setEditingName(false)
+  }
+
+  const handleDisplayNameKeyPress = e => {
+    if (e.key === 'Enter') {
+      handleDisplayNameSave()
+    } else if (e.key === 'Escape') {
+      handleDisplayNameCancel()
     }
   }
 
@@ -65,7 +230,7 @@ function RoomSettings ({ roomName, roomType, allUsers, onClose }) {
     user => !members.find(m => m.username === user.username)
   )
 
-  if (roomType === 'dm') {
+  if (roomData.room_type === 'dm') {
     return (
       <div className='room-settings-overlay' onClick={onClose}>
         <div className='room-settings-modal' onClick={e => e.stopPropagation()}>
@@ -87,7 +252,7 @@ function RoomSettings ({ roomName, roomType, allUsers, onClose }) {
     <div className='room-settings-overlay' onClick={onClose}>
       <div className='room-settings-modal' onClick={e => e.stopPropagation()}>
         <div className='room-settings-header'>
-          <h2>Room Settings: {roomName}</h2>
+          <h2>Room Settings: {roomData.name}</h2>
           <button onClick={onClose}>
             <X size={24} />
           </button>
@@ -98,6 +263,184 @@ function RoomSettings ({ roomName, roomType, allUsers, onClose }) {
             <div className='loading'>Loading members...</div>
           ) : (
             <>
+              {/* Room Info Section - only for non-DM rooms */}
+              {roomData.room_type !== 'dm' && (
+                <div className='settings-section room-info-section'>
+                  {/* Avatar */}
+                  <div className='room-info-header'>
+                    <div className='avatar-upload-section'>
+                      <div className='current-avatar'>
+                        {roomData.avatar_url ? (
+                          <img
+                            src={`${apiBaseUrl}${roomData.avatar_url}`}
+                            alt={roomData.name}
+                          />
+                        ) : (
+                          <Avatar
+                            username={roomData.display_name || roomData.name}
+                            size={80}
+                          />
+                        )}
+                      </div>
+
+                      <button
+                        className='upload-avatar-btn'
+                        onClick={() => avatarInputRef.current?.click()}
+                        disabled={uploadingAvatar}
+                      >
+                        <Camera size={18} />
+                        {uploadingAvatar ? 'Uploading...' : 'Change Avatar'}
+                      </button>
+
+                      <input
+                        ref={avatarInputRef}
+                        type='file'
+                        accept='image/*'
+                        onChange={handleAvatarChange}
+                        style={{ display: 'none' }}
+                      />
+                    </div>
+                  </div>
+
+                  {/* Display Name */}
+                  <div className='room-display-name-section'>
+                    <label>Room Name</label>
+                    {editingName ? (
+                      <div className='name-edit-container'>
+                        <input
+                          ref={nameInputRef}
+                          type='text'
+                          value={newDisplayName}
+                          onChange={e => setNewDisplayName(e.target.value)}
+                          onKeyDown={handleDisplayNameKeyPress}
+                          disabled={updatingName}
+                          maxLength={100}
+                          className='name-edit-input'
+                        />
+                        <div className='name-edit-actions'>
+                          <button
+                            onClick={handleDisplayNameSave}
+                            disabled={updatingName}
+                            className='name-save-btn'
+                            title='Save'
+                          >
+                            <Check size={18} />
+                          </button>
+                          <button
+                            onClick={handleDisplayNameCancel}
+                            disabled={updatingName}
+                            className='name-cancel-btn'
+                            title='Cancel'
+                          >
+                            <X size={18} />
+                          </button>
+                        </div>
+                      </div>
+                    ) : (
+                      <div className='name-display-container'>
+                        <h3>{roomData.display_name || roomData.name}</h3>
+                        <button
+                          onClick={() => setEditingName(true)}
+                          className='name-edit-btn'
+                          title='Edit name'
+                        >
+                          <Edit2 size={18} />
+                        </button>
+                      </div>
+                    )}
+                    <p className='settings-description'>
+                      Any member can change the room name
+                    </p>
+                  </div>
+                </div>
+              )}
+
+              {/* {roomData.room_type !== 'dm' && (
+                <div className='settings-section'>
+                  <h3>
+                    <Camera size={20} /> Room Avatar
+                  </h3>
+                  <p className='settings-description'>
+                    Any member can change the room avatar
+                  </p>
+
+                  <div className='avatar-upload-section'>
+                    <div className='current-avatar'>
+                      {roomData.avatar_url ? (
+                        <img
+                          src={`${apiBaseUrl}${roomData.avatar_url}`}
+                          alt={roomData.name}
+                        />
+                      ) : (
+                        <Avatar username={roomData.name} size={80} />
+                      )}
+                    </div>
+
+                    <button
+                      className='upload-avatar-btn'
+                      onClick={() => avatarInputRef.current?.click()}
+                      disabled={uploadingAvatar}
+                    >
+                      <Camera size={18} />
+                      {uploadingAvatar ? 'Uploading...' : 'Change Avatar'}
+                    </button>
+
+                    <input
+                      ref={avatarInputRef}
+                      type='file'
+                      accept='image/*'
+                      onChange={handleAvatarChange}
+                      style={{ display: 'none' }}
+                    />
+                  </div>
+                </div>
+              )} */}
+
+              {/* Slow Mode Settings */}
+
+              {isOwner && roomData.room_type !== 'dm' && (
+                <div className='settings-section'>
+                  <h3>
+                    <Clock size={20} /> Slow Mode
+                  </h3>
+                  <p className='settings-description'>
+                    Limit how often members can send messages
+                  </p>
+
+                  <div className='slow-mode-toggle'>
+                    <label className='toggle-switch'>
+                      <input
+                        type='checkbox'
+                        checked={slowModeEnabled}
+                        onChange={handleSlowModeToggle}
+                      />
+                      <span className='toggle-slider'></span>
+                    </label>
+                    <span>{slowModeEnabled ? 'Enabled' : 'Disabled'}</span>
+                  </div>
+
+                  {slowModeEnabled && (
+                    <div className='slow-mode-interval'>
+                      <label>Message interval (seconds)</label>
+                      <select
+                        value={slowModeInterval}
+                        onChange={e =>
+                          handleSlowModeIntervalChange(parseInt(e.target.value))
+                        }
+                      >
+                        <option value={5}>5 seconds</option>
+                        <option value={10}>10 seconds</option>
+                        <option value={30}>30 seconds</option>
+                        <option value={60}>1 minute</option>
+                        <option value={300}>5 minutes</option>
+                        <option value={600}>10 minutes</option>
+                        <option value={3600}>1 hour</option>
+                      </select>
+                    </div>
+                  )}
+                </div>
+              )}
+
               <div className='members-section'>
                 <h3>Members ({members.length})</h3>
 

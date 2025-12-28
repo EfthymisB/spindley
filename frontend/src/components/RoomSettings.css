@@ -269,3 +269,354 @@
 .expand-input-actions-btn.expanded {
   rotate: 45deg;
 }
+
+.settings-section {
+  background: var(--bg-elevated);
+  padding: 1.5rem;
+  border-radius: 8px;
+  margin-bottom: 1.5rem;
+  border: 1px solid var(--border-strong);
+}
+
+.settings-section h3 {
+  margin-top: 0;
+  margin-bottom: 0.5rem;
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  color: var(--text-primary);
+}
+
+.settings-description {
+  color: var(--text-secondary);
+  font-size: 0.9rem;
+  margin-bottom: 1rem;
+}
+
+.slow-mode-toggle {
+  display: flex;
+  align-items: center;
+  gap: 1rem;
+  margin-bottom: 1rem;
+}
+
+.toggle-switch {
+  position: relative;
+  display: inline-block;
+  width: 50px;
+  height: 24px;
+}
+
+.toggle-switch input {
+  opacity: 0;
+  width: 0;
+  height: 0;
+}
+
+.toggle-slider {
+  position: absolute;
+  cursor: pointer;
+  top: 0;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  background-color: var(--text-muted);
+  transition: 0.4s;
+  border-radius: 24px;
+}
+
+.toggle-slider:before {
+  position: absolute;
+  content: "";
+  height: 18px;
+  width: 18px;
+  left: 3px;
+  bottom: 3px;
+  background-color: var(--text-primary);
+  transition: 0.4s;
+  border-radius: 50%;
+}
+
+input:checked + .toggle-slider {
+  background-color: #667eea;
+}
+
+input:checked + .toggle-slider:before {
+  transform: translateX(26px);
+}
+
+.slow-mode-interval {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+}
+
+.slow-mode-interval label {
+  font-size: 0.9rem;
+  font-weight: 600;
+  color: var(--text-secondary);
+}
+
+.slow-mode-interval select {
+  padding: 0.5rem;
+  border: 1px solid var(--border-strong);
+  border-radius: 6px;
+  font-size: 0.9rem;
+  background: var(--bg-accent);
+  color: var(--text-primary);
+}
+
+/* Upload avatar section */
+
+.avatar-upload-section {
+  display: flex;
+  align-items: center;
+  gap: 1.5rem;
+  padding: 1rem;
+  background: var(--bg-surface);
+  border-radius: 8px;
+}
+
+.current-avatar {
+  width: 80px;
+  height: 80px;
+  border-radius: 50%;
+  overflow: hidden;
+  border: 3px solid var(--border-strong);
+}
+
+.current-avatar img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.upload-avatar-btn {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  padding: 0.75rem 1.5rem;
+  background: #667eea;
+  color: white;
+  border: none;
+  border-radius: 8px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: all 0.2s;
+}
+
+.upload-avatar-btn:hover:not(:disabled) {
+  background: #5568d3;
+  transform: translateY(-2px);
+}
+
+.upload-avatar-btn:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
+}
+
+/*  */
+
+.room-info-section {
+  background: var(--bg-elevated);
+  padding: 1rem;
+  border-radius: 12px;
+  margin-bottom: 1.5rem;
+  border: 1px solid var(--border-strong);
+}
+
+.room-info-header {
+  margin-bottom: 1.5rem;
+}
+
+.avatar-upload-section {
+  display: flex;
+  align-items: center;
+  gap: 1.5rem;
+  padding: 1rem;
+  background: none;
+  border-radius: 8px;
+}
+
+.current-avatar {
+  width: 120px;
+  height: 120px;
+  border-radius: 50%;
+  overflow: hidden;
+  border: 3px solid var(--border-strong);
+  flex-shrink: 0;
+}
+
+.current-avatar img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.upload-avatar-btn {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  padding: 0.75rem 1.5rem;
+  background: #667eea;
+  color: var(--text-primary);
+  border: none;
+  border-radius: 8px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: all 0.2s;
+  white-space: nowrap;
+}
+
+.upload-avatar-btn:hover:not(:disabled) {
+  background: #5568d3;
+}
+
+.upload-avatar-btn:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
+}
+
+.room-display-name-section {
+  margin-top: 1.5rem;
+}
+
+.room-display-name-section > label {
+  display: block;
+  font-size: 0.9rem;
+  font-weight: 600;
+  color: var(--text-primary);
+  margin-bottom: 0.5rem;
+}
+
+.name-display-container {
+  display: flex;
+  align-items: center;
+  gap: 1rem;
+  padding: 0.75rem;
+  background: var(--bg-accent);
+  border-radius: 8px;
+  margin-bottom: 0.5rem;
+}
+
+.name-display-container h3 {
+  margin: 0;
+  flex: 1;
+  color: var(--text-primary);
+  font-size: 1.25rem;
+}
+
+.name-edit-btn {
+  background: none;
+  border: none;
+  padding: 0.5rem;
+  cursor: pointer;
+  color: var(--text-primary);
+  border-radius: 6px;
+  transition: all 0.2s;
+}
+
+.name-edit-btn:hover {
+  background: rgba(102, 126, 234, 0.1);
+}
+
+.name-edit-container {
+  display: flex;
+  gap: 0.5rem;
+  margin-bottom: 0.5rem;
+}
+
+.name-edit-input {
+  flex: 1;
+  padding: 0.75rem;
+  border: 2px solid var(--border-strong);
+  border-radius: 8px;
+  font-size: 1rem;
+  font-weight: 600;
+  color: var(--text-primary);
+  background: var(--bg-surface);
+}
+
+.name-edit-input:focus {
+  outline: none;
+  border-color: #5568d3;
+}
+
+.name-edit-actions {
+  display: flex;
+  gap: 0.5rem;
+}
+
+.name-save-btn,
+.name-cancel-btn {
+  padding: 0.75rem;
+  border: none;
+  border-radius: 8px;
+  cursor: pointer;
+  transition: all 0.2s;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.name-save-btn {
+  background: var(--green);
+  color: var(--text-primary);
+}
+
+.name-save-btn:hover:not(:disabled) {
+  background: #229954;
+}
+
+.name-cancel-btn {
+  background: var(--red);
+  color: var(--text-primary);
+}
+
+.name-cancel-btn:hover:not(:disabled) {
+  background: #c0392b;
+}
+
+.name-save-btn:disabled,
+.name-cancel-btn:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
+}
+
+@media (max-width: 768px) {
+  .avatar-upload-section {
+    flex-direction: column;
+    text-align: center;
+  }
+
+  .name-edit-container {
+    flex-direction: column;
+  }
+
+  .name-edit-actions {
+    width: 100%;
+  }
+
+  .name-save-btn,
+  .name-cancel-btn {
+    flex: 1;
+  }
+}
+
+.room-settings-content::-webkit-scrollbar {
+  width: 8px;
+}
+
+.room-settings-content::-webkit-scrollbar-track {
+  background: var(--border-strong);
+  border-radius: 4px;
+}
+
+.room-settings-content::-webkit-scrollbar-thumb {
+  background: var(--text-muted);
+  border-radius: 4px;
+}
+
+.room-settings-content::-webkit-scrollbar-thumb:hover {
+  background: var(--text-secondary);
+}
