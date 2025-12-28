@@ -1,9 +1,12 @@
 import React, { useState, useEffect, useRef, useCallback } from 'react'
 import io from 'socket.io-client'
+import { v4 as uuidv4 } from 'uuid'
 
 import {
   Bell,
   BellOff,
+  Check,
+  CheckCheck,
   Hash,
   LoaderCircle,
   LogOut,
@@ -26,6 +29,7 @@ import {
   getAllUsersStatus,
   getCurrentUser,
   getMessages,
+  markMessagesAsRead,
   markRoomAsRead,
   toggleRoomMute,
   uploadMedia,
@@ -331,15 +335,47 @@ function Chat ({ username, userId, token, onLogout }) {
     const handleNewMessage = data => {
       if (data.room === currentRoom) {
         setMessages(prev => {
+          // Check if this is an optimistic update being confirmed
+          if (data.client_message_id) {
+            // Replace temporary message with real one from server
+            const hasTemp = prev.some(
+              msg => msg.client_message_id === data.client_message_id
+            )
+            if (hasTemp) {
+              return prev.map(msg =>
+                msg.client_message_id === data.client_message_id
+                  ? { ...data, status: 'sent' } // Update with real ID and status
+                  : msg
+              )
+            }
+          }
+
+          // Check if we already have this message (avoid duplicates)
           if (prev.some(msg => msg.id === data.id)) {
             return prev
           }
-          return [...prev, data]
+
+          // Add new message with delivered status (if not from us)
+          return [
+            ...prev,
+            {
+              ...data,
+              status: data.sender_id === userId ? 'sent' : 'delivered'
+            }
+          ]
         })
 
-        markRoomAsRead(currentRoom).catch(err =>
-          console.error('Failed to mark as read:', err)
-        )
+        // Mark as read if we're viewing this room and it's focused
+        if (data.sender_id !== userId && document.hasFocus()) {
+          setTimeout(() => {
+            markMessagesAsRead([data.id])
+          }, 1000) // Mark as read after 1 second
+        } else {
+          // Just mark room as read (updates unread count)
+          markRoomAsRead(currentRoom).catch(err =>
+            console.error('Failed to mark as read:', err)
+          )
+        }
 
         const isMentioned = data.mentioned_user_ids?.includes(userId)
 
@@ -348,7 +384,23 @@ function Chat ({ username, userId, token, onLogout }) {
             playNotificationSound()
           }
         }
+
+        // Scroll to bottom if near bottom
+        setTimeout(() => {
+          const container = messagesContainerRef.current
+          if (container) {
+            const isNearBottom =
+              container.scrollHeight -
+                container.scrollTop -
+                container.clientHeight <
+              100
+            if (isNearBottom) {
+              messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' })
+            }
+          }
+        }, 100)
       } else {
+        // Message in a different room
         if (data.sender_id !== userId) {
           const isMentioned = data.mentioned_user_ids?.includes(userId)
 
@@ -367,6 +419,7 @@ function Chat ({ username, userId, token, onLogout }) {
         }
       }
 
+      // Clear typing indicator for the sender
       setTypingUsers(prev => {
         const roomTyping = prev[data.room] || []
         return {
@@ -375,6 +428,7 @@ function Chat ({ username, userId, token, onLogout }) {
         }
       })
 
+      // Refresh room list for preview update
       if (roomListRef.current) {
         roomListRef.current.loadRooms()
       }
@@ -387,6 +441,50 @@ function Chat ({ username, userId, token, onLogout }) {
       socket.off('new_message', handleNewMessage)
     }
   }, [socket, currentRoom, userId, playNotificationSound, currentRoomMuted])
+
+  // Listen for read receipts
+  useEffect(() => {
+    if (!socket) return
+
+    const handleMessageRead = data => {
+      console.log('Message read:', data)
+
+      // Update message status
+      setMessages(prev =>
+        prev.map(msg => {
+          if (msg.id === data.message_id && msg.sender_id === userId) {
+            return { ...msg, status: 'read' }
+          }
+          return msg
+        })
+      )
+    }
+
+    socket.off('message_read', handleMessageRead)
+    socket.on('message_read', handleMessageRead)
+
+    return () => {
+      socket.off('message_read', handleMessageRead)
+    }
+  }, [socket, userId])
+
+  // Mark messages as read when viewing room
+  useEffect(() => {
+    if (!currentRoom || !messages.length) return
+
+    const unreadMessages = messages
+      .filter(msg => msg.sender_id !== userId && msg.status !== 'read')
+      .map(msg => msg.id)
+      .filter(id => !id.toString().startsWith('temp-'))
+
+    if (unreadMessages.length > 0 && document.hasFocus()) {
+      const timer = setTimeout(() => {
+        markMessagesAsRead(unreadMessages)
+      }, 1000)
+
+      return () => clearTimeout(timer)
+    }
+  }, [messages, currentRoom, userId])
 
   const handleAvatarUpload = async file => {
     try {
@@ -846,42 +944,71 @@ function Chat ({ username, userId, token, onLogout }) {
   }
 
   const sendMessage = async () => {
-    if (inputMessage.trim() && socket) {
-      if (typingTimeoutRef.current) {
-        clearTimeout(typingTimeoutRef.current)
-      }
-      socket.emit('typing', {
-        room: currentRoom,
-        username: username,
-        user_id: userId,
-        is_typing: false
-      })
+    if (!inputMessage.trim() || !socket) return
 
-      if (editingMessage) {
-        try {
-          await editMessage(editingMessage.id, inputMessage)
-          // The socket will broadcast the edit
-          setEditingMessage(null)
-          setInputMessage('')
-        } catch (err) {
-          console.error('Failed to edit message:', err)
-          alert(err.response?.data?.detail || 'Failed to edit message')
-        }
-        return
-      }
-
-      const { text, mentionedUserIds } = parseMentions(inputMessage, allUsers)
-
-      socket.emit('send_message', {
-        message: inputMessage,
-        user_id: userId,
-        room: currentRoom,
-        mentioned_user_ids: mentionedUserIds,
-        reply_to_message_id: replyingTo?.id || null
-      })
-      setInputMessage('')
-      setReplyingTo(null)
+    if (typingTimeoutRef.current) {
+      clearTimeout(typingTimeoutRef.current)
     }
+    socket.emit('typing', {
+      room: currentRoom,
+      username: username,
+      user_id: userId,
+      is_typing: false
+    })
+
+    if (editingMessage) {
+      try {
+        await editMessage(editingMessage.id, inputMessage)
+        // The socket will broadcast the edit
+        setEditingMessage(null)
+        setInputMessage('')
+      } catch (err) {
+        console.error('Failed to edit message:', err)
+        alert(err.response?.data?.detail || 'Failed to edit message')
+      }
+      return
+    }
+
+    // Optimistic update - add message immediately with "sending" status
+    const clientMessageId = uuidv4()
+    const optimisticMessage = {
+      id: `temp-${clientMessageId}`,
+      client_message_id: clientMessageId,
+      content: inputMessage,
+      message: inputMessage,
+      sender_id: userId,
+      sender_username: username,
+      sender_avatar_url: userInfo.avatarUrl,
+      timestamp: new Date().toISOString(),
+      room: currentRoom,
+      message_type: 'text',
+      status: 'sending', // Optimistic status
+      mentioned_user_ids: [],
+      reply_to_message_id: replyingTo?.id || null,
+      reply_to: replyingTo,
+      is_edited: false,
+      edited_at: null
+    }
+    setMessages(prev => [...prev, optimisticMessage])
+    setInputMessage('')
+    setReplyingTo(null)
+
+    setTimeout(() => {
+      messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' })
+    }, 0)
+
+    const { text, mentionedUserIds } = parseMentions(inputMessage, allUsers)
+
+    socket.emit('send_message', {
+      message: inputMessage,
+      user_id: userId,
+      room: currentRoom,
+      mentioned_user_ids: mentionedUserIds,
+      reply_to_message_id: replyingTo?.id || null,
+      client_message_id: clientMessageId
+    })
+    setInputMessage('')
+    setReplyingTo(null)
   }
 
   const handleEditMessage = message => {
@@ -1394,24 +1521,41 @@ function Chat ({ username, userId, token, onLogout }) {
                           )}
                         </div>
                       </div>
-                      {!isSystemMessage(msg) ? (
-                        <>
-                          <MessageActions
-                            message={msg}
-                            currentUserId={userId}
-                            onEdit={handleEditMessage}
-                            onReply={handleReplyToMessage}
-                            onDelete={handleDeleteMessage}
-                          />
-                        </>
-                      ) : null}
-                      <span className='message-timestamp'>
-                        {formatDate(new Date(msg.timestamp))}
-                        {msg.is_edited && (
-                          <span className='message-edited'>(edited)</span>
+                      <div className='message-info-container'>
+                        {/* Show status for own messages */}
+                        {msg.sender_id === userId && !isSystemMessage(msg) && (
+                          <span className='message-status'>
+                            {msg.status === 'sending' && <Send size={16} />}
+                            {msg.status === 'sent' && <Check size={16} />}
+                            {msg.status === 'delivered' && (
+                              <CheckCheck size={16} />
+                            )}
+                            {msg.status === 'read' && (
+                              <span className='read-checkmark'>
+                                <CheckCheck size={16} />
+                              </span>
+                            )}
+                          </span>
                         )}
-                      </span>
-                      <span className='message-id'>[{msg.id}]</span>
+                        {!isSystemMessage(msg) ? (
+                          <>
+                            <MessageActions
+                              message={msg}
+                              currentUserId={userId}
+                              onEdit={handleEditMessage}
+                              onReply={handleReplyToMessage}
+                              onDelete={handleDeleteMessage}
+                            />
+                          </>
+                        ) : null}
+                        <span className='message-timestamp'>
+                          {formatDate(new Date(msg.timestamp))}
+                          {msg.is_edited && (
+                            <span className='message-edited'>(edited)</span>
+                          )}
+                        </span>
+                        <span className='message-id'>[{msg.id}]</span>
+                      </div>
                     </div>
                   </React.Fragment>
                 ))

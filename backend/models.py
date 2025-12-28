@@ -1,9 +1,46 @@
-from sqlalchemy import Column, Integer, String, DateTime, ForeignKey, Boolean, Text
+from sqlalchemy import (
+    Column,
+    Integer,
+    String,
+    DateTime,
+    ForeignKey,
+    Boolean,
+    Text,
+    UniqueConstraint,
+)
 from sqlalchemy.ext.declarative import declarative_base
 from sqlalchemy.orm import relationship
 from datetime import datetime, timezone
 
 Base = declarative_base()
+
+from enum import Enum
+
+
+class MessageStatus(str, Enum):
+    SENDING = "sending"  # Client side only (optimistic update)
+    SENT = "sent"  # Received by server
+    DELIVERED = "delivered"  # Delivered to at least one recipient
+    READ = "read"  # Read by at least one recipient
+
+
+class MessageReceipt(Base):
+    __tablename__ = "message_receipts"
+    id = Column(Integer, primary_key=True, index=True)
+    message_id = Column(Integer, ForeignKey("messages.id"), index=True)
+    user_id = Column(Integer, ForeignKey("users.id"), index=True)
+    status = Column(String(20), default="delivered")  # delivered or read
+    timestamp = Column(
+        DateTime(timezone=True), default=lambda: datetime.now(timezone.utc)
+    )
+
+    __table_args__ = (
+        # Unique constraint: one receipt per user per message
+        UniqueConstraint("message_id", "user_id", name="uix_message_user"),
+    )
+
+    message = relationship("Message", back_populates="receipts")
+    user = relationship("User")
 
 
 class User(Base):
@@ -55,6 +92,9 @@ class Message(Base):
     read_receipts = relationship("ReadReceipt", back_populates="message")
     reply_to = relationship(
         "Message", remote_side=[id], foreign_keys=[reply_to_message_id]
+    )
+    receipts = relationship(
+        "MessageReceipt", back_populates="message", cascade="all, delete-orphan"
     )
 
 

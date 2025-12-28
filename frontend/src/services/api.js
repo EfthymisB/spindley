@@ -49,6 +49,16 @@ export const deleteMessage = messageId => {
   return api.delete(`/messages/${messageId}`)
 }
 
+export const markMessagesAsRead = messageIds => {
+  return api.post('/messages/mark-read', {
+    message_ids: messageIds
+  })
+}
+
+export const getMessageReceipts = messageId => {
+  return api.get(`/messages/${messageId}/receipts`)
+}
+
 export const getRooms = () => api.get('/rooms')
 
 export const getUsers = () => api.get('/users')

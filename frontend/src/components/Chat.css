@@ -268,16 +268,15 @@
 .message-container {
   display: flex;
   align-items: center;
-  /* gap: 1rem; */
 }
 
 .message-container.own-message {
   flex-direction: row-reverse;
 }
 
-.message-timestamp {
-  padding-right: 0.5rem;
-  padding-left: 0.5rem;
+.message-timestamp,
+.message-id {
+  padding-left: 0.25rem;
 }
 
 .message-timestamp,
@@ -290,6 +289,11 @@
 .message-container:hover .message-timestamp,
 .message-container:hover .message-id {
   opacity: 1;
+}
+
+.message-container.system.member_added .message-id,
+.message-container.system.member_removed .message-id {
+  display: none;
 }
 
 .message-content {
@@ -307,11 +311,6 @@
 .message-container.system.member_added:hover,
 .message-container.system.member_removed:hover {
   background: none;
-}
-
-.message-container.system.member_added:hover .message-id,
-.message-container.system.member_removed:hover .message-id {
-  opacity: 0;
 }
 
 .message-container.system.member_added .message-timestamp,
@@ -351,6 +350,33 @@
 
 .system-message-info {
   color: #95a5a6;
+}
+
+/* message receipts */
+
+.message-status {
+  margin-left: 0.5rem;
+  font-size: 0.9rem;
+  color: #95a5a6;
+  padding-right: 0.25rem;
+}
+
+.read-checkmark {
+  color: #3498db;
+}
+
+.message.own-message .message-status {
+  color: #7f8c8d;
+}
+
+.message-info-container {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+}
+
+.message-container.own-message .message-info-container {
+  flex-direction: row-reverse;
 }
 
 /* Input */

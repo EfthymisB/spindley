@@ -39,7 +39,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
 from database import init_db, get_session
-from models import User, Message, Room, RoomMember
+from models import User, Message, MessageReceipt, Room, RoomMember
 from auth import (
     get_password_hash,
     verify_password,
@@ -108,6 +108,31 @@ online_users: set = set()
 active_calls = {}  # { roomName: { userId: { username, stream_type } } }
 
 
+# helper functions
+def get_message_status(msg, current_user_id):
+    """Determine message status for current user"""
+    if msg.sender_id == current_user_id:
+        # For sender: show aggregate status
+        if not msg.receipts:
+            return "sent"
+
+        read_count = len([r for r in msg.receipts if r.status == "read"])
+        delivered_count = len([r for r in msg.receipts if r.status == "delivered"])
+
+        if read_count > 0:
+            return "read"
+        elif delivered_count > 0:
+            return "delivered"
+        else:
+            return "sent"
+    else:
+        # For recipient: check their own receipt
+        receipt = next((r for r in msg.receipts if r.user_id == current_user_id), None)
+        if receipt:
+            return receipt.status
+        return "delivered"
+
+
 @app.on_event("startup")
 async def startup():
     await init_db()
@@ -165,6 +190,10 @@ class AddUserToRoom(BaseModel):
 class RemoveUserFromRoom(BaseModel):
     room_name: str
     username: str
+
+
+class MarkAsRead(BaseModel):
+    message_ids: list[int]
 
 
 # Authentication endpoints (keeping existing ones)
@@ -1107,6 +1136,7 @@ async def get_messages(
         .options(
             selectinload(Message.sender),
             selectinload(Message.reply_to).selectinload(Message.sender),
+            selectinload(Message.receipts),
         )
         .where(Message.room == room)
         .order_by(Message.timestamp.desc())
@@ -1206,6 +1236,11 @@ async def get_messages(
                     if msg.reply_to
                     else None
                 ),
+                "status": get_message_status(msg, current_user.id),
+                "read_by": len([r for r in msg.receipts if r.status == "read"]),
+                "delivered_to": len(
+                    [r for r in msg.receipts if r.status == "delivered"]
+                ),
             }
             for msg in reversed(messages)
         ],
@@ -1251,6 +1286,105 @@ async def mark_room_as_read(
             await session.commit()
 
     return {"status": "success"}
+
+
+@api.post("/messages/mark-read")
+async def mark_messages_as_read(
+    data: MarkAsRead,
+    current_user: User = Depends(get_current_user),
+    session: AsyncSession = Depends(get_session),
+):
+    """Mark messages as read"""
+    try:
+        for message_id in data.message_ids:
+            # Check if receipt exists
+            existing_receipt = await session.execute(
+                select(MessageReceipt).where(
+                    and_(
+                        MessageReceipt.message_id == message_id,
+                        MessageReceipt.user_id == current_user.id,
+                    )
+                )
+            )
+            receipt = existing_receipt.scalar_one_or_none()
+
+            if receipt:
+                # Update to read
+                receipt.status = "read"
+                receipt.timestamp = datetime.now(timezone.utc)
+            else:
+                # Create read receipt
+                receipt = MessageReceipt(
+                    message_id=message_id, user_id=current_user.id, status="read"
+                )
+                session.add(receipt)
+
+        await session.commit()
+
+        # Notify sender via Socket.IO
+        for message_id in data.message_ids:
+            await sio.emit(
+                "message_read",
+                {
+                    "message_id": message_id,
+                    "user_id": current_user.id,
+                    "username": current_user.username,
+                    "timestamp": datetime.now(timezone.utc).isoformat(),
+                },
+            )
+
+        return {"message": "Messages marked as read"}
+
+    except Exception as e:
+        logger.error(f"❌ Failed to mark messages as read: {e}")
+        raise HTTPException(status_code=500, detail="Failed to mark as read")
+
+
+@api.get("/messages/{message_id}/receipts")
+async def get_message_receipts(
+    message_id: int,
+    current_user: User = Depends(get_current_user),
+    session: AsyncSession = Depends(get_session),
+):
+    """Get read receipts for a message"""
+    try:
+        # Get message
+        msg_result = await session.execute(
+            select(Message).where(Message.id == message_id)
+        )
+        msg = msg_result.scalar_one_or_none()
+
+        if not msg:
+            raise HTTPException(status_code=404, detail="Message not found")
+
+        # Get receipts
+        receipts_result = await session.execute(
+            select(MessageReceipt, User)
+            .join(User, User.id == MessageReceipt.user_id)
+            .where(MessageReceipt.message_id == message_id)
+            .order_by(MessageReceipt.timestamp.desc())
+        )
+        receipts = receipts_result.all()
+
+        return {
+            "message_id": message_id,
+            "receipts": [
+                {
+                    "user_id": receipt.user_id,
+                    "username": user.username,
+                    "avatar_url": user.avatar_url,
+                    "status": receipt.status,
+                    "timestamp": receipt.timestamp.isoformat(),
+                }
+                for receipt, user in receipts
+            ],
+        }
+
+    except HTTPException:
+        raise
+    except Exception as e:
+        logger.error(f"❌ Failed to get receipts: {e}")
+        raise HTTPException(status_code=500, detail="Failed to get receipts")
 
 
 @api.put("/messages/{message_id}")
@@ -1638,6 +1772,7 @@ async def send_message(sid, data):
     mentioned_user_ids = data.get("mentioned_user_ids", [])
     reply_to_message_id = data.get("reply_to_message_id")
     room_name = data.get("room", "general")
+    client_message_id = data.get("client_message_id")
 
     if message_type == "text":
         encrypted_content = encrypt_message(message_content)
@@ -1695,6 +1830,31 @@ async def send_message(sid, data):
         room = room_result.scalar_one_or_none()
         if room:
             room.last_message_id = msg.id
+
+            # Get all room members except sender
+            members_result = await session.execute(
+                select(RoomMember).where(
+                    and_(
+                        RoomMember.room_id == room.id,
+                        RoomMember.user_id != user_data["user_id"],
+                    )
+                )
+            )
+            members = members_result.scalars().all()
+
+            # Create delivered receipts for online members
+            for member in members:
+                # Check if member is online
+                is_online = any(
+                    u["user_id"] == member.user_id for u in active_users.values()
+                )
+
+                if is_online:
+                    receipt = MessageReceipt(
+                        message_id=msg.id, user_id=member.user_id, status="delivered"
+                    )
+                    session.add(receipt)
+
             await session.commit()
 
         room_display = data.get("room", "general")
@@ -1717,6 +1877,7 @@ async def send_message(sid, data):
             "new_message",
             {
                 "id": msg.id,
+                "client_message_id": client_message_id,
                 "username": user_data["username"],
                 "sender_username": user_data["username"],
                 "sender_avatar_url": msg.sender.avatar_url,
@@ -1753,6 +1914,7 @@ async def send_message(sid, data):
                 ),
                 "is_edited": False,
                 "edited_at": None,
+                "status": "sent",
             },
         )
 

@@ -27,6 +27,31 @@
   font-size: 1.1rem;
 }
 
+.welcome-loading {
+  text-align: center;
+  padding: 3rem;
+  color: var(--text-primary);
+}
+
+.spinner {
+  width: 40px;
+  height: 40px;
+  margin: 0 auto 1rem;
+  border: 4px solid var(--border-accent);
+  border-top: 4px solid var(--border-strong);
+  border-radius: 50%;
+  animation: spin 1s linear infinite;
+}
+
+@keyframes spin {
+  0% {
+    transform: rotate(0deg);
+  }
+  100% {
+    transform: rotate(360deg);
+  }
+}
+
 .welcome-header {
   text-align: center;
   margin-bottom: 1rem;
