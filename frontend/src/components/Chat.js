@@ -15,6 +15,7 @@ import {
   PhoneOutgoing,
   Send,
   Settings,
+  Upload,
   User as UserIcon,
   Users,
   UserMinus2,
@@ -88,8 +89,9 @@ function Chat ({ username, userId, token, onLogout }) {
   const [replyingTo, setReplyingTo] = useState(null)
   const [showRoomSettings, setShowRoomSettings] = useState(false)
   const [toast, setToast] = useState(null)
-  const mentionInputRef = useRef(null)
+  const [dragActive, setDragActive] = useState(false)
 
+  const mentionInputRef = useRef(null)
   const messagesEndRef = useRef(null)
   const messagesContainerRef = useRef(null)
   const roomListRef = useRef(null)
@@ -100,6 +102,7 @@ function Chat ({ username, userId, token, onLogout }) {
   const isTypingRef = useRef(false)
   const typingTimeoutRef = useRef(null)
   const onlineUsersRef = useRef(null)
+  const mediaUploadRef = useRef(null)
 
   const isLoadingUsersRef = useRef(false)
 
@@ -147,6 +150,74 @@ function Chat ({ username, userId, token, onLogout }) {
       isLoadingUsersRef.current = false
     }
   }, [])
+
+  // Handle paste
+  useEffect(() => {
+    const handlePaste = async e => {
+      // Only handle paste if we're in a room
+      if (!currentRoom) return
+
+      const items = e.clipboardData?.items
+      if (!items) return
+
+      for (let i = 0; i < items.length; i++) {
+        const item = items[i]
+
+        // Check if it's an image or video
+        if (
+          item.type.indexOf('image') !== -1 ||
+          item.type.indexOf('video') !== -1
+        ) {
+          e.preventDefault()
+          const file = item.getAsFile()
+
+          if (file && mediaUploadRef.current) {
+            console.log('📋 Image pasted:', file.name)
+            mediaUploadRef.current.showPreview(file)
+          }
+        }
+      }
+    }
+
+    document.addEventListener('paste', handlePaste)
+    return () => document.removeEventListener('paste', handlePaste)
+  }, [currentRoom])
+
+  // Handle drag and drop
+  const handleDrag = e => {
+    e.preventDefault()
+    e.stopPropagation()
+
+    if (e.type === 'dragenter' || e.type === 'dragover') {
+      setDragActive(true)
+    } else if (e.type === 'dragleave') {
+      setDragActive(false)
+    }
+  }
+
+  const handleDrop = async e => {
+    e.preventDefault()
+    e.stopPropagation()
+    setDragActive(false)
+
+    if (!currentRoom) return
+
+    const files = e.dataTransfer?.files
+    if (!files || files.length === 0) return
+
+    // Handle multiple files
+    for (let i = 0; i < files.length; i++) {
+      const file = files[i]
+
+      if (
+        (file.type.startsWith('image/') || file.type.startsWith('video/')) &&
+        mediaUploadRef.current
+      ) {
+        console.log('🖼️ File dropped:', file.name)
+        mediaUploadRef.current.showPreview(file)
+      }
+    }
+  }
 
   // Add useEffect to listen for room membership changes
   useEffect(() => {
@@ -450,6 +521,58 @@ function Chat ({ username, userId, token, onLogout }) {
       console.log('Message read:', data)
 
       // Update message status
+      setMessages(prev =>
+        prev.map(msg => {
+          if (msg.id === data.message_id && msg.sender_id === userId) {
+            return { ...msg, status: 'read' }
+          }
+          return msg
+        })
+      )
+    }
+
+    socket.off('message_read', handleMessageRead)
+    socket.on('message_read', handleMessageRead)
+
+    return () => {
+      socket.off('message_read', handleMessageRead)
+    }
+  }, [socket, userId])
+
+  // Listen for delivery receipts
+  useEffect(() => {
+    if (!socket) return
+
+    const handleMessageDelivered = data => {
+      console.log('Message delivered:', data)
+
+      // Update message status to 'delivered'
+      setMessages(prev =>
+        prev.map(msg => {
+          if (msg.id === data.message_id && msg.sender_id === userId) {
+            return { ...msg, status: 'delivered' }
+          }
+          return msg
+        })
+      )
+    }
+
+    socket.off('message_delivered', handleMessageDelivered)
+    socket.on('message_delivered', handleMessageDelivered)
+
+    return () => {
+      socket.off('message_delivered', handleMessageDelivered)
+    }
+  }, [socket, userId])
+
+  // Listen for read receipts (existing - keep this too)
+  useEffect(() => {
+    if (!socket) return
+
+    const handleMessageRead = data => {
+      console.log('Message read:', data)
+
+      // Update message status to 'read'
       setMessages(prev =>
         prev.map(msg => {
           if (msg.id === data.message_id && msg.sender_id === userId) {
@@ -1343,7 +1466,23 @@ function Chat ({ username, userId, token, onLogout }) {
               </div>
             </div>
 
-            <div className='messages' ref={messagesContainerRef}>
+            <div
+              className={`messages ${dragActive ? 'drag-active' : ''}`}
+              ref={messagesContainerRef}
+              onDragEnter={handleDrag}
+              onDragLeave={handleDrag}
+              onDragOver={handleDrag}
+              onDrop={handleDrop}
+            >
+              {dragActive && (
+                <div className='drag-overlay'>
+                  <div className='drag-overlay-content'>
+                    <Upload size={48} />
+                    <p>Drop images or videos here</p>
+                  </div>
+                </div>
+              )}
+
               {loadingMore && (
                 <div className='loading-more'>
                   <span className='loading-spinner'>
@@ -1628,7 +1767,11 @@ function Chat ({ username, userId, token, onLogout }) {
                   onGifSelect={handleGifSelect}
                   onEmojiSelect={handleEmojiSelect}
                 />
-                <MediaUpload onSend={handleSendMedia} disabled={!socket} />
+                <MediaUpload
+                  ref={mediaUploadRef}
+                  onSend={handleSendMedia}
+                  disabled={!socket}
+                />
                 <VoiceMemoRecorder
                   onSend={handleSendVoiceMemo}
                   disabled={!socket}

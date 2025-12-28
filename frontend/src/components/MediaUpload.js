@@ -1,15 +1,20 @@
-import React, { useRef, useState } from 'react'
+import React, { useRef, useState, forwardRef, useImperativeHandle } from 'react'
 import { Image, Video, X, Upload } from 'lucide-react'
 import './MediaUpload.css'
 
-function MediaUpload ({ onSend, disabled }) {
+const MediaUpload = forwardRef(({ onSend, disabled }, ref) => {
   const [preview, setPreview] = useState(null)
   const [file, setFile] = useState(null)
   const [uploading, setUploading] = useState(false)
   const fileInputRef = useRef(null)
 
-  const handleFileSelect = e => {
-    const selectedFile = e.target.files[0]
+  useImperativeHandle(ref, () => ({
+    showPreview: selectedFile => {
+      handleFilePreview(selectedFile)
+    }
+  }))
+
+  const handleFilePreview = selectedFile => {
     if (!selectedFile) return
 
     // Validate file type
@@ -40,6 +45,13 @@ function MediaUpload ({ onSend, disabled }) {
       })
     }
     reader.readAsDataURL(selectedFile)
+  }
+
+  const handleFileSelect = e => {
+    const selectedFile = e.target.files[0]
+    if (!selectedFile) return
+
+    handleFilePreview(selectedFile)
 
     // Reset input
     e.target.value = ''
@@ -128,6 +140,6 @@ function MediaUpload ({ onSend, disabled }) {
       </div>
     </>
   )
-}
+})
 
 export default MediaUpload

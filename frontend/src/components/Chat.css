@@ -726,3 +726,47 @@
   100% {
   }
 }
+
+.chat-main {
+  position: relative; /* Make chat-main the positioning context */
+}
+
+.drag-overlay {
+  position: absolute; /* Absolute to chat-main */
+  top: 0;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  background: rgba(102, 126, 234, 0.1);
+  backdrop-filter: blur(4px);
+  z-index: 1000;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  pointer-events: none;
+}
+
+.drag-overlay::before {
+  content: "";
+  position: absolute;
+  top: 1rem;
+  left: 1rem;
+  right: 1rem;
+  bottom: 1rem;
+  border: 3px dashed #667eea;
+  border-radius: 8px;
+  pointer-events: none;
+}
+
+.drag-overlay-content {
+  text-align: center;
+  color: #667eea;
+  z-index: 1;
+  pointer-events: none;
+}
+
+.drag-overlay-content p {
+  margin-top: 1rem;
+  font-size: 1.2rem;
+  font-weight: 600;
+}

@@ -1570,9 +1570,27 @@ async def upload_media(
             media_width, media_height = image.size
 
             # Create thumbnail (max 300x300)
-            image.thumbnail((300, 300), Image.Resampling.LANCZOS)
+            thumb_image = image.copy()
+            thumb_image.thumbnail((300, 300), Image.Resampling.LANCZOS)
+
+            # Convert RGBA/LA/P to RGB for JPEG thumbnail
+            if thumb_image.mode in ("RGBA", "LA", "P"):
+                # Create white background
+                background = Image.new("RGB", thumb_image.size, (255, 255, 255))
+                # Convert palette images to RGBA first
+                if thumb_image.mode == "P":
+                    thumb_image = thumb_image.convert("RGBA")
+                # Paste with alpha mask if available
+                if thumb_image.mode in ("RGBA", "LA"):
+                    background.paste(thumb_image, mask=thumb_image.split()[-1])
+                else:
+                    background.paste(thumb_image)
+                thumb_image = background
+            elif thumb_image.mode != "RGB":
+                thumb_image = thumb_image.convert("RGB")
+
             thumb_io = io.BytesIO()
-            image.save(thumb_io, format="JPEG", quality=85)
+            thumb_image.save(thumb_io, format="JPEG", quality=85)
             thumb_data = thumb_io.getvalue()
 
             # Save encrypted thumbnail
@@ -1828,22 +1846,26 @@ async def send_message(sid, data):
 
         room_result = await session.execute(select(Room).where(Room.name == room_name))
         room = room_result.scalar_one_or_none()
+
+        delivered_to_users = []  # Track who it was delivered to
         if room:
             room.last_message_id = msg.id
 
             # Get all room members except sender
             members_result = await session.execute(
-                select(RoomMember).where(
+                select(RoomMember, User)
+                .join(User, User.id == RoomMember.user_id)
+                .where(
                     and_(
                         RoomMember.room_id == room.id,
                         RoomMember.user_id != user_data["user_id"],
                     )
                 )
             )
-            members = members_result.scalars().all()
+            members = members_result.all()
 
             # Create delivered receipts for online members
-            for member in members:
+            for member, user in members:
                 # Check if member is online
                 is_online = any(
                     u["user_id"] == member.user_id for u in active_users.values()
@@ -1854,6 +1876,9 @@ async def send_message(sid, data):
                         message_id=msg.id, user_id=member.user_id, status="delivered"
                     )
                     session.add(receipt)
+                    delivered_to_users.append(
+                        {"user_id": user.id, "username": user.username}
+                    )
 
             await session.commit()
 
@@ -1917,6 +1942,18 @@ async def send_message(sid, data):
                 "status": "sent",
             },
         )
+
+        # Notify sender about delivery receipts
+        if delivered_to_users:
+            await sio.emit(
+                "message_delivered",
+                {
+                    "message_id": msg.id,
+                    "delivered_to": delivered_to_users,
+                    "timestamp": datetime.now(timezone.utc).isoformat(),
+                },
+                room=sid,
+            )  # Only to sender
 
 
 @api.delete("/messages/{message_id}")
