@@ -138,10 +138,10 @@ function VoiceMemoRecorder ({ onSend, disabled }) {
         </button>
         <span className='duration'>{formatTime(recordingTime)}</span>
         <button onClick={sendVoiceMemo} className='send-memo-button'>
-          <Send size={20} style={{ verticalAlign: 'middle' }} />
+          <Send size={18} style={{ verticalAlign: 'middle' }} />
         </button>
         <button onClick={cancelRecording} className='cancel-button'>
-          <X size={20} style={{ verticalAlign: 'middle' }} />
+          <X size={18} style={{ verticalAlign: 'middle' }} />
         </button>
       </div>
     )
@@ -156,10 +156,10 @@ function VoiceMemoRecorder ({ onSend, disabled }) {
           <span className='recording-time'>{formatTime(recordingTime)}</span>
         </div>
         <button onClick={stopRecording} className='stop-button'>
-          <Square size={16} style={{ verticalAlign: 'middle' }} />
+          <Square size={18} style={{ verticalAlign: 'middle' }} />
         </button>
         <button onClick={cancelRecording} className='cancel-button'>
-          <X size={16} style={{ verticalAlign: 'middle' }} />
+          <X size={18} style={{ verticalAlign: 'middle' }} />
         </button>
       </div>
     )
@@ -167,14 +167,14 @@ function VoiceMemoRecorder ({ onSend, disabled }) {
 
   // Start button
   return (
-    <div className='voice-memo-button-container'>
+    <div className='input-action voice-memo-button-container'>
       <button
         onClick={startRecording}
         disabled={disabled}
         className='voice-memo-button'
         title='Record voice memo'
       >
-        <Mic size={20} style={{ verticalAlign: 'middle' }} />
+        <Mic size={18} style={{ verticalAlign: 'middle' }} />
       </button>
     </div>
   )

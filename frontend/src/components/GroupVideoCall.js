@@ -1,14 +1,16 @@
 import React, { useState, useRef, useEffect } from 'react'
 import Peer from 'simple-peer'
 import {
-  Video,
+  Camera,
+  CameraOff,
+  Headset,
   Mic,
   MicOff,
   PhoneOff,
+  Plus,
+  Settings,
   Users,
-  Camera,
-  CameraOff,
-  Settings
+  Video
 } from 'lucide-react'
 import {
   VIDEO_QUALITY_PRESETS,
@@ -442,8 +444,7 @@ function GroupVideoCall ({ socket, username, userId, roomName }) {
                   : 'Start audio call'
               }
             >
-              <Mic size={18} />
-              {callActive ? 'Join' : 'Audio'}
+              <Headset size={18} />
             </button>
             <button
               onClick={() => startCall(true)}
@@ -455,15 +456,14 @@ function GroupVideoCall ({ socket, username, userId, roomName }) {
               }
             >
               <Video size={18} />
-              {callActive ? 'Join +📹' : 'Video'}
             </button>
-            <button
+            {/* <button
               className='settings-toggle'
               onClick={() => setShowSettings(!showSettings)}
               title='Video quality settings'
             >
               <Settings size={18} />
-            </button>
+            </button> */}
           </div>
         </div>
       ) : (

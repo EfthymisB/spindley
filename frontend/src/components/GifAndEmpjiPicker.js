@@ -120,78 +120,79 @@ function GifAndEmojiPicker ({ onGifSelect, onEmojiSelect }) {
   }
 
   return (
-    <div ref={wrapperRef} className='gif-picker-container'>
+    <>
+      <div ref={wrapperRef} className='gif-picker-container'>
+        {showGifPicker && (
+          <div className='gif-picker-popup'>
+            <div className='gif-picker-header'>
+              <div className='gif-search'>
+                <Search size={14} />
+                <input
+                  type='text'
+                  placeholder='Search GIFs...'
+                  value={search}
+                  onChange={e => setSearch(e.target.value)}
+                />
+              </div>
+            </div>
+
+            <div className='gif-grid'>
+              {loading ? (
+                <div className='gif-loading'>Loading...</div>
+              ) : (
+                gifs.map(gif => (
+                  <div
+                    key={gif.id}
+                    className='gif-item'
+                    onClick={() => handleGifClick(gif)}
+                  >
+                    <img
+                      src={gif.images.fixed_height_small.url}
+                      alt={gif.title}
+                    />
+                  </div>
+                ))
+              )}
+            </div>
+
+            <div className='gif-footer'>
+              Powered by{' '}
+              <a href='https://giphy.com' target='_blank' rel='noreferrer'>
+                GIPHY
+              </a>
+            </div>
+          </div>
+        )}
+
+        {showEmojiPicker && (
+          <div className='emoji-picker-popup'>
+            <Picker
+              data={data}
+              onEmojiSelect={handleEmojiSelect}
+              perLine={8}
+              previewPosition='none'
+              emojiSize={20}
+              emojiButtonSize={30}
+            />
+          </div>
+        )}
+      </div>
       <button
-        className='emoji-picker-toggle'
+        className='input-action emoji-picker-toggle'
         onClick={toggleEmojiPicker}
         title='Add Emojis'
       >
-        <Smile size={20} />
+        <Smile size={18} />
       </button>
 
       <button
-        className='gif-picker-toggle'
+        className='input-action gif-picker-toggle'
         onClick={toggleGifPicker}
         title='Add GIF'
       >
         <div className='gif-text'>GIF</div>
       </button>
-
-      {showGifPicker && (
-        <div className='gif-picker-popup'>
-          <div className='gif-picker-header'>
-            <div className='gif-search'>
-              <Search size={14} />
-              <input
-                type='text'
-                placeholder='Search GIFs...'
-                value={search}
-                onChange={e => setSearch(e.target.value)}
-              />
-            </div>
-          </div>
-
-          <div className='gif-grid'>
-            {loading ? (
-              <div className='gif-loading'>Loading...</div>
-            ) : (
-              gifs.map(gif => (
-                <div
-                  key={gif.id}
-                  className='gif-item'
-                  onClick={() => handleGifClick(gif)}
-                >
-                  <img
-                    src={gif.images.fixed_height_small.url}
-                    alt={gif.title}
-                  />
-                </div>
-              ))
-            )}
-          </div>
-
-          <div className='gif-footer'>
-            Powered by{' '}
-            <a href='https://giphy.com' target='_blank' rel='noreferrer'>
-              GIPHY
-            </a>
-          </div>
-        </div>
-      )}
-
-      {showEmojiPicker && (
-        <div className='emoji-picker-popup'>
-          <Picker
-            data={data}
-            onEmojiSelect={handleEmojiSelect}
-            perLine={8}
-            previewPosition='none'
-            emojiSize={20}
-            emojiButtonSize={30}
-          />
-        </div>
-      )}
-    </div>
+    </>
   )
 }
 

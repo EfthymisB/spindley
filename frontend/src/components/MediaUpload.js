@@ -121,14 +121,14 @@ const MediaUpload = forwardRef(({ onSend, disabled }, ref) => {
 
   return (
     <>
-      <div className='media-upload-container'>
+      <div className='input-action media-upload-container'>
         <button
           onClick={() => fileInputRef.current?.click()}
           disabled={disabled}
           className='media-upload-button'
           title='Upload image or video'
         >
-          <Image size={20} />
+          <Image size={18} />
         </button>
         <input
           ref={fileInputRef}

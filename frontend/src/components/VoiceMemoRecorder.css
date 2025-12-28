@@ -7,7 +7,7 @@
 .voice-memo-button,
 .voice-memo-recording button,
 .voice-memo-preview button {
-  padding: 0.5rem 0.5rem;
+  padding: 0.5rem;
   background: var(--accent-primary);
   color: var(--text-primary);
   border: none;
@@ -54,10 +54,9 @@ button:hover {
   display: flex;
   align-items: center;
   gap: 0.5rem;
-  padding-left: 0.5rem;
-  padding-right: 0.5rem;
   border-radius: 5px;
   animation: fadeIn 0.3s;
+  background: var(--bg-surface);
 }
 
 .recording-indicator {
@@ -66,6 +65,7 @@ button:hover {
   gap: 0.5rem;
   color: var(--text-primary);
   font-weight: 500;
+  padding: 0.5rem;
 }
 
 .recording-dot {
@@ -93,6 +93,8 @@ button:hover {
 }
 
 .voice-memo-preview {
+  position: relative;
+  bottom: 0;
   display: flex;
   align-items: center;
   gap: 0.5rem;

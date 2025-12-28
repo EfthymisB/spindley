@@ -4,6 +4,7 @@ import {
   ChevronRight,
   Hash,
   MessageCircle,
+  MoveRight,
   Phone,
   TrendingUp,
   Users,
@@ -165,6 +166,10 @@ function WelcomePage ({ username, stats, onRoomSelect, rooms }) {
             </button>
           </div>
         </div>
+        <button className='mobile-menu-btn mobile-only'>
+          Swipe right
+          <MoveRight size={35} />
+        </button>
       </div>
     </div>
   )

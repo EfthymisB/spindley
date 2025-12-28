@@ -7,9 +7,11 @@ import {
   BellOff,
   Check,
   CheckCheck,
+  ChevronLeft,
   Hash,
   LoaderCircle,
   LogOut,
+  Menu,
   MessageCircle,
   MessageCircleOff,
   PhoneOutgoing,
@@ -20,7 +22,8 @@ import {
   Users,
   UserMinus2,
   UserPlus2,
-  X
+  X,
+  Plus
 } from 'lucide-react'
 
 import {
@@ -88,8 +91,13 @@ function Chat ({ username, userId, token, onLogout }) {
   const [editingMessage, setEditingMessage] = useState(null)
   const [replyingTo, setReplyingTo] = useState(null)
   const [showRoomSettings, setShowRoomSettings] = useState(false)
+  const [showRoomActions, setShowRoomActions] = useState(false)
+  const [showInputActions, setShowInputActions] = useState(false)
   const [toast, setToast] = useState(null)
   const [dragActive, setDragActive] = useState(false)
+  const [sidebarOpen, setSidebarOpen] = useState(false)
+  const [touchStart, setTouchStart] = useState(null)
+  const [touchEnd, setTouchEnd] = useState(null)
 
   const mentionInputRef = useRef(null)
   const messagesEndRef = useRef(null)
@@ -103,8 +111,62 @@ function Chat ({ username, userId, token, onLogout }) {
   const typingTimeoutRef = useRef(null)
   const onlineUsersRef = useRef(null)
   const mediaUploadRef = useRef(null)
-
   const isLoadingUsersRef = useRef(false)
+  const inputActionsRef = useRef(null)
+  // Minimum swipe distance (in px)
+  const minSwipeDistance = 50
+
+  const onTouchStart = e => {
+    setTouchEnd(null)
+    setTouchStart(e.targetTouches[0].clientX)
+  }
+
+  const onTouchMove = e => {
+    setTouchEnd(e.targetTouches[0].clientX)
+  }
+
+  const onTouchEnd = () => {
+    if (!touchStart || !touchEnd) return
+
+    const distance = touchStart - touchEnd
+    const isLeftSwipe = distance > minSwipeDistance
+    const isRightSwipe = distance < -minSwipeDistance
+
+    if (isLeftSwipe && sidebarOpen) {
+      // Swipe left to close sidebar
+      setSidebarOpen(false)
+    } else if (isRightSwipe && !sidebarOpen) {
+      // Swipe right to open sidebar
+      setSidebarOpen(true)
+    }
+  }
+
+  // Close sidebar when selecting a room on mobile
+  const handleRoomChangeMobile = (
+    roomName,
+    displayName,
+    member_count,
+    room_type
+  ) => {
+    console.log('👉 Selecting room:', roomName)
+    handleRoomChange(roomName, displayName, member_count, room_type)
+    // Close sidebar on mobile after selecting room
+    if (window.innerWidth <= 768) {
+      setSidebarOpen(false)
+    }
+  }
+
+  // Auto-close sidebar on window resize
+  useEffect(() => {
+    const handleResize = () => {
+      if (window.innerWidth > 768) {
+        setSidebarOpen(false)
+      }
+    }
+
+    window.addEventListener('resize', handleResize)
+    return () => window.removeEventListener('resize', handleResize)
+  }, [])
 
   // Initialize notification sound
   useEffect(() => {
@@ -182,6 +244,35 @@ function Chat ({ username, userId, token, onLogout }) {
     document.addEventListener('paste', handlePaste)
     return () => document.removeEventListener('paste', handlePaste)
   }, [currentRoom])
+
+  useEffect(() => {
+    function handleClickOutsideInputActions (e) {
+      setTimeout(() => {
+        console.log(
+          inputActionsRef.current.querySelector('.voice-memo-recording')
+        )
+        console.log(
+          inputActionsRef.current.querySelector('.voice-memo-preview')
+        )
+        if (
+          inputActionsRef.current &&
+          !inputActionsRef.current.contains(e.target) &&
+          // ensure we haven't clicked on 'voice-memo-recording' or 'voice-memo-preview'
+          !inputActionsRef.current.querySelector('.voice-memo-recording') &&
+          !inputActionsRef.current.querySelector('.voice-memo-preview')
+        ) {
+          setShowInputActions(false)
+        }
+      }, 100)
+    }
+
+    if (!showInputActions) return
+
+    document.addEventListener('click', handleClickOutsideInputActions)
+    return () => {
+      document.removeEventListener('click', handleClickOutsideInputActions)
+    }
+  }, [showInputActions])
 
   // Handle drag and drop
   const handleDrag = e => {
@@ -1264,9 +1355,38 @@ function Chat ({ username, userId, token, onLogout }) {
     return first && last ? 'single' : first ? 'first' : last ? 'last' : ''
   }
 
+  const toggleShowRoomActions = () => {
+    setShowRoomActions(!showRoomActions)
+  }
+
+  const toggleShowInputActions = e => {
+    e.stopPropagation()
+    setShowInputActions(!showInputActions)
+  }
+
   return (
-    <div className='chat-container'>
-      <div className='sidebar'>
+    <div
+      className='chat-container'
+      onTouchStart={onTouchStart}
+      onTouchMove={onTouchMove}
+      onTouchEnd={onTouchEnd}
+    >
+      {/* Mobile overlay - closes sidebar when clicked */}
+      {sidebarOpen && (
+        <div
+          className='sidebar-overlay'
+          onClick={() => setSidebarOpen(false)}
+        />
+      )}
+      {/* Sidebar */}
+      <div className={`sidebar ${sidebarOpen ? 'sidebar-open' : ''}`}>
+        {/* Mobile close button */}
+        <button
+          className='sidebar-close-btn mobile-only'
+          onClick={() => setSidebarOpen(false)}
+        >
+          <X size={24} />
+        </button>
         <h3 className='logo' onClick={() => window.location.reload()}>
           Chat App
         </h3>
@@ -1350,7 +1470,7 @@ function Chat ({ username, userId, token, onLogout }) {
         <RoomList
           ref={roomListRef}
           currentRoom={currentRoom}
-          onRoomChange={handleRoomChange}
+          onRoomChange={handleRoomChangeMobile}
           userId={userId}
           onRoomsLoaded={setRooms}
         />
@@ -1384,85 +1504,113 @@ function Chat ({ username, userId, token, onLogout }) {
           <WelcomePage
             username={username}
             stats={activityStats}
-            onRoomSelect={handleRoomChange}
+            onRoomSelect={handleRoomChangeMobile}
             rooms={rooms}
           />
         ) : (
           <>
-            <div className='chat-header'>
-              <div>
-                <div className='room-settings-container'>
-                  <h2>
-                    {currentRoom === 'general' ? (
-                      <Hash
-                        size={24}
-                        style={{
-                          marginRight: '0.5rem',
-                          verticalAlign: 'middle'
-                        }}
-                      />
-                    ) : (
-                      <UserIcon
-                        size={24}
-                        style={{
-                          marginRight: '0.5rem',
-                          verticalAlign: 'middle'
-                        }}
-                      />
-                    )}
-                    {currentRoomDisplay}
-                  </h2>
-                  {currentRoom !== 'general' && (
-                    <button
-                      className='room-settings-btn'
-                      onClick={() => setShowRoomSettings(true)}
-                      title='Room settings'
-                    >
-                      <Settings size={18} style={{ verticalAlign: 'middle' }} />
-                    </button>
-                  )}
-                  {currentRoomTyping.length > 0 && (
-                    <div className='typing-indicator-header'>
-                      {currentRoomTyping.length === 1
-                        ? `${currentRoomTyping[0]} is typing...`
-                        : currentRoomTyping.length === 2
-                        ? `${currentRoomTyping[0]} and ${currentRoomTyping[1]} are typing...`
-                        : `${currentRoomTyping.length} people are typing...`}
-                    </div>
-                  )}
+            {/* Drag overlay */}
+            {dragActive && (
+              <div className='drag-overlay'>
+                <div className='drag-overlay-content'>
+                  <Upload size={48} />
+                  <p>Drop images or videos here</p>
                 </div>
               </div>
-
-              <div className='chat-header-actions'>
-                {currentRoom !== 'general' && socket && (
-                  <GroupVideoCall
-                    socket={socket}
-                    username={username}
-                    userId={userId}
-                    roomName={currentRoom}
-                  />
-                )}
-                <button
-                  onClick={handleToggleMute}
-                  className={`mute-toggle-btn ${
-                    currentRoomMuted ? 'muted' : ''
-                  }`}
-                  title={
-                    currentRoomMuted
-                      ? 'Unmute notifications'
-                      : 'Mute notifications'
-                  }
-                >
-                  {currentRoomMuted ? (
-                    <BellOff size={20} style={{ verticalAlign: 'middle' }} />
-                  ) : (
-                    <Bell size={20} style={{ verticalAlign: 'middle' }} />
+            )}
+            <div className='chat-header'>
+              {/* Mobile menu button */}
+              <button
+                className='mobile-menu-btn mobile-only'
+                onClick={() => setSidebarOpen(true)}
+              >
+                <Menu size={24} />
+              </button>
+              <div className='chat-header-container'>
+                <div className='chat-header-buttons'>
+                  <div className='room-settings-container'>
+                    <div className='room-name'>
+                      {currentRoom === 'general' ? (
+                        <Hash size={18} />
+                      ) : (
+                        <UserIcon size={18} />
+                      )}
+                      <span>{currentRoomDisplay}</span>
+                    </div>
+                    {currentRoomTyping.length > 0 && (
+                      <div className='typing-indicator-header'>
+                        {currentRoomTyping.length === 1
+                          ? `${currentRoomTyping[0]} is typing...`
+                          : currentRoomTyping.length === 2
+                          ? `${currentRoomTyping[0]} and ${currentRoomTyping[1]} are typing...`
+                          : `${currentRoomTyping.length} people are typing...`}
+                      </div>
+                    )}
+                  </div>
+                </div>
+                <div className='chat-header-actions-container'>
+                  {showRoomActions && (
+                    <div className='chat-header-actions'>
+                      {currentRoom !== 'general' && socket && (
+                        <GroupVideoCall
+                          socket={socket}
+                          username={username}
+                          userId={userId}
+                          roomName={currentRoom}
+                        />
+                      )}
+                      <button
+                        onClick={handleToggleMute}
+                        className={`mute-toggle-btn ${
+                          currentRoomMuted ? 'muted' : ''
+                        }`}
+                        title={
+                          currentRoomMuted
+                            ? 'Unmute notifications'
+                            : 'Mute notifications'
+                        }
+                      >
+                        {currentRoomMuted ? (
+                          <BellOff
+                            size={18}
+                            style={{ verticalAlign: 'middle' }}
+                          />
+                        ) : (
+                          <Bell size={18} style={{ verticalAlign: 'middle' }} />
+                        )}
+                      </button>
+                      {currentRoom !== 'general' && (
+                        <button
+                          className='room-settings-btn'
+                          onClick={() => setShowRoomSettings(true)}
+                          title='Room settings'
+                        >
+                          <Settings
+                            size={18}
+                            style={{ verticalAlign: 'middle' }}
+                          />
+                        </button>
+                      )}
+                      {/* <span className='message-count-container'>
+                      <div className='message-count'>
+                        {messages.length} message
+                        {messages.length !== 1 ? 's' : ''}
+                      </div>
+                      {!hasMoreMessages && messages.length > 0 && (
+                        <div className='message-count'>(all loaded)</div>
+                      )}
+                    </span> */}
+                    </div>
                   )}
-                </button>
-                <span className='message-count'>
-                  {messages.length} message{messages.length !== 1 ? 's' : ''}
-                  {!hasMoreMessages && messages.length > 0 && ' (all loaded)'}
-                </span>
+                  <button
+                    className={`chat-header-expand-actions-btn ${
+                      showRoomActions ? 'expanded' : ''
+                    }`}
+                    onClick={toggleShowRoomActions}
+                  >
+                    <Plus size={18} />
+                  </button>
+                </div>
               </div>
             </div>
 
@@ -1625,9 +1773,10 @@ function Chat ({ username, userId, token, onLogout }) {
                               {msg.message_type.split('.')[1] ===
                               'member_removed' ? (
                                 <UserMinus2 size={20} />
-                              ) : (
+                              ) : msg.message_type.split('.')[1] ===
+                                'member_added' ? (
                                 <UserPlus2 size={20} />
-                              )}
+                              ) : null}
                               <em>{msg.message || msg.content}</em>
                             </div>
                           ) : msg.message_type === 'voice_memo' ? (
@@ -1763,19 +1912,38 @@ function Chat ({ username, userId, token, onLogout }) {
               )}
 
               <div className='input-area'>
-                <GifAndEmojiPicker
-                  onGifSelect={handleGifSelect}
-                  onEmojiSelect={handleEmojiSelect}
-                />
-                <MediaUpload
-                  ref={mediaUploadRef}
-                  onSend={handleSendMedia}
-                  disabled={!socket}
-                />
-                <VoiceMemoRecorder
-                  onSend={handleSendVoiceMemo}
-                  disabled={!socket}
-                />
+                <button
+                  className={`expand-input-actions-btn ${
+                    showInputActions ? 'expanded' : ''
+                  }`}
+                  onClick={toggleShowInputActions}
+                >
+                  <Plus size={22} />
+                </button>
+
+                {/* {showInputActions && ( */}
+                <div
+                  className={`input-extra-actions-container ${
+                    showInputActions ? 'expanded' : ''
+                  }`}
+                  ref={inputActionsRef}
+                >
+                  <GifAndEmojiPicker
+                    onGifSelect={handleGifSelect}
+                    onEmojiSelect={handleEmojiSelect}
+                  />
+                  <MediaUpload
+                    ref={mediaUploadRef}
+                    onSend={handleSendMedia}
+                    disabled={!socket}
+                  />
+                  <VoiceMemoRecorder
+                    onSend={handleSendVoiceMemo}
+                    disabled={!socket}
+                  />
+                </div>
+                {/* )} */}
+
                 <MentionInput
                   ref={mentionInputRef}
                   value={inputMessage}
@@ -1805,6 +1973,7 @@ function Chat ({ username, userId, token, onLogout }) {
           onClose={() => setShowRoomSettings(false)}
         />
       )}
+
       {toast && (
         <Toast
           message={toast.message}
