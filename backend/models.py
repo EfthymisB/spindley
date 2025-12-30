@@ -56,6 +56,7 @@ class User(Base):
     reset_token_expires = Column(DateTime, nullable=True)
     messages = relationship("Message", back_populates="sender")
     read_receipts = relationship("ReadReceipt", back_populates="user")
+    public_key = Column(Text, nullable=True)
 
 
 class Message(Base):
@@ -69,6 +70,7 @@ class Message(Base):
     )
     # 'text', 'voice_memo', 'image', 'video'
     message_type = Column(String(50), default="text")
+    encryption_version = Column(Integer, default=1)  # ← NEW: 1 = E2EE
 
     # Media fields
     voice_memo_url = Column(String(255), nullable=True)
@@ -127,13 +129,14 @@ class Room(Base):
     created_by = Column(Integer, ForeignKey("users.id"))
     created_at = Column(DateTime(timezone=True), default=datetime.now(timezone.utc))
     last_message_id = Column(Integer, ForeignKey("messages.id"), nullable=True)
-    last_message = relationship(
-        "Message", foreign_keys=[last_message_id], post_update=True
-    )
     slow_mode_enabled = Column(Boolean, default=False)
     slow_mode_interval = Column(Integer, default=5)
     avatar_url = Column(String(255), nullable=True)
+    encrypted_keys = Column(Text, nullable=True)
 
+    last_message = relationship(
+        "Message", foreign_keys=[last_message_id], post_update=True
+    )
     members = relationship("RoomMember", back_populates="room")
     creator = relationship("User", foreign_keys=[created_by])
 

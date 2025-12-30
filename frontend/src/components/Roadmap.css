@@ -29,7 +29,7 @@
   justify-content: center;
   z-index: 10000;
   padding: 1rem;
-  backdrop-filter: blur(2px);
+  backdrop-filter: blur(4px);
 }
 
 .roadmap-modal {

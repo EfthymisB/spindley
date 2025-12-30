@@ -1,0 +1,599 @@
+// E2EE using Web Crypto API
+const ALGORITHM = {
+  name: 'RSA-OAEP',
+  modulusLength: 2048,
+  publicExponent: new Uint8Array([1, 0, 1]),
+  hash: 'SHA-256'
+}
+
+const AES_ALGORITHM = {
+  name: 'AES-GCM',
+  length: 256
+}
+
+// IndexedDB for private key storage
+const DB_NAME = 'ChatAppE2EE'
+const DB_VERSION = 1
+const STORE_NAME = 'keys'
+
+class CryptoService {
+  constructor () {
+    this.db = null
+    this.keyPair = null
+    this.groupKeys = {} // {roomName: CryptoKey}
+  }
+
+  // Initialize IndexedDB
+  async initDB () {
+    return new Promise((resolve, reject) => {
+      const request = indexedDB.open(DB_NAME, DB_VERSION)
+
+      request.onerror = () => reject(request.error)
+      request.onsuccess = () => {
+        this.db = request.result
+        resolve()
+      }
+
+      request.onupgradeneeded = event => {
+        const db = event.target.result
+        if (!db.objectStoreNames.contains(STORE_NAME)) {
+          db.createObjectStore(STORE_NAME)
+        }
+      }
+    })
+  }
+
+  // Generate RSA key pair
+  async generateKeyPair () {
+    const keyPair = await window.crypto.subtle.generateKey(
+      ALGORITHM,
+      true, // extractable
+      ['encrypt', 'decrypt']
+    )
+
+    this.keyPair = keyPair
+    return keyPair
+  }
+
+  // Export public key to base64
+  async exportPublicKey (publicKey) {
+    const exported = await window.crypto.subtle.exportKey('spki', publicKey)
+    const base64 = btoa(String.fromCharCode(...new Uint8Array(exported)))
+    return base64
+  }
+
+  // Import public key from base64
+  async importPublicKey (base64Key) {
+    const binaryString = atob(base64Key)
+    const bytes = new Uint8Array(binaryString.length)
+    for (let i = 0; i < binaryString.length; i++) {
+      bytes[i] = binaryString.charCodeAt(i)
+    }
+
+    return await window.crypto.subtle.importKey(
+      'spki',
+      bytes,
+      ALGORITHM,
+      true,
+      ['encrypt']
+    )
+  }
+
+  // Export private key to JWK (for storage)
+  async exportPrivateKey (privateKey) {
+    return await window.crypto.subtle.exportKey('jwk', privateKey)
+  }
+
+  // Import private key from JWK
+  async importPrivateKey (jwk) {
+    return await window.crypto.subtle.importKey('jwk', jwk, ALGORITHM, true, [
+      'decrypt'
+    ])
+  }
+
+  // Save private key to IndexedDB
+  async savePrivateKey (userId) {
+    if (!this.keyPair) throw new Error('No key pair generated')
+
+    const jwk = await this.exportPrivateKey(this.keyPair.privateKey)
+
+    return new Promise((resolve, reject) => {
+      const transaction = this.db.transaction([STORE_NAME], 'readwrite')
+      const store = transaction.objectStore(STORE_NAME)
+      const request = store.put(jwk, `privateKey_${userId}`)
+
+      request.onsuccess = () => resolve()
+      request.onerror = () => reject(request.error)
+    })
+  }
+
+  // Load private key from IndexedDB
+  async loadPrivateKey (userId) {
+    return new Promise((resolve, reject) => {
+      const transaction = this.db.transaction([STORE_NAME], 'readonly')
+      const store = transaction.objectStore(STORE_NAME)
+      const request = store.get(`privateKey_${userId}`)
+
+      request.onsuccess = async () => {
+        if (request.result) {
+          const privateKey = await this.importPrivateKey(request.result)
+          this.keyPair = { privateKey } // Store for later use
+          resolve(privateKey)
+        } else {
+          resolve(null)
+        }
+      }
+      request.onerror = () => reject(request.error)
+    })
+  }
+
+  // Encrypt message for 1-on-1 chat (using recipient's public key)
+  async encryptForUser (message, recipientPublicKeyBase64) {
+    const recipientPublicKey = await this.importPublicKey(
+      recipientPublicKeyBase64
+    )
+
+    // Encrypt message directly with RSA (for short messages)
+    // For longer messages, use AES + RSA hybrid
+    const encoder = new TextEncoder()
+    const data = encoder.encode(message)
+
+    if (data.length > 190) {
+      // Use hybrid encryption for longer messages
+      return await this.hybridEncrypt(message, recipientPublicKey)
+    }
+
+    const encrypted = await window.crypto.subtle.encrypt(
+      { name: 'RSA-OAEP' },
+      recipientPublicKey,
+      data
+    )
+
+    return btoa(String.fromCharCode(...new Uint8Array(encrypted)))
+  }
+
+  // Hybrid encryption (AES + RSA) for longer messages
+  async hybridEncrypt (message, publicKey) {
+    // Generate random AES key
+    const aesKey = await window.crypto.subtle.generateKey(AES_ALGORITHM, true, [
+      'encrypt',
+      'decrypt'
+    ])
+
+    // Encrypt message with AES
+    const encoder = new TextEncoder()
+    const iv = window.crypto.getRandomValues(new Uint8Array(12))
+    const encryptedData = await window.crypto.subtle.encrypt(
+      { name: 'AES-GCM', iv },
+      aesKey,
+      encoder.encode(message)
+    )
+
+    // Encrypt AES key with RSA
+    const exportedKey = await window.crypto.subtle.exportKey('raw', aesKey)
+    const encryptedKey = await window.crypto.subtle.encrypt(
+      { name: 'RSA-OAEP' },
+      publicKey,
+      exportedKey
+    )
+
+    // Combine: [encrypted_key_length(2 bytes)][encrypted_key][iv(12 bytes)][encrypted_data]
+    const result = new Uint8Array(
+      2 + encryptedKey.byteLength + 12 + encryptedData.byteLength
+    )
+
+    const view = new DataView(result.buffer)
+    view.setUint16(0, encryptedKey.byteLength)
+    result.set(new Uint8Array(encryptedKey), 2)
+    result.set(iv, 2 + encryptedKey.byteLength)
+    result.set(new Uint8Array(encryptedData), 2 + encryptedKey.byteLength + 12)
+
+    return btoa(String.fromCharCode(...result))
+  }
+
+  // Decrypt message (1-on-1)
+  async decryptMessage (encryptedBase64) {
+    if (!this.keyPair?.privateKey) {
+      throw new Error('Private key not loaded')
+    }
+
+    const binaryString = atob(encryptedBase64)
+    const bytes = new Uint8Array(binaryString.length)
+    for (let i = 0; i < binaryString.length; i++) {
+      bytes[i] = binaryString.charCodeAt(i)
+    }
+
+    // Check if hybrid encryption (length > 256 indicates hybrid)
+    if (bytes.length > 300) {
+      return await this.hybridDecrypt(bytes)
+    }
+
+    // Direct RSA decryption
+    try {
+      const decrypted = await window.crypto.subtle.decrypt(
+        { name: 'RSA-OAEP' },
+        this.keyPair.privateKey,
+        bytes
+      )
+
+      const decoder = new TextDecoder()
+      return decoder.decode(decrypted)
+    } catch (error) {
+      console.error('Decryption failed:', error)
+      return '[Decryption failed]'
+    }
+  }
+
+  // Hybrid decryption
+  async hybridDecrypt (bytes) {
+    const view = new DataView(bytes.buffer)
+    const keyLength = view.getUint16(0)
+
+    const encryptedKey = bytes.slice(2, 2 + keyLength)
+    const iv = bytes.slice(2 + keyLength, 2 + keyLength + 12)
+    const encryptedData = bytes.slice(2 + keyLength + 12)
+
+    // Decrypt AES key with RSA
+    const decryptedKeyBuffer = await window.crypto.subtle.decrypt(
+      { name: 'RSA-OAEP' },
+      this.keyPair.privateKey,
+      encryptedKey
+    )
+
+    // Import AES key
+    const aesKey = await window.crypto.subtle.importKey(
+      'raw',
+      decryptedKeyBuffer,
+      AES_ALGORITHM,
+      false,
+      ['decrypt']
+    )
+
+    // Decrypt data with AES
+    const decrypted = await window.crypto.subtle.decrypt(
+      { name: 'AES-GCM', iv },
+      aesKey,
+      encryptedData
+    )
+
+    const decoder = new TextDecoder()
+    return decoder.decode(decrypted)
+  }
+
+  // Generate group key for room
+  async generateGroupKey () {
+    return await window.crypto.subtle.generateKey(AES_ALGORITHM, true, [
+      'encrypt',
+      'decrypt'
+    ])
+  }
+
+  // Encrypt group key for each member
+  async encryptGroupKeyForMembers (groupKey, memberPublicKeys) {
+    const exported = await window.crypto.subtle.exportKey('raw', groupKey)
+    const encryptedKeys = {}
+
+    for (const [userId, publicKeyBase64] of Object.entries(memberPublicKeys)) {
+      const publicKey = await this.importPublicKey(publicKeyBase64)
+      const encrypted = await window.crypto.subtle.encrypt(
+        { name: 'RSA-OAEP' },
+        publicKey,
+        exported
+      )
+      encryptedKeys[userId] = btoa(
+        String.fromCharCode(...new Uint8Array(encrypted))
+      )
+    }
+
+    return encryptedKeys
+  }
+
+  // Decrypt group key
+  async decryptGroupKey (encryptedKeyBase64) {
+    if (!this.keyPair?.privateKey) {
+      throw new Error('Private key not loaded')
+    }
+
+    const binaryString = atob(encryptedKeyBase64)
+    const bytes = new Uint8Array(binaryString.length)
+    for (let i = 0; i < binaryString.length; i++) {
+      bytes[i] = binaryString.charCodeAt(i)
+    }
+
+    const decrypted = await window.crypto.subtle.decrypt(
+      { name: 'RSA-OAEP' },
+      this.keyPair.privateKey,
+      bytes
+    )
+
+    return await window.crypto.subtle.importKey(
+      'raw',
+      decrypted,
+      AES_ALGORITHM,
+      true,
+      ['encrypt', 'decrypt']
+    )
+  }
+
+  // Encrypt message for group
+  async encryptForGroup (message, roomName) {
+    const groupKey = this.groupKeys[roomName]
+    if (!groupKey) {
+      throw new Error('Group key not found for room')
+    }
+
+    const encoder = new TextEncoder()
+    const iv = window.crypto.getRandomValues(new Uint8Array(12))
+
+    const encrypted = await window.crypto.subtle.encrypt(
+      { name: 'AES-GCM', iv },
+      groupKey,
+      encoder.encode(message)
+    )
+
+    // Combine IV and encrypted data
+    const result = new Uint8Array(12 + encrypted.byteLength)
+    result.set(iv, 0)
+    result.set(new Uint8Array(encrypted), 12)
+
+    return btoa(String.fromCharCode(...result))
+  }
+
+  // Decrypt group message
+  async decryptGroupMessage (encryptedBase64, roomName) {
+    const groupKey = this.groupKeys[roomName]
+    if (!groupKey) {
+      console.error('Group key not found for room:', roomName)
+      return '[Key not available]'
+    }
+
+    const binaryString = atob(encryptedBase64)
+    const bytes = new Uint8Array(binaryString.length)
+    for (let i = 0; i < binaryString.length; i++) {
+      bytes[i] = binaryString.charCodeAt(i)
+    }
+
+    const iv = bytes.slice(0, 12)
+    const data = bytes.slice(12)
+
+    try {
+      const decrypted = await window.crypto.subtle.decrypt(
+        { name: 'AES-GCM', iv },
+        groupKey,
+        data
+      )
+
+      const decoder = new TextDecoder()
+      return decoder.decode(decrypted)
+    } catch (error) {
+      console.error('Group decryption failed:', error)
+      return '[Decryption failed]'
+    }
+  }
+
+  // Export keys as encrypted backup
+  async exportKeysBackup (password) {
+    if (!this.keyPair?.privateKey) {
+      throw new Error('No keys to backup')
+    }
+
+    // Export private key
+    const privateKeyJwk = await this.exportPrivateKey(this.keyPair.privateKey)
+
+    // Export all group keys
+    const groupKeysExport = {}
+    for (const [roomName, key] of Object.entries(this.groupKeys)) {
+      const exported = await window.crypto.subtle.exportKey('raw', key)
+      groupKeysExport[roomName] = btoa(
+        String.fromCharCode(...new Uint8Array(exported))
+      )
+    }
+
+    const backup = {
+      version: 1,
+      privateKey: privateKeyJwk,
+      groupKeys: groupKeysExport,
+      timestamp: new Date().toISOString()
+    }
+
+    // Encrypt backup with password
+    const encoder = new TextEncoder()
+    const data = encoder.encode(JSON.stringify(backup))
+
+    // Derive key from password
+    const passwordKey = await this.deriveKeyFromPassword(password)
+
+    // Encrypt
+    const iv = window.crypto.getRandomValues(new Uint8Array(12))
+    const encrypted = await window.crypto.subtle.encrypt(
+      { name: 'AES-GCM', iv },
+      passwordKey,
+      data
+    )
+
+    // Combine salt + iv + encrypted data
+    const salt = new Uint8Array(16)
+    window.crypto.getRandomValues(salt)
+
+    const result = new Uint8Array(16 + 12 + encrypted.byteLength)
+    result.set(salt, 0)
+    result.set(iv, 16)
+    result.set(new Uint8Array(encrypted), 28)
+
+    return btoa(String.fromCharCode(...result))
+  }
+
+  // Derive encryption key from password
+  async deriveKeyFromPassword (password, salt = null) {
+    const encoder = new TextEncoder()
+
+    if (!salt) {
+      salt = window.crypto.getRandomValues(new Uint8Array(16))
+    }
+
+    const passwordKey = await window.crypto.subtle.importKey(
+      'raw',
+      encoder.encode(password),
+      'PBKDF2',
+      false,
+      ['deriveBits', 'deriveKey']
+    )
+
+    return await window.crypto.subtle.deriveKey(
+      {
+        name: 'PBKDF2',
+        salt,
+        iterations: 100000,
+        hash: 'SHA-256'
+      },
+      passwordKey,
+      AES_ALGORITHM,
+      false,
+      ['encrypt', 'decrypt']
+    )
+  }
+
+  // Import keys from backup
+  async importKeysBackup (backupString, password, userId) {
+    const binaryString = atob(backupString)
+    const bytes = new Uint8Array(binaryString.length)
+    for (let i = 0; i < binaryString.length; i++) {
+      bytes[i] = binaryString.charCodeAt(i)
+    }
+
+    // Extract salt, iv, and encrypted data
+    const salt = bytes.slice(0, 16)
+    const iv = bytes.slice(16, 28)
+    const encryptedData = bytes.slice(28)
+
+    // Derive key from password
+    const passwordKey = await window.crypto.subtle.importKey(
+      'raw',
+      new TextEncoder().encode(password),
+      'PBKDF2',
+      false,
+      ['deriveBits', 'deriveKey']
+    )
+
+    const derivedKey = await window.crypto.subtle.deriveKey(
+      {
+        name: 'PBKDF2',
+        salt,
+        iterations: 100000,
+        hash: 'SHA-256'
+      },
+      passwordKey,
+      AES_ALGORITHM,
+      false,
+      ['decrypt']
+    )
+
+    // Decrypt
+    try {
+      const decrypted = await window.crypto.subtle.decrypt(
+        { name: 'AES-GCM', iv },
+        derivedKey,
+        encryptedData
+      )
+
+      const decoder = new TextDecoder()
+      const backup = JSON.parse(decoder.decode(decrypted))
+
+      // Import private key
+      const privateKey = await this.importPrivateKey(backup.privateKey)
+      this.keyPair = { privateKey }
+
+      // Save to IndexedDB
+      await this.savePrivateKey(userId)
+
+      // Import group keys
+      for (const [roomName, keyBase64] of Object.entries(backup.groupKeys)) {
+        const binaryString = atob(keyBase64)
+        const keyBytes = new Uint8Array(binaryString.length)
+        for (let i = 0; i < binaryString.length; i++) {
+          keyBytes[i] = binaryString.charCodeAt(i)
+        }
+
+        const groupKey = await window.crypto.subtle.importKey(
+          'raw',
+          keyBytes,
+          AES_ALGORITHM,
+          false,
+          ['encrypt', 'decrypt']
+        )
+        this.groupKeys[roomName] = groupKey
+      }
+
+      return { success: true, roomCount: Object.keys(backup.groupKeys).length }
+    } catch (error) {
+      throw new Error('Invalid password or corrupted backup')
+    }
+  }
+
+  // Auto-save group keys to IndexedDB
+  async saveGroupKey (roomName, key) {
+    const exported = await window.crypto.subtle.exportKey('raw', key)
+    const base64 = btoa(String.fromCharCode(...new Uint8Array(exported)))
+
+    return new Promise((resolve, reject) => {
+      const transaction = this.db.transaction([STORE_NAME], 'readwrite')
+      const store = transaction.objectStore(STORE_NAME)
+      const request = store.put(base64, `groupKey_${roomName}`)
+
+      request.onsuccess = () => resolve()
+      request.onerror = () => reject(request.error)
+    })
+  }
+
+  // Load all group keys from IndexedDB
+  async loadAllGroupKeys () {
+    return new Promise((resolve, reject) => {
+      const transaction = this.db.transaction([STORE_NAME], 'readonly')
+      const store = transaction.objectStore(STORE_NAME)
+      const request = store.openCursor()
+
+      const groupKeys = {}
+
+      request.onsuccess = async event => {
+        const cursor = event.target.result
+        if (cursor) {
+          const key = cursor.key
+          if (key.startsWith('groupKey_')) {
+            const roomName = key.replace('groupKey_', '')
+            const keyBase64 = cursor.value
+
+            // Import key
+            const binaryString = atob(keyBase64)
+            const bytes = new Uint8Array(binaryString.length)
+            for (let i = 0; i < binaryString.length; i++) {
+              bytes[i] = binaryString.charCodeAt(i)
+            }
+
+            const groupKey = await window.crypto.subtle.importKey(
+              'raw',
+              bytes,
+              AES_ALGORITHM,
+              false,
+              ['encrypt', 'decrypt']
+            )
+
+            groupKeys[roomName] = groupKey
+          }
+          cursor.continue()
+        } else {
+          resolve(groupKeys)
+        }
+      }
+
+      request.onerror = () => reject(request.error)
+    })
+  }
+
+  // Check if keys exist
+  async hasKeys (userId) {
+    const privateKey = await this.loadPrivateKey(userId)
+    return !!privateKey
+  }
+}
+
+export default new CryptoService()

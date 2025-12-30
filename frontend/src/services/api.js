@@ -27,6 +27,17 @@ export const login = (username, password) => {
   return api.post('/token', formData)
 }
 
+// ENCRYPTION ENDPOINTS
+export const updatePublicKey = publicKey =>
+  api.post('/users/me/public-key', { public_key: publicKey })
+
+export const getUserPublicKey = userId => api.get(`/users/${userId}/public-key`)
+
+export const updateRoomKeys = (roomName, encryptedKeys) =>
+  api.post(`/rooms/${roomName}/keys`, { encrypted_keys: encryptedKeys })
+
+export const getRoomKeys = roomName => api.get(`/rooms/${roomName}/keys`)
+
 export const getMessages = (
   room = 'general',
   limit = 25,
@@ -161,5 +172,13 @@ export const updateRoomDisplayName = (roomName, displayName) => {
     display_name: displayName
   })
 }
+
+// export const uploadMedia = formData => {
+//   return api.post('/upload', formData, {
+//     headers: {
+//       'Content-Type': 'multipart/form-data'
+//     }
+//   })
+// }
 
 export default api

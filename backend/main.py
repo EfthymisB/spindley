@@ -14,10 +14,7 @@ load_dotenv()
 
 from encryption import (
     decrypt_file,
-    decrypt_message,
     encrypt_file,
-    encrypt_message,
-    get_encryption_status,
     is_encryption_enabled,
 )
 from logger import logger
@@ -207,6 +204,14 @@ class UpdateRoomDisplayName(BaseModel):
     display_name: str
 
 
+class PublicKeyUpdate(BaseModel):
+    public_key: str
+
+
+class RoomKeyRequest(BaseModel):
+    encrypted_keys: dict  # {user_id: encrypted_group_key}
+
+
 # Authentication endpoints (keeping existing ones)
 @api.post("/register", response_model=Token)
 async def register(user_data: UserCreate, session: AsyncSession = Depends(get_session)):
@@ -308,13 +313,6 @@ async def login(
     }
 
 
-# Add endpoint to check encryption status
-@api.get("/encryption-status")
-async def encryption_status():
-    """Check if encryption is enabled (for debugging)"""
-    return get_encryption_status()
-
-
 @api.get("/users/me")
 async def read_users_me(current_user: User = Depends(get_current_user)):
     return {
@@ -322,6 +320,129 @@ async def read_users_me(current_user: User = Depends(get_current_user)):
         "username": current_user.username,
         "email": current_user.email,
         "avatar_url": current_user.avatar_url,
+    }
+
+
+##########################################
+########## ENCRYPTION ENDPOINTS ##########
+##########################################
+
+
+@api.post("/users/me/public-key")
+async def update_public_key(
+    data: PublicKeyUpdate,
+    current_user: User = Depends(get_current_user),
+    session: AsyncSession = Depends(get_session),
+):
+    """Store user's public key for E2EE"""
+    current_user.public_key = data.public_key
+    await session.commit()
+    logger.info(f"🔐 Public key updated for {current_user.username}")
+    return {"message": "Public key updated"}
+
+
+@api.get("/users/{user_id}/public-key")
+async def get_user_public_key(
+    user_id: int,
+    current_user: User = Depends(get_current_user),
+    session: AsyncSession = Depends(get_session),
+):
+    """Get a user's public key for E2EE"""
+    result = await session.execute(select(User).where(User.id == user_id))
+    user = result.scalar_one_or_none()
+
+    if not user or not user.public_key:
+        raise HTTPException(status_code=404, detail="Public key not found")
+
+    return {
+        "user_id": user.id,
+        "username": user.username,
+        "public_key": user.public_key,
+    }
+
+
+@api.post("/rooms/{room_name}/keys")
+async def update_room_keys(
+    room_name: str,
+    data: RoomKeyRequest,
+    current_user: User = Depends(get_current_user),
+    session: AsyncSession = Depends(get_session),
+):
+    """Update encrypted group keys for a room"""
+    room_result = await session.execute(select(Room).where(Room.name == room_name))
+    room = room_result.scalar_one_or_none()
+
+    if not room:
+        raise HTTPException(status_code=404, detail="Room not found")
+
+    # Merge with existing keys
+    import json
+
+    existing_keys = json.loads(room.encrypted_keys) if room.encrypted_keys else {}
+    existing_keys.update(data.encrypted_keys)
+    room.encrypted_keys = json.dumps(existing_keys)
+
+    await session.commit()
+    logger.info(f"🔐 Room keys updated for {room_name}")
+
+    return {"message": "Room keys updated"}
+
+
+@api.get("/rooms/{room_name}/keys")
+async def get_room_keys(
+    room_name: str,
+    current_user: User = Depends(get_current_user),
+    session: AsyncSession = Depends(get_session),
+):
+    """Get encrypted group key for current user"""
+    room_result = await session.execute(select(Room).where(Room.name == room_name))
+    room = room_result.scalar_one_or_none()
+
+    if not room:
+        raise HTTPException(status_code=404, detail="Room not found")
+
+    # Check membership
+    member_result = await session.execute(
+        select(RoomMember).where(
+            and_(RoomMember.room_id == room.id, RoomMember.user_id == current_user.id)
+        )
+    )
+    if not member_result.scalar_one_or_none():
+        raise HTTPException(status_code=403, detail="Not a member")
+
+    import json
+
+    encrypted_keys = json.loads(room.encrypted_keys) if room.encrypted_keys else {}
+    user_key = encrypted_keys.get(str(current_user.id))
+
+    if not user_key:
+        # Get all member public keys for key generation
+        members_result = await session.execute(
+            select(User)
+            .join(RoomMember, RoomMember.user_id == User.id)
+            .where(RoomMember.room_id == room.id)
+        )
+        members = members_result.scalars().all()
+
+        member_keys = {
+            str(m.id): {"username": m.username, "public_key": m.public_key}
+            for m in members
+            if m.public_key
+        }
+
+        return {
+            "room_name": room_name,
+            "encrypted_key": None,
+            "needs_setup": True,
+            "room_type": room.room_type,
+            "member_public_keys": member_keys,
+        }
+
+    return {
+        "room_name": room_name,
+        "encrypted_key": user_key,
+        "needs_setup": False,
+        "room_type": room.room_type,
     }
 
 
@@ -381,33 +502,6 @@ async def get_rooms(
         )
         last_message = last_message_result.scalar_one_or_none()
 
-        # Get last message preview from the relationship
-        last_message_preview = None
-        last_message_timestamp = None
-        last_message_sender = None
-        last_message_type = None
-        last_message_status = None
-
-        if last_message:
-            last_message_timestamp = last_message.timestamp
-            last_message_sender = last_message.sender.username
-            last_message_type = last_message.message_type
-            last_message_status = get_message_status(last_message, current_user.id)
-            # Create preview based on message type
-            if last_message.message_type == "voice_memo":
-                last_message_preview = "Voice memo"
-            else:
-                # Decrypt if needed
-                content = (
-                    decrypt_message(last_message.content)
-                    if last_message.message_type == "text"
-                    else last_message.content
-                )
-                # Truncate long messages
-                last_message_preview = content[:30] + (
-                    "..." if len(content) > 30 else ""
-                )
-
         has_online_members = False
         for member in room.members:
             if member.user_id != current_user.id and member.user_id in online_user_ids:
@@ -440,16 +534,26 @@ async def get_rooms(
                 "room_type": room.room_type,
                 "unread_count": unread_count,
                 "member_count": len(room.members),
+                "members": [
+                    {
+                        "id": member.user_id,
+                        "username": member.user.username,
+                        "avatar_url": member.user.avatar_url,
+                    }
+                    for member in room.members
+                ],
                 "last_message": {
-                    "preview": last_message_preview,
-                    "type": last_message_type,
+                    "content": last_message.content if last_message else None,
+                    "type": last_message.message_type if last_message else None,
                     "time": (
-                        last_message_timestamp.isoformat()
-                        if last_message_timestamp
+                        last_message.timestamp.isoformat() if last_message else None
+                    ),
+                    "sender": last_message.sender.username if last_message else None,
+                    "status": (
+                        get_message_status(last_message, current_user.id)
+                        if last_message
                         else None
                     ),
-                    "sender": last_message_sender,
-                    "status": last_message_status,
                 },
                 "notifications_muted": room_member.notifications_muted,
                 "avatar_url": avatar_url,
@@ -656,6 +760,15 @@ async def add_user_to_room(
 
         logger.info(
             f"👥 {current_user.username} added {data.username} to {data.room_name}"
+        )
+
+        await sio.emit(
+            "room_key_rotation_needed",
+            {
+                "room_name": data.room_name,
+                "new_member_id": user_to_add.id,
+                "new_member_username": data.username,
+            },
         )
 
         await sio.emit(
@@ -1535,24 +1648,14 @@ async def get_messages(
         "messages": [
             {
                 "id": msg.id,
-                "content": (
-                    msg.content
-                    if (
-                        msg.message_type == "deleted"
-                        or msg.message_type.startswith("system.")
-                    )
-                    else (
-                        decrypt_message(msg.content)
-                        if msg.message_type == "text"
-                        else msg.content
-                    )
-                ),
+                "content": msg.content,  # return encrypted (client decrypts)
                 "sender_id": msg.sender_id,
                 "sender_username": msg.sender.username,
                 "sender_avatar_url": msg.sender.avatar_url,
                 "timestamp": msg.timestamp.isoformat(),
                 "room": msg.room,
                 "message_type": msg.message_type,
+                "encryption_version": msg.encryption_version,
                 "voice_memo_url": msg.voice_memo_url,
                 "voice_memo_duration": msg.voice_memo_duration,
                 "media_url": msg.media_url,
@@ -1579,18 +1682,7 @@ async def get_messages(
                 "reply_to": (
                     {
                         "id": msg.reply_to.id,
-                        "content": (
-                            msg.reply_to.content
-                            if (
-                                msg.message_type == "deleted"
-                                or msg.message_type.startswith("system.")
-                            )
-                            else (
-                                decrypt_message(msg.reply_to.content)
-                                if msg.reply_to.message_type == "text"
-                                else msg.reply_to.content
-                            )
-                        ),
+                        "content": msg.reply_to.content,
                         "sender_id": msg.reply_to.sender_id,
                         "sender_username": msg.reply_to.sender.username,
                         "sender_avatar_url": msg.reply_to.sender.avatar_url,
@@ -1808,7 +1900,7 @@ async def edit_message(
             raise HTTPException(status_code=400, detail="Can only edit text messages")
 
         # Update message
-        message.content = encrypt_message(edit.new_content)
+        message.content = edit.new_content
         message.edited_at = datetime.now(timezone.utc)
         message.is_edited = True
 
@@ -2208,10 +2300,9 @@ async def send_message(sid, data):
     room_name = data.get("room", "general")
     client_message_id = data.get("client_message_id")
 
-    if message_type == "text":
-        encrypted_content = encrypt_message(message_content)
-    else:
-        encrypted_content = message_content
+    # Messages arrive ALREADY ENCRYPTED from client (E2EE)
+    # no server-side encryption/decryption needed
+    encrypted_content = message_content
 
     async with async_session_maker() as session:
 
@@ -2226,11 +2317,7 @@ async def send_message(sid, data):
             if reply_msg:
                 reply_to_data = {
                     "id": reply_msg.id,
-                    "content": (
-                        decrypt_message(reply_msg.content)
-                        if reply_msg.message_type == "text"
-                        else reply_msg.content
-                    ),
+                    "content": reply_msg.content,
                     "sender_username": reply_msg.sender.username,
                     "message_type": reply_msg.message_type,
                 }
@@ -2240,6 +2327,7 @@ async def send_message(sid, data):
             sender_id=user_data["user_id"],
             room=room_name,
             message_type=message_type,
+            encryption_version=1,
             voice_memo_url=voice_memo_url,
             voice_memo_duration=voice_memo_duration,
             media_url=media_url,
@@ -2296,21 +2384,6 @@ async def send_message(sid, data):
 
             await session.commit()
 
-        room_display = data.get("room", "general")
-        mention_text = (
-            f" (mentions: {len(mentioned_user_ids)})" if mentioned_user_ids else ""
-        )
-
-        if message_type == "text":
-            if is_encryption_enabled():
-                logger.info(
-                    f"🔐 Message encrypted: {user_data['username']} → {room_display}"
-                )
-            else:
-                logger.info(
-                    f"💾 Message saved: {user_data['username']} → {room_display}"
-                )
-
         # Broadcast to all clients in this room
         await sio.emit(
             "new_message",
@@ -2320,8 +2393,8 @@ async def send_message(sid, data):
                 "username": user_data["username"],
                 "sender_username": user_data["username"],
                 "sender_avatar_url": msg.sender.avatar_url,
-                "message": message_content,
-                "content": message_content,
+                "message": encrypted_content,
+                "content": encrypted_content,
                 "timestamp": msg.timestamp.isoformat(),
                 "sender_id": user_data["user_id"],
                 "room": msg.room,
@@ -2339,11 +2412,7 @@ async def send_message(sid, data):
                 "reply_to": (
                     {
                         "id": reply_msg.id,
-                        "content": (
-                            decrypt_message(reply_msg.content)
-                            if reply_msg.message_type == "text"
-                            else reply_msg.content
-                        ),
+                        "content": reply_msg.content,
                         "sender_username": reply_msg.sender.username,
                         "sender_avatar_url": reply_msg.sender.avatar_url,
                         "message_type": reply_msg.message_type,

@@ -19,6 +19,7 @@ import {
 } from 'lucide-react'
 import './RoomList.css'
 import Avatar from './Avatar'
+import cryptoService from '../services/crypto'
 import Utils from './Utils'
 
 const RoomList = forwardRef(
@@ -38,6 +39,7 @@ const RoomList = forwardRef(
     const [selectedUsers, setSelectedUsers] = useState([])
     const [groupName, setGroupName] = useState('')
     const [loading, setLoading] = useState(true)
+    const [decryptedPreviews, setDecryptedPreviews] = useState({})
 
     const isLoadingRef = useRef(false)
     const roomsContainerRef = useRef(null)
@@ -47,18 +49,69 @@ const RoomList = forwardRef(
       loadUsers()
     }, [username])
 
+    const decryptMessagePreview = async (message, room) => {
+      try {
+        let decrypted
+        if (room.room_type === 'dm') {
+          decrypted = await cryptoService.decryptMessage(message.content)
+        } else {
+          decrypted = await cryptoService.decryptGroupMessage(
+            message.content,
+            room.name
+          )
+        }
+        return decrypted
+      } catch (error) {
+        console.error('Failed to decrypt preview:', error)
+        return '[Encrypted]'
+      }
+    }
+
+    const decryptAllPreviews = async roomsList => {
+      const decrypted = {}
+
+      await Promise.all(
+        roomsList.map(async room => {
+          console.log(room.last_message.content)
+          if (room.last_message.type === 'text') {
+            try {
+              decrypted[room.name] = await decryptMessagePreview(
+                room.last_message,
+                room
+              )
+            } catch (error) {
+              console.error(
+                `Failed to decrypt preview for ${room.name}:`,
+                error
+              )
+              decrypted[room.name] = '[Encrypted]'
+            }
+          } else {
+            // Non-text messages or no preview
+            decrypted[room.name] = room.last_message?.content || 'NOTHING'
+          }
+        })
+      )
+
+      setDecryptedPreviews(decrypted)
+    }
+
     const loadRooms = async () => {
       if (isLoadingRef.current) return
 
       try {
         isLoadingRef.current = true
         const response = await getRooms()
-        setRooms(response.data.rooms)
+        const roomsList = response.data.rooms
 
+        setRooms(response.data.rooms)
         setLoading(false)
+
         if (onRoomsLoaded) {
           onRoomsLoaded(response.data.rooms)
         }
+
+        // await decryptAllPreviews(roomsList)
       } catch (err) {
         console.error('Failed to load rooms:', err)
         setLoading(false)
@@ -135,7 +188,7 @@ const RoomList = forwardRef(
     const loadUsers = async () => {
       try {
         const response = await getUsers()
-        setUsers(response.data)
+        setUsers(response.data.users)
       } catch (err) {
         console.error('Failed to load users:', err)
       }
@@ -174,7 +227,7 @@ const RoomList = forwardRef(
 
     return (
       <div className='room-list' ref={roomsContainerRef}>
-        {/* <div className='room-list-header'>
+        <div className='room-list-header'>
           <h3>Chats</h3>
           <div className='room-actions'>
             <button
@@ -182,10 +235,10 @@ const RoomList = forwardRef(
               onClick={() => setShowNewGroup(!showNewGroup)}
               title='New Group'
             >
-              <Users size={24} />
+              {/* <Users size={24} /> */}
             </button>
           </div>
-        </div> */}
+        </div>
 
         {showNewGroup && (
           <div className='new-group-panel'>
@@ -206,6 +259,7 @@ const RoomList = forwardRef(
               className='group-name-input'
             />
             <div className='user-list'>
+              {console.log(users)}
               {users.map(user => (
                 <div
                   key={user.id}
@@ -281,7 +335,7 @@ const RoomList = forwardRef(
                   </div>
 
                   <div className='room-preview'>
-                    {room.last_message.preview ? (
+                    {room.last_message.content ? (
                       <span className='preview-text'>
                         {room.last_message.type === 'deleted'
                           ? 'Deleted message'
@@ -290,8 +344,14 @@ const RoomList = forwardRef(
                               room.last_message.sender === username
                                 ? 'You'
                                 : room.last_message.sender
-                            }: ${room.last_message.preview}`
-                          : room.last_message.preview}
+                            }: ${
+                              decryptedPreviews[room.name] ||
+                              room.last_message?.preview ||
+                              ''
+                            }`
+                          : decryptedPreviews[room.name] ||
+                            room.last_message?.preview ||
+                            ''}
                         {room.last_message.type === 'deleted' ? (
                           <Trash2 size={18} />
                         ) : room.last_message.type === 'voice_memo' ? (
