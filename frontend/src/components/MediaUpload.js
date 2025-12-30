@@ -1,6 +1,6 @@
 import React, { useRef, useState, forwardRef, useImperativeHandle } from 'react'
 import { createPortal } from 'react-dom'
-import { Image, Video, X, Upload } from 'lucide-react'
+import { Image, X, Upload } from 'lucide-react'
 import './MediaUpload.css'
 
 const MediaUpload = forwardRef(({ onSend, disabled }, ref) => {

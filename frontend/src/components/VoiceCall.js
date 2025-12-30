@@ -6,13 +6,7 @@ import React, {
   useState
 } from 'react'
 import Peer from 'simple-peer'
-import {
-  Phone,
-  PhoneOff,
-  PhoneOutgoing,
-  PhoneMissed,
-  PhoneIncoming
-} from 'lucide-react'
+import { Phone, PhoneOff, PhoneIncoming } from 'lucide-react'
 import './VoiceCall.css'
 
 const VoiceCall = forwardRef(({ socket, username, userId }, ref) => {

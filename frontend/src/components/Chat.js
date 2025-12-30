@@ -1353,7 +1353,7 @@ function Chat ({ username, userId, token, onLogout }) {
       messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' })
     }, 0)
 
-    const { text, mentionedUserIds } = parseMentions(inputMessage, allUsers)
+    const { _, mentionedUserIds } = parseMentions(inputMessage, allUsers)
 
     socket.emit('send_message', {
       message: inputMessage,
@@ -1464,57 +1464,12 @@ function Chat ({ username, userId, token, onLogout }) {
     }
   }
 
-  const shouldShowNewMessagesDivider = currentIndex => {
-    if (!lastReadMessageId) return false
-
-    const currentMsg = messages[currentIndex]
-    const previousMsg = currentIndex > 0 ? messages[currentIndex - 1] : null
-
-    return (
-      currentMsg.id > lastReadMessageId &&
-      currentMsg.sender_id !== userId &&
-      (!previousMsg || previousMsg.id <= lastReadMessageId)
-    )
-  }
-
-  const onlineCount = allUsers.filter(user => user.is_online).length
-
   if (currentRoom && loading && messages.length === 0) {
     return (
       <div className='chat-container'>
         <div className='loading'>Loading messages...</div>
       </div>
     )
-  }
-
-  const isSystemMessage = message => {
-    return message.message_type.startsWith('system.')
-  }
-
-  const isFirstInGroup = (messages, i) => {
-    if (i === 0) return true
-    return (
-      messages[i - 1].sender_id !== messages[i].sender_id ||
-      isSystemMessage(messages[i - 1])
-    )
-  }
-
-  const isLastInGroup = (messages, i) => {
-    if (i === messages.length - 1) return true
-    return (
-      messages[i + 1].sender_id !== messages[i].sender_id ||
-      isSystemMessage(messages[i + 1])
-    )
-  }
-
-  const getMessagePosition = (messages, i) => {
-    const first = isFirstInGroup(messages, i)
-    const last = isLastInGroup(messages, i)
-    return first && last ? 'single' : first ? 'first' : last ? 'last' : ''
-  }
-
-  const getSystemMesssageSubType = message => {
-    return message.message_type.split('.')[1]
   }
 
   const toggleShowRoomActions = () => {

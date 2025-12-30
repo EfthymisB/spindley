@@ -1,4 +1,4 @@
-import React, { useRef, useEffect, useMemo } from 'react'
+import React, { useEffect } from 'react'
 import {
   LoaderCircle,
   MessageCircle,

@@ -7,7 +7,6 @@ import {
   Mic,
   MicOff,
   PhoneOff,
-  Plus,
   Settings,
   Users,
   Video

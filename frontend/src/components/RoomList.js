@@ -14,7 +14,6 @@ import {
   Plus,
   Trash2,
   User,
-  Users,
   Video,
   X
 } from 'lucide-react'
@@ -42,7 +41,6 @@ const RoomList = forwardRef(
 
     const isLoadingRef = useRef(false)
     const roomsContainerRef = useRef(null)
-    const roomListContainerRef = useRef(null)
 
     useEffect(() => {
       loadRooms()
