@@ -45,7 +45,7 @@
   display: flex;
   justify-content: space-between;
   align-items: center;
-  padding: 1rem;
+  padding: 0.5rem 0.5rem 0.5rem 1.5rem;
   border-bottom: 4px solid var(--border-strong);
 }
 
@@ -103,13 +103,43 @@
   background: var(--text-secondary);
 }
 
+.roadmap-date {
+  border: none;
+  margin-top: 0.5rem;
+}
+
+.roadmap-status {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.icon-completed {
+  color: var(--green);
+}
+
+.icon-bugfix {
+  color: orange;
+}
+
 table,
 td {
   border-bottom: 2px solid var(--bg-elevated);
-  padding-top: 0.25rem;
+  /* padding-top: 0.25rem; */
   border-collapse: collapse;
   color: var(--text-primary);
   font-size: 0.9rem;
+  align-items: center;
+}
+
+.roadmap-table th:nth-child(2),
+.roadmap-table td:nth-child(2) {
+  white-space: nowrap;
+}
+
+table p {
+  margin: 0.25rem 0;
+  align-items: center;
 }
 
 tr:hover {

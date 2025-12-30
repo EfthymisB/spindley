@@ -1,0 +1,241 @@
+roadmap:
+  - date: "Dec 20 2025"
+    items:
+      - feature: "First commit"
+        completed: false
+        time: null
+      - feature: "Store **encrypted** messages"
+        completed: true
+        time: "20:41"
+      
+  - date: "Dec 21 2025"
+    items:
+      - feature: "**Load previous messages** when scrolling and the top of the room"
+        completed: true
+        time: "10:45"
+      - feature: "Move ENV vars to **backend/.env**"
+        completed: true
+        time: "10:45"
+      - feature: "Added **Message Received** sound effect"
+        completed: true
+        time: "19:10"
+      - feature: "Added **<user> is typing...** when someone starts typing"
+        completed: true
+        time: "19:10"
+      - feature: "Improve **logging**"
+        completed: true
+        time: "20:12"
+      - feature: "Added **Voice Memo** support"
+        completed: true
+        time: "23:40"
+      
+  - date: "Dec 22 2025"
+    items:
+      - feature: "Replace all Frontend emojis with **Icons**"
+        completed: true
+        time: "00:23"
+      - feature: "Sort rooms based on **last message in room**"
+        completed: true
+        time: "01:43"
+      - feature: "Show room **message preview and time sent**"
+        completed: true
+        time: "01:43"
+      - feature: "**Jump** on Private chat when clicking on a Users' name"
+        completed: true
+        time: "01:43"
+      
+  - date: "Dec 23 2025"
+    items:
+      - feature: "Added **User Icon**"
+        completed: true
+        time: "16:38"
+      - feature: "Added **Call timeout**"
+        completed: true
+        time: "16:38"
+      - feature: "Send **Missed call** message when timed out"
+        completed: true
+        time: "16:38"
+      - feature: "Upload **Media**"
+        completed: true
+        time: "18:59"
+      - feature: "Option to **Mute a Room**"
+        completed: true
+        time: "21:30"
+      - feature: "Added **User Tagging**"
+        completed: true
+        time: "21:52"
+      - feature: "User and Room lists are **scrollable**"
+        completed: true
+        time: "22:39"
+      
+  - date: "Dec 24 2025"
+    items:
+      - feature: "Added **Message Editing**"
+        completed: true
+        time: "13:50"
+      - feature: "Added **Message Reply**"
+        completed: true
+        time: "14:40"
+      - feature: "Added **Gif Tab**"
+        completed: true
+        time: "15:05"
+      - feature: "Added **Avatar next to last message** sent by each user"
+        completed: true
+        time: "19:30"
+      - feature: "**Move Reply** action next to each message (hover)"
+        completed: true
+        time: "21:42"
+      - feature: "Jump at the **original Message's position** when clicking on it (Nested replies)"
+        completed: true
+        time: "22:23"
+      
+  - date: "Dec 25 2025"
+    items:
+      - feature: "Added **Call button** next to user's name"
+        completed: true
+        time: "03:22"
+      
+  - date: "Dec 26 2025"
+    items:
+      - feature: "Added **Call** Requested, Received and Declined **sounds effects**"
+        completed: true
+        time: "00:26"
+      - feature: "Added **Roadmap section**"
+        completed: true
+        time: "01:48"
+      - feature: "Added **Delete message** option"
+        completed: true
+        time: "02:48"
+      - feature: "Added **Emojis Tab**"
+        completed: true
+        time: "14:33"
+      - feature: "Show original message preview (on reply) for all Media"
+        completed: true
+        time: "15:43"
+      - feature: "Added **Group Voice** call support"
+        completed: true
+        time: "17:10"
+      - feature: "Added **Video Call** support"
+        completed: true
+        time: "18:33"
+    bugfixes:
+      - bug: "Clicking on a replied message doesn't jump on the original message if it's not loaded in the chat"
+        fixed: true
+        time: "18:54"
+      - bug: "The tagging system is broken"
+        fixed: true
+        time: "22:31"
+      - bug: "User cannot see their camera stream when in a Video Call"
+        fixed: true
+        time: "23:56"
+      
+  - date: "Dec 27 2025"
+    items:
+      - feature: "Added **Voice/Video Call button** at the top-right corner of the Room's chat"
+        completed: true
+        time: "12:23"
+      - feature: "Added **Voice/Video stream quality** options"
+        completed: true
+        time: "12:43"
+      - feature: "The owner of a room should be able to **Added/Remove users**"
+        completed: true
+        time: "15:43"
+      - feature: "Send **Automatic system messages** on the room when a user is being Added/Removed"
+        completed: true
+        time: "21:43"
+      - feature: "Added **Welcome page** with **Activity** statistics instead of jumping straight in the General room"
+        completed: true
+        time: "22:42"
+      - feature: "Clicking on App's main header now navigates to the **Welcome page**"
+        completed: true
+        time: "22:55"
+    bugfixes:
+      - bug: "Adjusted **Group Video** call layout"
+        fixed: true
+        time: "13:33"
+      - bug: "Unable to **send message** when adding just emojis"
+        fixed: true
+        time: "17:36"
+      - bug: "The **Emoji Picker** element would not collapse when clicking outside of it"
+        fixed: true
+        time: "18:12"
+      - bug: "Call **Stream settings** dropdown would not open"
+        fixed: true
+        time: "23:06"
+      
+  - date: "Dec 28 2025"
+    items:
+      - feature: "Added **Message Receipt Status** (Sending, Delivered, Received, Read)"
+        completed: true
+        time: "01:23"
+      - feature: "Added **Drag & Drop** and **Copy/Paste** functionality for uploading **Media** (Images/Video)"
+        completed: true
+        time: "02:43"
+      - feature: "Added new Room Setting that allows uploading Avatars on Group rooms"
+        completed: true
+        time: "13:32"
+      - feature: "Added new Room Setting that allows editing a Group Room's display name"
+        completed: true
+        time: "14:12"
+      - feature: "Added CSS support for Mobile devices"
+        completed: true
+        time: "16:55"
+      - feature: "Switch the Input Actions and Room Actions to collapsable layout elements"
+        completed: true
+        time: "17:22"
+      - feature: "Added new Room Setting that allows the owner of the Group Room to enable slow mode (minimum time required between messages per user)"
+        completed: true
+        time: "17:22"
+    bugfixes:
+      - bug: "**Message Delivered** signal wasn't emitting"
+        fixed: true
+        time: "01:43"
+      - bug: "Unable to **upload** images with **Alpha channel**, eg. Png"
+        fixed: true
+        time: "02:54"
+      - bug: "Delivered Message Receipt wasn't working as expected"
+        fixed: true
+        time: "15:39"
+      
+  - date: "Dec 29 2025"
+    items:
+      - feature: "Added Message Receipt icon next to the Rooms, if the last message belongs to the current user"
+        completed: true
+        time: "13:44"
+      - feature: "Added Room avatar at the header of the Room"
+        completed: true
+        time: "13:52"
+    bugfixes:
+      - bug: "Room and User creation Timestamp was Timezone agnostic"
+        fixed: true
+        time: "10:33"
+      - bug: "Complete refactor of the React Components with significant Performance improvements"
+        fixed: true
+        time: "20:07"
+      - bug: "Copy/Paste and Drag & Drop wasn't working"
+        fixed: true
+        time: "20:18"
+      - bug: "Typing was causing over 10 Chat renders per keystroke"
+        fixed: true
+        time: "22:39"
+      
+  - date: "Dec 30 2025"
+    items:
+      - feature: "Improved Utils module"
+        completed: true
+        time: "01:12"
+      - feature: "Removed redundant/duplicated code"
+        completed: true
+        time: "01:29"
+    bugfixes:
+      - bug: "When joining a Room, jump straight at the last message"
+        fixed: true
+        time: "02:18"
+
+wishlist:
+  - "Only **Invited emails** can register"
+  - "Add **Account 2FA** support"
+  - "Fix **CSS for SmartPhones**"
+
+bugs:
+  - "When switching rooms, the user disconnects from an existing voice/videocall but others can still listen/watch them"
