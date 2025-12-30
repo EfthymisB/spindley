@@ -3,7 +3,9 @@ import React, {
   useEffect,
   useImperativeHandle,
   useRef,
-  useState
+  useState,
+  useMemo,
+  useCallback
 } from 'react'
 import './MentionInput.css'
 import Avatar from './Avatar'
@@ -15,104 +17,152 @@ const MentionInput = forwardRef(
     const [selectedIndex, setSelectedIndex] = useState(0)
     const [mentionStart, setMentionStart] = useState(null)
     const textareaRef = useRef(null)
+    const filterTimeoutRef = useRef(null)
 
-    // Filter users (exclude current user)
-    const availableUsers = users.filter(u => u.id !== currentUserId)
+    // Filter users (exclude current user) - memoized
+    const availableUsers = useMemo(
+      () => users.filter(u => u.id !== currentUserId),
+      [users, currentUserId]
+    )
 
+    // Debounced mention detection
     useEffect(() => {
-      const textarea = textareaRef.current
-      if (!textarea) return
-
-      const cursorPos = textarea.selectionStart
-      const textBeforeCursor = value.substring(0, cursorPos)
-
-      // Check if we're typing after an @
-      const lastAtIndex = textBeforeCursor.lastIndexOf('@')
-      const textAfterAt = textBeforeCursor.substring(lastAtIndex + 1)
-
-      // Check if there's a space after @ (would end mention)
-      const hasSpaceAfterAt = textAfterAt.includes(' ')
-
-      if (lastAtIndex !== -1 && !hasSpaceAfterAt && textAfterAt.length >= 0) {
-        // We're in a mention
-        const query = textAfterAt.toLowerCase()
-        const filtered = availableUsers.filter(user =>
-          user.username.toLowerCase().startsWith(query)
-        )
-
-        if (filtered.length > 0) {
-          setSuggestions(filtered)
-          setShowSuggestions(true)
-          setMentionStart(lastAtIndex)
-          setSelectedIndex(0)
-        } else {
-          setShowSuggestions(false)
-        }
-      } else {
-        setShowSuggestions(false)
+      // Clear previous timeout
+      if (filterTimeoutRef.current) {
+        clearTimeout(filterTimeoutRef.current)
       }
-    }, [value, availableUsers])
 
-    const insertMention = username => {
-      const textarea = textareaRef.current
-      const cursorPos = textarea.selectionStart
-      const textBefore = value.substring(0, mentionStart)
-      const textAfter = value.substring(cursorPos)
+      // Debounce by 150ms
+      filterTimeoutRef.current = setTimeout(() => {
+        const textarea = textareaRef.current
+        if (!textarea) return
 
-      const newText = `${textBefore}@${username} ${textAfter}`
-      onChange({ target: { value: newText } })
+        const cursorPos = textarea.selectionStart
+        const textBeforeCursor = value.substring(0, cursorPos)
 
-      setShowSuggestions(false)
+        // Check if we're typing after an @
+        const lastAtIndex = textBeforeCursor.lastIndexOf('@')
 
-      // Set cursor position after mention
-      setTimeout(() => {
-        const newCursorPos = mentionStart + username.length + 2
-        textarea.setSelectionRange(newCursorPos, newCursorPos)
-        textarea.focus()
-      }, 0)
-    }
+        if (lastAtIndex === -1) {
+          if (showSuggestions) setShowSuggestions(false)
+          return
+        }
 
-    const handleKeyDown = e => {
-      if (showSuggestions) {
-        if (e.key === 'ArrowDown') {
-          e.preventDefault()
-          setSelectedIndex(prev => (prev + 1) % suggestions.length)
-        } else if (e.key === 'ArrowUp') {
-          e.preventDefault()
-          setSelectedIndex(
-            prev => (prev - 1 + suggestions.length) % suggestions.length
+        const textAfterAt = textBeforeCursor.substring(lastAtIndex + 1)
+        const hasSpaceAfterAt = textAfterAt.includes(' ')
+
+        if (!hasSpaceAfterAt) {
+          const query = textAfterAt.toLowerCase()
+
+          // Only filter if query is reasonable length
+          if (query.length > 20) {
+            if (showSuggestions) setShowSuggestions(false)
+            return
+          }
+
+          const filtered = availableUsers.filter(user =>
+            user.username.toLowerCase().startsWith(query)
           )
-        } else if (e.key === 'Enter' || e.key === 'Tab') {
-          e.preventDefault()
-          insertMention(suggestions[selectedIndex].username)
-        } else if (e.key === 'Escape') {
-          setShowSuggestions(false)
+
+          if (filtered.length > 0) {
+            setSuggestions(filtered)
+            if (!showSuggestions) setShowSuggestions(true)
+            setMentionStart(lastAtIndex)
+            setSelectedIndex(0)
+          } else {
+            if (showSuggestions) setShowSuggestions(false)
+          }
+        } else {
+          if (showSuggestions) setShowSuggestions(false)
+        }
+      }, 150) // Increased debounce to 150ms
+
+      return () => {
+        if (filterTimeoutRef.current) {
+          clearTimeout(filterTimeoutRef.current)
         }
       }
-    }
+    }, [value, availableUsers, showSuggestions])
 
-    useImperativeHandle(ref, () => ({
-      insertText: text => {
-        if (textareaRef.current) {
-          const cursorPos = textareaRef.current.selectionStart
-          const textBefore = value.substring(0, cursorPos)
-          const textAfter = value.substring(cursorPos)
-          const newValue = textBefore + text + textAfter
+    const insertMention = useCallback(
+      username => {
+        const textarea = textareaRef.current
+        if (!textarea) return
 
-          // Trigger onChange with synthetic event
-          onChange({ target: { value: newValue } })
+        const cursorPos = textarea.selectionStart
+        const textBefore = value.substring(0, mentionStart)
+        const textAfter = value.substring(cursorPos)
 
-          // Set cursor position
-          setTimeout(() => {
-            textareaRef.current.focus()
-            textareaRef.current.setSelectionRange(
-              cursorPos + text.length,
-              cursorPos + text.length
+        const newText = `${textBefore}@${username} ${textAfter}`
+
+        onChange({ target: { value: newText } })
+        setShowSuggestions(false)
+
+        setTimeout(() => {
+          const newCursorPos = mentionStart + username.length + 2
+          textarea.setSelectionRange(newCursorPos, newCursorPos)
+          textarea.focus()
+        }, 0)
+      },
+      [value, mentionStart, onChange]
+    )
+
+    const handleKeyDown = useCallback(
+      e => {
+        if (showSuggestions && suggestions.length > 0) {
+          if (e.key === 'ArrowDown') {
+            e.preventDefault()
+            setSelectedIndex(prev => (prev + 1) % suggestions.length)
+          } else if (e.key === 'ArrowUp') {
+            e.preventDefault()
+            setSelectedIndex(
+              prev => (prev - 1 + suggestions.length) % suggestions.length
             )
-          }, 0)
+          } else if (e.key === 'Enter' || e.key === 'Tab') {
+            e.preventDefault()
+            insertMention(suggestions[selectedIndex].username)
+            return
+          } else if (e.key === 'Escape') {
+            e.preventDefault()
+            setShowSuggestions(false)
+          }
         }
-      }
-    }))
+
+        if (e.key === 'Enter' && !e.shiftKey && !showSuggestions) {
+          if (onKeyPress) {
+            onKeyPress(e)
+          }
+        }
+      },
+      [showSuggestions, suggestions, selectedIndex, insertMention, onKeyPress]
+    )
+
+    useImperativeHandle(
+      ref,
+      () => ({
+        insertText: text => {
+          if (textareaRef.current) {
+            const cursorPos = textareaRef.current.selectionStart
+            const textBefore = value.substring(0, cursorPos)
+            const textAfter = value.substring(cursorPos)
+            const newValue = textBefore + text + textAfter
+
+            onChange({ target: { value: newValue } })
+
+            setTimeout(() => {
+              if (textareaRef.current) {
+                textareaRef.current.focus()
+                textareaRef.current.setSelectionRange(
+                  cursorPos + text.length,
+                  cursorPos + text.length
+                )
+              }
+            }, 0)
+          }
+        }
+      }),
+      [value, onChange]
+    )
 
     return (
       <div className='mention-input-container'>
@@ -120,21 +170,21 @@ const MentionInput = forwardRef(
           ref={textareaRef}
           value={value}
           onChange={onChange}
-          onKeyPress={onKeyPress}
           onKeyDown={handleKeyDown}
           placeholder={placeholder}
           rows='1'
         />
 
-        {showSuggestions && (
+        {showSuggestions && suggestions.length > 0 && (
           <div className='mention-suggestions'>
-            {suggestions.map((user, index) => (
+            {suggestions.slice(0, 5).map((user, index) => (
               <div
                 key={user.id}
                 className={`mention-suggestion ${
                   index === selectedIndex ? 'selected' : ''
                 }`}
                 onClick={() => insertMention(user.username)}
+                onMouseDown={e => e.preventDefault()}
               >
                 <Avatar
                   avatarUrl={user.avatar_url}

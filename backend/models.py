@@ -125,7 +125,7 @@ class Room(Base):
     display_name = Column(String(100), nullable=True)
     room_type = Column(String(20), nullable=False)  # 'group', 'dm'
     created_by = Column(Integer, ForeignKey("users.id"))
-    created_at = Column(DateTime, default=datetime.now(timezone.utc))
+    created_at = Column(DateTime(timezone=True), default=datetime.now(timezone.utc))
     last_message_id = Column(Integer, ForeignKey("messages.id"), nullable=True)
     last_message = relationship(
         "Message", foreign_keys=[last_message_id], post_update=True
@@ -145,7 +145,7 @@ class RoomMember(Base):
     id = Column(Integer, primary_key=True, index=True)
     room_id = Column(Integer, ForeignKey("rooms.id"), nullable=False)
     user_id = Column(Integer, ForeignKey("users.id"), nullable=False)
-    joined_at = Column(DateTime, default=datetime.now(timezone.utc))
+    joined_at = Column(DateTime(timezone=True), default=datetime.now(timezone.utc))
     last_read_message_id = Column(Integer, ForeignKey("messages.id"), nullable=True)
 
     notifications_muted = Column(Boolean, default=False)

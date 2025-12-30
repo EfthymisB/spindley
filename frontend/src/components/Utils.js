@@ -1,3 +1,6 @@
+import React from 'react'
+import { Send, Check, CheckCheck } from 'lucide-react'
+
 function formatDate (date) {
   const now = new Date()
   const isToday = date.toDateString() === now.toDateString()
@@ -19,17 +22,17 @@ function formatDate (date) {
   const { day, month, year, weekday } = formatDateParts(date)
 
   if (isToday) {
-    return formatTime(date) // "hh:mm"
+    return formatTime(date)
   } else if (isSameWeek) {
-    return `${weekday} ${formatTime(date)}` // "ddd hh:mm"
+    return `${weekday} ${formatTime(date)}`
   } else if (isSameYear) {
-    return `${day}-${month} ${formatTime(date)}` // "DD-MM hh:mm"
+    return `${day}-${month} ${formatTime(date)}`
   } else {
-    return `${day}-${month}-${year} ${formatTime(date)}` // "DD-MM-YYYY hh:mm"
+    return `${day}-${month}-${year} ${formatTime(date)}`
   }
 }
 
-export const formatTimestamp = isoString => {
+const formatTimestamp = isoString => {
   if (!isoString) return ''
 
   const date = new Date(isoString)
@@ -42,10 +45,57 @@ export const formatTimestamp = isoString => {
   if (diffMins < 1) return 'Just now'
   if (diffMins < 60) return `${diffMins}m`
   if (diffHours < 24) return `${diffHours}h`
-  if (diffDays < 7) return `${diffDays}d`
+  if (diffDays < 7)
+    return date.toLocaleDateString('en-US', { weekday: 'short' })
+  // if (diffDays < 7) return `${diffDays}d`
+  if (now.getFullYear() === date.getFullYear())
+    return date.toLocaleDateString('en-US', {
+      month: 'short',
+      day: 'numeric'
+    })
 
-  // More than a week, show date
-  return date.toLocaleDateString('en-US', { month: 'short', day: 'numeric' })
+  return date.toLocaleDateString('en-US', {
+    year: 'numeric',
+    month: 'short',
+    day: 'numeric'
+  })
 }
 
-export default formatDate
+const isSystemMessage = message => message?.message_type?.startsWith('system.')
+
+const getMessageReceiptIcon = message => {
+  if (isSystemMessage(message)) return null
+
+  switch (message.status) {
+    case 'sending':
+      return <Send size={16} />
+
+    case 'sent':
+      return <Check size={16} />
+
+    case 'delivered':
+      return <CheckCheck size={16} />
+
+    case 'read':
+      return (
+        <span className='read-checkmark'>
+          <CheckCheck size={16} />
+        </span>
+      )
+
+    default:
+      return null
+  }
+}
+
+/**
+ * Single Utils export
+ */
+const Utils = {
+  formatDate,
+  formatTimestamp,
+  isSystemMessage,
+  getMessageReceiptIcon
+}
+
+export default Utils

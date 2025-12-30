@@ -1,31 +1,28 @@
-import React, { useState, useEffect, useRef, useCallback } from 'react'
+import React, {
+  useState,
+  useEffect,
+  useRef,
+  useLayoutEffect,
+  useCallback,
+  useMemo
+} from 'react'
 import io from 'socket.io-client'
 import { v4 as uuidv4 } from 'uuid'
+import { debounce } from 'lodash' // or create your own debounce
 
 import {
   Bell,
   BellOff,
-  Check,
-  CheckCheck,
-  ChevronLeft,
   Hash,
-  ImagePlus,
-  LoaderCircle,
   LogOut,
   Menu,
-  MessageCircle,
-  MessageCircleOff,
   PhoneOutgoing,
-  Send,
+  Search,
   Settings,
   Upload,
-  User as UserIcon,
   Users,
-  UserMinus2,
-  UserPlus2,
   X,
-  Plus,
-  Pencil
+  Plus
 } from 'lucide-react'
 
 import {
@@ -43,31 +40,25 @@ import {
 } from '../services/api'
 
 import './Chat.css'
-import ProcessContent, { parseMentions } from './MentionUtils'
 import { uploadAvatar } from '../services/api'
 import Avatar from './Avatar'
 import AvatarUpload from './AvatarUpload'
+import ChatInput from './ChatInput'
+import ChatMessages from './ChatMessages'
 import { deleteMessage } from '../services/api'
-import formatDate, { parseEmojis } from './Utils'
-import GifAndEmojiPicker from './GifAndEmpjiPicker'
 import GroupVideoCall from './GroupVideoCall'
-import MediaDisplay from './MediaDisplay'
-import MediaUpload from './MediaUpload'
-import MentionInput from './MentionInput'
-import MessageActions from './MessageActions'
 import Roadmap from './Roadmap'
 import RoomList from './RoomList'
 import RoomSettings from './RoomSettings'
+import { parseMentions } from './MentionUtils'
 import Toast from './Toast'
 import VoiceCall from './VoiceCall'
-import VoiceMemoPlayer from './VoiceMemoPlayer'
-import VoiceMemoRecorder from './VoiceMemoRecorder'
 import WelcomePage from './WelcomePage'
 
 const MESSAGES_CHUNK_SIZE = 50
-const TYPING_DEBOUNCE_TIME = 2000
 
 function Chat ({ username, userId, token, onLogout }) {
+  console.log('🔴 Chat component rendered')
   const [messages, setMessages] = useState([])
   const [inputMessage, setInputMessage] = useState('')
   const [allUsers, setAllUsers] = useState([])
@@ -98,8 +89,15 @@ function Chat ({ username, userId, token, onLogout }) {
   const [sidebarOpen, setSidebarOpen] = useState(false)
   const [touchStart, setTouchStart] = useState(null)
   const [touchEnd, setTouchEnd] = useState(null)
+  const [sidebarTab, setSidebarTab] = useState('rooms')
+  const [roomSearch, setRoomSearch] = useState('')
+  const [userSearch, setUserSearch] = useState('')
 
-  const mentionInputRef = useRef(null)
+  // Track when user stops scrolling
+  const scrollTimeoutRef = useRef(null)
+  const lastMarkedMessagesRef = useRef(new Set())
+  const markingInProgressRef = useRef(new Set())
+
   const messagesEndRef = useRef(null)
   const messagesContainerRef = useRef(null)
   const roomListRef = useRef(null)
@@ -107,15 +105,19 @@ function Chat ({ username, userId, token, onLogout }) {
   const previousScrollHeightRef = useRef(0)
   const isInitialLoadRef = useRef(true)
   const notificationSoundRef = useRef(null)
-  const isTypingRef = useRef(false)
   const typingTimeoutRef = useRef(null)
   const onlineUsersRef = useRef(null)
-  const mediaUploadRef = useRef(null)
+  const chatInputRef = useRef(null)
   const isLoadingUsersRef = useRef(false)
   const inputActionsRef = useRef(null)
-  // Minimum swipe distance (in px)
+
   const minSwipeDistance = 150
-  const leftEdgeThreshold = 40
+  const leftEdgeThreshold = 250
+
+  const memoizedAllUsers = useMemo(() => {
+    console.log('🔄 Memoizing allUsers')
+    return allUsers
+  }, [allUsers])
 
   const onTouchStart = e => {
     setTouchEnd(null)
@@ -189,26 +191,6 @@ function Chat ({ username, userId, token, onLogout }) {
       console.error('Failed to load activity stats:', err)
     }
   }
-
-  // Load all users function
-  const loadAllUsers = useCallback(async () => {
-    if (isLoadingUsersRef.current) {
-      console.log('⏸️ Already loading users, skipping...')
-      return
-    }
-
-    try {
-      isLoadingUsersRef.current = true
-      console.log('📥 Loading all users...')
-      const response = await getAllUsersStatus()
-      setAllUsers(response.data)
-      console.log('✅ Users loaded:', response.data.length)
-    } catch (err) {
-      console.error('Failed to load users:', err)
-    } finally {
-      isLoadingUsersRef.current = false
-    }
-  }, [])
 
   useEffect(() => {
     if (!socket) return
@@ -295,9 +277,15 @@ function Chat ({ username, userId, token, onLogout }) {
           e.preventDefault()
           const file = item.getAsFile()
 
-          if (file && mediaUploadRef.current) {
+          if (
+            file &&
+            chatInputRef.current &&
+            chatInputRef.current.mediaUploadRef.current
+          ) {
+            setShowInputActions(true)
+            console.log('Enabling input actions for image paste...')
             console.log('📋 Image pasted:', file.name)
-            mediaUploadRef.current.showPreview(file)
+            chatInputRef.current.mediaUploadRef.current.showPreview(file)
           }
         }
       }
@@ -310,12 +298,6 @@ function Chat ({ username, userId, token, onLogout }) {
   useEffect(() => {
     function handleClickOutsideInputActions (e) {
       setTimeout(() => {
-        console.log(
-          inputActionsRef.current.querySelector('.voice-memo-recording')
-        )
-        console.log(
-          inputActionsRef.current.querySelector('.voice-memo-preview')
-        )
         if (
           inputActionsRef.current &&
           !inputActionsRef.current.contains(e.target) &&
@@ -364,10 +346,12 @@ function Chat ({ username, userId, token, onLogout }) {
 
       if (
         (file.type.startsWith('image/') || file.type.startsWith('video/')) &&
-        mediaUploadRef.current
+        chatInputRef.current &&
+        chatInputRef.current.mediaUploadRef.current
       ) {
+        setShowInputActions(true)
         console.log('🖼️ File dropped:', file.name)
-        mediaUploadRef.current.showPreview(file)
+        chatInputRef.current.mediaUploadRef.current.showPreview(file)
       }
     }
   }
@@ -405,7 +389,7 @@ function Chat ({ username, userId, token, onLogout }) {
             handleRoomChange(null)
           }
 
-          // Refresh room list
+          // Refresh room list`
           if (roomListRef.current) {
             roomListRef.current.refreshRooms()
           }
@@ -425,11 +409,9 @@ function Chat ({ username, userId, token, onLogout }) {
     }
   }, [socket, username, currentRoom])
 
-  // COMBINED: Load user info AND all users on mount - ONLY ONCE
   useEffect(() => {
     const initializeUserData = async () => {
       try {
-        // Load current user info
         console.log('📥 Loading current user info...')
         const userResponse = await getCurrentUser()
         setUserInfo({
@@ -439,15 +421,31 @@ function Chat ({ username, userId, token, onLogout }) {
         })
         console.log('✅ User info loaded')
 
-        // Load all users
-        await loadAllUsers()
+        // Load all users inline
+        if (isLoadingUsersRef.current) {
+          console.log('⏸️ Already loading users, skipping...')
+          return
+        }
+
+        try {
+          isLoadingUsersRef.current = true
+          console.log('📥 Loading all users...')
+          const response = await getAllUsersStatus()
+          setAllUsers(response.data)
+          console.log('✅ Users loaded:', response.data.length)
+        } catch (err) {
+          console.error('Failed to load users:', err)
+        } finally {
+          isLoadingUsersRef.current = false
+        }
       } catch (err) {
         console.error('Failed to initialize user data:', err)
       }
     }
 
     initializeUserData()
-  }, [loadAllUsers]) // Only run once on mount
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []) // ✅ Empty deps - run only once
 
   // Socket connection - separate useEffect
   useEffect(() => {
@@ -480,25 +478,50 @@ function Chat ({ username, userId, token, onLogout }) {
 
     newSocket.on('users_updated', data => {
       console.log('👥 Users updated event')
-      setAllUsers(data.users)
+      setAllUsers(prev => {
+        // Only update if data actually changed
+        if (JSON.stringify(prev) === JSON.stringify(data.users)) {
+          console.log('⏭️ Users unchanged, skipping update')
+          return prev // Don't trigger re-render
+        }
+        return data.users
+      })
+      if (roomListRef.current) {
+        roomListRef.current.refreshRooms()
+      }
     })
 
     newSocket.on('avatar_updated', data => {
       console.log('📸 Avatar updated:', data.username)
 
-      setAllUsers(prev =>
-        prev.map(user =>
+      setAllUsers(prev => {
+        const hasChanged = prev.some(
+          user =>
+            user.id === data.user_id && user.avatar_url !== data.avatar_url
+        )
+
+        if (!hasChanged) {
+          console.log('⏭️ Avatar already updated, skipping')
+          return prev
+        }
+
+        return prev.map(user =>
           user.id === data.user_id
             ? { ...user, avatar_url: data.avatar_url }
             : user
         )
-      )
+      })
 
       if (data.user_id === userId) {
-        setUserInfo(prev => ({
-          ...prev,
-          avatarUrl: data.avatar_url
-        }))
+        setUserInfo(prev => {
+          if (prev.avatarUrl === data.avatar_url) {
+            return prev // Don't update if same
+          }
+          return {
+            ...prev,
+            avatarUrl: data.avatar_url
+          }
+        })
       }
     })
 
@@ -608,21 +631,6 @@ function Chat ({ username, userId, token, onLogout }) {
             playNotificationSound()
           }
         }
-
-        // Scroll to bottom if near bottom
-        setTimeout(() => {
-          const container = messagesContainerRef.current
-          if (container) {
-            const isNearBottom =
-              container.scrollHeight -
-                container.scrollTop -
-                container.clientHeight <
-              100
-            if (isNearBottom) {
-              messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' })
-            }
-          }
-        }, 100)
       } else {
         // Message in a different room
         if (data.sender_id !== userId) {
@@ -666,27 +674,86 @@ function Chat ({ username, userId, token, onLogout }) {
     }
   }, [socket, currentRoom, userId, playNotificationSound, currentRoomMuted])
 
+  // Mark messages as read on initial load AND when new messages arrive
+  useEffect(() => {
+    if (!currentRoom || !messages.length || !document.hasFocus()) return
+
+    const unreadMessages = messages
+      .filter(
+        msg =>
+          msg.sender_id !== userId &&
+          msg.status !== 'read' &&
+          !markingInProgressRef.current.has(msg.id) // ← Don't mark if already in progress
+      )
+      .map(msg => msg.id)
+      .filter(id => !id.toString().startsWith('temp-'))
+
+    if (unreadMessages.length > 0) {
+      // Mark as read after a short delay
+      const timer = setTimeout(() => {
+        console.log(
+          '📖 Marking',
+          unreadMessages.length,
+          'messages as read (viewing room)'
+        )
+
+        // Add to in-progress set
+        unreadMessages.forEach(id => markingInProgressRef.current.add(id))
+
+        markMessagesAsRead(unreadMessages).finally(() => {
+          // Remove from in-progress after API call completes
+          setTimeout(() => {
+            unreadMessages.forEach(id =>
+              markingInProgressRef.current.delete(id)
+            )
+          }, 2000) // Keep in set for 2 seconds to prevent rapid re-marking
+        })
+      }, 1500)
+
+      return () => clearTimeout(timer)
+    }
+  }, [messages, currentRoom, userId])
+
   // Listen for read receipts
   useEffect(() => {
     if (!socket) return
 
-    const handleMessageRead = data => {
-      // Update message status
-      setMessages(prev =>
-        prev.map(msg => {
-          if (msg.id === data.message_id && msg.sender_id === userId) {
+    const handleMessagesRead = data => {
+      console.log('✅ RECEIVED messages_read event:', {
+        count: data.message_ids.length,
+        reader: data.username,
+        readerUserId: data.user_id
+      })
+
+      // Update messages where current user is the SENDER
+      setMessages(prev => {
+        const messageIdsSet = new Set(data.message_ids)
+        let hasChanges = false
+
+        const updated = prev.map(msg => {
+          // Only update if message needs updating
+          if (
+            messageIdsSet.has(msg.id) &&
+            msg.sender_id === userId &&
+            msg.status !== 'read'
+          ) {
+            console.log('  📖 Marking message', msg.id, 'as read')
+            hasChanges = true
             return { ...msg, status: 'read' }
           }
           return msg
         })
-      )
+
+        // Only return new array if something actually changed
+        return hasChanges ? updated : prev
+      })
     }
 
-    socket.off('message_read', handleMessageRead)
-    socket.on('message_read', handleMessageRead)
+    socket.off('messages_read', handleMessagesRead)
+    socket.on('messages_read', handleMessagesRead)
 
     return () => {
-      socket.off('message_read', handleMessageRead)
+      socket.off('messages_read', handleMessagesRead)
     }
   }, [socket, userId])
 
@@ -716,47 +783,29 @@ function Chat ({ username, userId, token, onLogout }) {
     }
   }, [socket, userId])
 
-  // Listen for read receipts (existing - keep this too)
-  useEffect(() => {
-    if (!socket) return
+  // // Mark messages as read when viewing room
+  // useEffect(() => {
+  //   if (!currentRoom || !messages.length) return
 
-    const handleMessageRead = data => {
-      // Update message status to 'read'
-      setMessages(prev =>
-        prev.map(msg => {
-          if (msg.id === data.message_id && msg.sender_id === userId) {
-            return { ...msg, status: 'read' }
-          }
-          return msg
-        })
-      )
-    }
+  //   const unreadMessages = messages
+  //     .filter(msg => msg.sender_id !== userId && msg.status !== 'read')
+  //     .map(msg => msg.id)
+  //     .filter(id => !id.toString().startsWith('temp-'))
 
-    socket.off('message_read', handleMessageRead)
-    socket.on('message_read', handleMessageRead)
+  //   if (unreadMessages.length > 0 && document.hasFocus()) {
+  //     // Mark as read after 2 seconds of viewing
+  //     const timer = setTimeout(() => {
+  //       console.log(
+  //         '📖 Marking',
+  //         unreadMessages.length,
+  //         'messages as read (initial load)'
+  //       )
+  //       markMessagesAsRead(unreadMessages)
+  //     }, 2000)
 
-    return () => {
-      socket.off('message_read', handleMessageRead)
-    }
-  }, [socket, userId])
-
-  // Mark messages as read when viewing room
-  useEffect(() => {
-    if (!currentRoom || !messages.length) return
-
-    const unreadMessages = messages
-      .filter(msg => msg.sender_id !== userId && msg.status !== 'read')
-      .map(msg => msg.id)
-      .filter(id => !id.toString().startsWith('temp-'))
-
-    if (unreadMessages.length > 0 && document.hasFocus()) {
-      const timer = setTimeout(() => {
-        markMessagesAsRead(unreadMessages)
-      }, 1000)
-
-      return () => clearTimeout(timer)
-    }
-  }, [messages, currentRoom, userId])
+  //     return () => clearTimeout(timer)
+  //   }
+  // }, [messages, currentRoom, userId])
 
   const handleAvatarUpload = async file => {
     try {
@@ -783,47 +832,18 @@ function Chat ({ username, userId, token, onLogout }) {
   }, [currentRoom])
 
   // Auto-scroll to bottom for new messages
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (isInitialLoadRef.current && messages.length > 0) {
       setTimeout(() => {
         messagesEndRef.current?.scrollIntoView({ behavior: 'instant' })
         isInitialLoadRef.current = false
         const inputArea = document.querySelector('.input-area textarea')
         inputArea?.focus()
-      }, 0)
+      }, 200)
     } else if (messages.length > 0) {
-      const container = messagesContainerRef.current
-      if (container) {
-        const isNearBottom =
-          container.scrollHeight -
-            container.scrollTop -
-            container.clientHeight <
-          100
-
-        if (isNearBottom) {
-          messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' })
-        }
-      }
+      messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' })
     }
   }, [messages])
-
-  // Scroll event handler for infinite scroll
-  useEffect(() => {
-    const container = messagesContainerRef.current
-    if (!container) return
-
-    const handleScroll = () => {
-      if (container.scrollTop < 50 && !loadingMore && hasMoreMessages) {
-        const oldestMessageId = messages.length > 0 ? messages[0].id : null
-        if (oldestMessageId) {
-          loadMoreMessages(oldestMessageId)
-        }
-      }
-    }
-
-    container.addEventListener('scroll', handleScroll)
-    return () => container.removeEventListener('scroll', handleScroll)
-  }, [messages, loadingMore, hasMoreMessages, currentRoom])
 
   const currentRoomTyping = (typingUsers[currentRoom] || []).filter(
     u => u !== username
@@ -835,8 +855,8 @@ function Chat ({ username, userId, token, onLogout }) {
     if (!container) return
 
     const isNearBottom =
-      container.scrollHeight - container.scrollTop - container.clientHeight >
-      150
+      container.scrollHeight - container.scrollTop - container.clientHeight <
+      120
 
     if (isNearBottom && currentRoomTyping.length > 0) {
       setTimeout(() => {
@@ -858,38 +878,38 @@ function Chat ({ username, userId, token, onLogout }) {
     loadRoomSettings()
   }, [currentRoom])
 
-  useEffect(() => {
-    const container = onlineUsersRef.current
-    if (!container) return
+  // useEffect(() => {
+  //   const container = onlineUsersRef.current
+  //   if (!container) return
 
-    const handleScroll = () => {
-      const { scrollTop, scrollHeight, clientHeight } = container
-      const parent = container.parentElement
+  //   const handleScroll = () => {
+  //     const { scrollTop, scrollHeight, clientHeight } = container
+  //     const parent = container.parentElement
 
-      // Show top fade if scrolled down
-      if (scrollTop > 10) {
-        parent.classList.add('show-top-fade')
-      } else {
-        parent.classList.remove('show-top-fade')
-      }
+  //     // Show top fade if scrolled down
+  //     if (scrollTop > 10) {
+  //       parent.classList.add('show-top-fade')
+  //     } else {
+  //       parent.classList.remove('show-top-fade')
+  //     }
 
-      // Show bottom fade if not at bottom
-      if (scrollTop + clientHeight < scrollHeight - 10) {
-        parent.classList.add('show-bottom-fade')
-      } else {
-        parent.classList.remove('show-bottom-fade')
-      }
-    }
+  //     // Show bottom fade if not at bottom
+  //     if (scrollTop + clientHeight < scrollHeight - 10) {
+  //       parent.classList.add('show-bottom-fade')
+  //     } else {
+  //       parent.classList.remove('show-bottom-fade')
+  //     }
+  //   }
 
-    // Initial check
-    handleScroll()
+  //   // Initial check
+  //   handleScroll()
 
-    container.addEventListener('scroll', handleScroll)
-    // Re-check when users list changes
-    handleScroll()
+  //   container.addEventListener('scroll', handleScroll)
+  //   // Re-check when users list changes
+  //   handleScroll()
 
-    return () => container.removeEventListener('scroll', handleScroll)
-  }, [allUsers])
+  //   return () => container.removeEventListener('scroll', handleScroll)
+  // }, [allUsers])
 
   useEffect(() => {
     if (!socket) return
@@ -1006,6 +1026,36 @@ function Chat ({ username, userId, token, onLogout }) {
     }
   }
 
+  // Filter rooms based on search
+  const filteredRooms = rooms.filter(room => {
+    const displayName = (room.display_name || room.name).toLowerCase()
+    return displayName.includes(roomSearch.toLowerCase())
+  })
+
+  // Filter users based on search
+  const filteredUsers = allUsers.filter(user => {
+    if (user.id === userId) return false // Exclude current user
+    return user.username.toLowerCase().includes(userSearch.toLowerCase())
+  })
+
+  const handleStartDM = async otherUserId => {
+    try {
+      const response = await createDM(otherUserId)
+      const dmRoomName = response.data
+
+      // Refresh rooms to include new DM
+      if (roomListRef.current) {
+        await roomListRef.current.refreshRooms()
+      }
+
+      // Switch to the DM
+      handleRoomChangeMobile(dmRoomName)
+    } catch (err) {
+      console.error('Failed to create DM:', err)
+      alert('Failed to start conversation')
+    }
+  }
+
   const handleToggleMute = async () => {
     try {
       const response = await toggleRoomMute(currentRoom)
@@ -1072,6 +1122,10 @@ function Chat ({ username, userId, token, onLogout }) {
 
       setLoadingMore(true)
       const container = messagesContainerRef.current
+      if (!container) {
+        console.error('TODO: Messages container not found')
+        return
+      }
 
       previousScrollHeightRef.current = container.scrollHeight
 
@@ -1106,6 +1160,82 @@ function Chat ({ username, userId, token, onLogout }) {
     [currentRoom, loadingMore]
   )
 
+  const handleScrollEvent = useCallback(() => {
+    const container = messagesContainerRef.current
+    if (!container) return
+
+    // Infinite scroll - load more messages (immediate, not debounced)
+    if (container.scrollTop < 50 && !loadingMore && hasMoreMessages) {
+      const oldestMessageId = messages.length > 0 ? messages[0].id : null
+      if (oldestMessageId) {
+        loadMoreMessages(oldestMessageId)
+      }
+    }
+
+    if (scrollTimeoutRef.current) {
+      clearTimeout(scrollTimeoutRef.current)
+    }
+
+    scrollTimeoutRef.current = setTimeout(() => {
+      if (currentRoom && messages.length > 0 && document.hasFocus()) {
+        const unreadMessages = messages
+          .filter(
+            msg =>
+              msg.sender_id !== userId &&
+              msg.status !== 'read' &&
+              !markingInProgressRef.current.has(msg.id) // ← Prevent duplicates
+          )
+          .map(msg => msg.id)
+          .filter(id => !id.toString().startsWith('temp-'))
+
+        if (unreadMessages.length > 0) {
+          console.log(
+            '📖 Marking',
+            unreadMessages.length,
+            'messages as read (after scroll)'
+          )
+
+          unreadMessages.forEach(id => markingInProgressRef.current.add(id))
+
+          markMessagesAsRead(unreadMessages).finally(() => {
+            setTimeout(() => {
+              unreadMessages.forEach(id =>
+                markingInProgressRef.current.delete(id)
+              )
+            }, 2000)
+          })
+        }
+      }
+    }, 2000)
+  }, [
+    messages,
+    loadingMore,
+    hasMoreMessages,
+    loadMoreMessages,
+    currentRoom,
+    userId,
+    messagesContainerRef
+  ])
+
+  // Clear the tracking set when changing rooms
+  useEffect(() => {
+    lastMarkedMessagesRef.current.clear()
+  }, [currentRoom])
+
+  // Attach scroll listener
+  useEffect(() => {
+    const container = messagesContainerRef.current
+    if (!container) return
+
+    container.addEventListener('scroll', handleScrollEvent)
+    return () => {
+      container.removeEventListener('scroll', handleScrollEvent)
+      if (scrollTimeoutRef.current) {
+        clearTimeout(scrollTimeoutRef.current)
+      }
+    }
+  }, [handleScrollEvent])
+
   const handleSendVoiceMemo = async (audioBlob, duration) => {
     try {
       const response = await uploadVoiceMemo(currentRoom, audioBlob)
@@ -1126,60 +1256,24 @@ function Chat ({ username, userId, token, onLogout }) {
     }
   }
 
-  const handleUserClick = async clickedUserId => {
-    if (clickedUserId === userId) return
-
-    try {
-      const response = await createDM(clickedUserId)
-
-      if (roomListRef.current) {
-        await roomListRef.current.loadRooms()
-      }
-
-      handleRoomChange(response.data)
-    } catch (err) {
-      console.error('Failed to create DM:', err)
-      alert('Failed to create direct message')
-    }
-  }
-
   const handleRoomChange = async room => {
     setCurrentRoomData(room)
-    console.log(room)
     setCurrentRoom(room.name)
-    // setCurrentRoomDisplay(displayName)
-    // setCurrentRoomMemberCount(member_count)
-    // setCurrentRoomType(room_type)
   }
 
-  const handleTyping = () => {
-    if (!socket) return
-
-    if (!isTypingRef.current) {
-      socket.emit('typing', {
-        room: currentRoom,
-        username: username,
-        user_id: userId,
-        is_typing: true
-      })
-      isTypingRef.current = true
-    }
-
-    if (typingTimeoutRef.current) {
-      clearTimeout(typingTimeoutRef.current)
-    }
-
-    typingTimeoutRef.current = setTimeout(() => {
-      socket.emit('typing', {
-        room: currentRoom,
-        username: username,
-        user_id: userId,
-        is_typing: false
-      })
-      isTypingRef.current = false
-      typingTimeoutRef.current = null
-    }, 2000)
-  }
+  const sendTypingIndicator = useCallback(
+    debounce(isTyping => {
+      if (socket && currentRoom) {
+        socket.emit('typing', {
+          room: currentRoom,
+          username: username,
+          user_id: userId,
+          is_typing: isTyping
+        })
+      }
+    }, 500),
+    [socket, currentRoom, username, userId]
+  )
 
   const handleSendMedia = async file => {
     try {
@@ -1254,8 +1348,6 @@ function Chat ({ username, userId, token, onLogout }) {
       edited_at: null
     }
     setMessages(prev => [...prev, optimisticMessage])
-    setInputMessage('')
-    setReplyingTo(null)
 
     setTimeout(() => {
       messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' })
@@ -1299,6 +1391,7 @@ function Chat ({ username, userId, token, onLogout }) {
   }
 
   const handleReplyToMessage = message => {
+    console.log('handleReplyToMessage', message)
     setReplyingTo(message)
     setTimeout(() => {
       document.querySelector('.input-area textarea')?.focus()
@@ -1332,23 +1425,38 @@ function Chat ({ username, userId, token, onLogout }) {
     }
   }
 
-  const handleEmojiSelect = emoji => {
-    if (mentionInputRef.current) {
-      mentionInputRef.current.insertText(emoji)
-    }
-  }
-
   const handleKeyPress = e => {
     if (e.key === 'Enter' && !e.shiftKey) {
       e.preventDefault()
       sendMessage()
+      return
     }
   }
 
-  const handleInputChange = e => {
-    setInputMessage(e.target.value)
-    handleTyping()
-  }
+  const handleInputChange = useCallback(
+    e => {
+      const value = e.target.value
+      setInputMessage(value)
+
+      if (!currentRoom) return
+
+      // Send typing indicator (debounced)
+      if (value.trim()) {
+        sendTypingIndicator(true)
+
+        if (typingTimeoutRef.current) {
+          clearTimeout(typingTimeoutRef.current)
+        }
+
+        typingTimeoutRef.current = setTimeout(() => {
+          sendTypingIndicator(false)
+        }, 3000)
+      } else {
+        sendTypingIndicator(false)
+      }
+    },
+    [currentRoom, sendTypingIndicator]
+  )
 
   const handleCallUser = targetUsername => {
     if (voiceCallRef.current) {
@@ -1418,8 +1526,6 @@ function Chat ({ username, userId, token, onLogout }) {
     setShowInputActions(!showInputActions)
   }
 
-  // const currentRoomData = rooms.find(r => r.name === currentRoom)
-
   return (
     <div
       className='chat-container'
@@ -1443,9 +1549,10 @@ function Chat ({ username, userId, token, onLogout }) {
         >
           <X size={24} />
         </button>
-        <h3 className='logo' onClick={() => window.location.reload()}>
+
+        <div className='logo' onClick={() => window.location.reload()}>
           Chat App
-        </h3>
+        </div>
         <div className='user-info'>
           <div className='user-info-header'>
             <AvatarUpload
@@ -1462,74 +1569,147 @@ function Chat ({ username, userId, token, onLogout }) {
             </button>
           </div>
         </div>
-        <div className='online-users-container'>
-          <h4>
-            <Users
-              size={18}
-              style={{
-                marginRight: '0.5rem',
-                marginLeft: '0.5rem',
-                verticalAlign: 'middle'
-              }}
-            />
-            {onlineCount - 1}/{allUsers.length - 1} online
-          </h4>
-          <div className='online-users' ref={onlineUsersRef}>
-            {allUsers
-              .sort((a, b) => {
-                if (a.is_online === b.is_online) {
-                  return a.username.localeCompare(b.username)
-                }
-                return a.is_online ? -1 : 1
-              })
-              .map(user =>
-                user.username === username ? null : (
-                  <div
-                    key={`${user.id}-${user.avatar_url || 'default'}`}
-                    className={`user-item ${
-                      user.id !== userId ? 'clickable' : ''
-                    }`}
-                    onClick={() => handleUserClick(user.id)}
-                    title={user.id !== userId ? `Message ${user.username}` : ''}
-                  >
-                    <Avatar
-                      avatarUrl={user.avatar_url}
-                      username={user.username}
-                      size='small'
-                    />
-                    <span
-                      className={`status-dot ${
-                        user.is_online ? 'online' : 'offline'
-                      }`}
-                      title={user.is_online ? 'Online' : 'Offline'}
-                    ></span>
-                    <span className={user.is_online ? '' : 'offline-username'}>
-                      {user.username}
-                    </span>
-                    {user.is_online && (
-                      <div
-                        className='user-call-icon'
-                        onClick={e => {
-                          e.stopPropagation()
-                          handleCallUser(user.username)
-                        }}
-                        title={`Call ${user.username}`}
-                      >
-                        <PhoneOutgoing size={16} />
-                      </div>
-                    )}
-                  </div>
-                )
-              )}
-          </div>
+
+        {/* Tabs */}
+        <div className='sidebar-tabs'>
+          <button
+            className={`sidebar-tab ${sidebarTab === 'rooms' ? 'active' : ''}`}
+            onClick={() => setSidebarTab('rooms')}
+          >
+            <Hash size={20} />
+            Rooms
+          </button>
+          <button
+            className={`sidebar-tab ${sidebarTab === 'users' ? 'active' : ''}`}
+            onClick={() => setSidebarTab('users')}
+          >
+            <Users size={20} />
+            Users
+          </button>
         </div>
-        <RoomList
-          ref={roomListRef}
-          currentRoom={currentRoom}
-          onRoomChange={handleRoomChangeMobile}
-          username={username}
-          onRoomsLoaded={setRooms}
-        />
+
+        {/* Tab Content */}
+        {sidebarTab === 'rooms' ? (
+          <div className='tab-content'>
+            {/* Search bar for rooms */}
+            <div className='search-bar'>
+              <Search size={16} />
+              <input
+                type='text'
+                placeholder='Search rooms...'
+                value={roomSearch}
+                onChange={e => setRoomSearch(e.target.value)}
+              />
+              {roomSearch && (
+                <button
+                  className='clear-search'
+                  onClick={() => setRoomSearch('')}
+                >
+                  <X size={16} />
+                </button>
+              )}
+            </div>
+
+            <RoomList
+              ref={roomListRef}
+              currentRoom={currentRoom}
+              onRoomChange={handleRoomChangeMobile}
+              username={username}
+              onRoomsLoaded={setRooms}
+              rooms={filteredRooms}
+            />
+          </div>
+        ) : null}
+
+        {sidebarTab === 'users' && (
+          <div className='tab-content'>
+            {/* Search bar for users */}
+            <div className='search-bar'>
+              <Search size={16} />
+              <input
+                type='text'
+                placeholder='Search users...'
+                value={userSearch}
+                onChange={e => setUserSearch(e.target.value)}
+              />
+              {userSearch && (
+                <button
+                  className='clear-search'
+                  onClick={() => setUserSearch('')}
+                >
+                  <X size={16} />
+                </button>
+              )}
+            </div>
+
+            {/* <h4>
+              <Users
+                size={18}
+                style={{
+                  marginRight: '0.5rem',
+                  marginLeft: '0.5rem',
+                  verticalAlign: 'middle'
+                }}
+              />
+              {onlineCount - 1}/{allUsers.length - 1} online
+            </h4> */}
+            <div className='online-users' ref={onlineUsersRef}>
+              {allUsers
+                .sort((a, b) => {
+                  if (a.is_online === b.is_online) {
+                    return a.username.localeCompare(b.username)
+                  }
+                  return a.is_online ? -1 : 1
+                })
+                .map(user =>
+                  user.username === username ? null : (
+                    <div
+                      key={`${user.id}-${user.avatar_url || 'default'}`}
+                      className={`user-item ${
+                        user.id !== userId ? 'clickable' : ''
+                      }`}
+                      onClick={() => handleStartDM(user.id)}
+                      title={
+                        user.id !== userId ? `Message ${user.username}` : ''
+                      }
+                    >
+                      <div className='user-icon-wrapper'>
+                        <Avatar
+                          avatarUrl={user.avatar_url}
+                          username={user.username}
+                          size='medium'
+                        />
+                        <span
+                          className={`status-dot ${
+                            user.is_online ? 'online' : 'offline'
+                          }`}
+                          title={user.is_online ? 'Online' : 'Offline'}
+                        ></span>
+                      </div>
+                      <span
+                        className={user.is_online ? '' : 'offline-username'}
+                      >
+                        {user.username}
+                      </span>
+                      {user.is_online && (
+                        <div
+                          className='user-call-icon'
+                          onClick={e => {
+                            e.stopPropagation()
+                            handleCallUser(user.username)
+                          }}
+                          title={`Call ${user.username}`}
+                        >
+                          <PhoneOutgoing size={16} />
+                        </div>
+                      )}
+                    </div>
+                  )
+                )}
+            </div>
+          </div>
+        )}
+
         {socket && (
           <VoiceCall
             socket={socket}
@@ -1586,11 +1766,13 @@ function Chat ({ username, userId, token, onLogout }) {
                 <div className='chat-header-buttons'>
                   <div className='room-settings-container'>
                     <div className='room-name'>
-                      {currentRoom === 'general' ? (
-                        <Hash size={18} />
-                      ) : (
-                        <UserIcon size={18} />
-                      )}
+                      <Avatar
+                        avatarUrl={currentRoomData.avatar_url}
+                        username={
+                          currentRoomData.display_name || currentRoomData.name
+                        }
+                        size='medium'
+                      />
                       <span>{currentRoomData.display_name}</span>
                     </div>
                     {currentRoomTyping.length > 0 && (
@@ -1647,15 +1829,17 @@ function Chat ({ username, userId, token, onLogout }) {
                           />
                         </button>
                       )}
-                      {/* <span className='message-count-container'>
-                      <div className='message-count'>
-                        {messages.length} message
-                        {messages.length !== 1 ? 's' : ''}
-                      </div>
-                      {!hasMoreMessages && messages.length > 0 && (
-                        <div className='message-count'>(all loaded)</div>
-                      )}
-                    </span> */}
+                      {false ? (
+                        <span className='message-count-container'>
+                          <div className='message-count'>
+                            {messages.length} message
+                            {messages.length !== 1 ? 's' : ''}
+                          </div>
+                          {!hasMoreMessages && messages.length > 0 && (
+                            <div className='message-count'>(all loaded)</div>
+                          )}
+                        </span>
+                      ) : null}
                     </div>
                   )}
                   <button
@@ -1670,360 +1854,52 @@ function Chat ({ username, userId, token, onLogout }) {
               </div>
             </div>
 
-            <div
-              className={`messages ${dragActive ? 'drag-active' : ''}`}
-              ref={messagesContainerRef}
+            <ChatMessages
+              messages={messages}
+              loadingMore={loadingMore}
+              hasMoreMessages={hasMoreMessages}
+              currentRoomData={currentRoomData}
+              userId={userId}
+              username={username}
+              allUsers={memoizedAllUsers}
+              lastReadMessageId={lastReadMessageId}
+              typingUsers={typingUsers}
+              currentRoom={currentRoom}
+              dragActive={dragActive}
               onDragEnter={handleDrag}
               onDragLeave={handleDrag}
               onDragOver={handleDrag}
               onDrop={handleDrop}
-            >
-              {dragActive && (
-                <div className='drag-overlay'>
-                  <div className='drag-overlay-content'>
-                    <Upload size={48} />
-                    <p>Drop images or videos here</p>
-                  </div>
-                </div>
-              )}
-
-              {loadingMore && (
-                <div className='loading-more'>
-                  <span className='loading-spinner'>
-                    <LoaderCircle
-                      size={26}
-                      style={{ verticalAlign: 'middle' }}
-                    />
-                  </span>
-                  Loading older messages...
-                </div>
-              )}
-
-              {!hasMoreMessages && messages.length > 0 && (
-                <div className='no-more-messages'>
-                  <MessageCircle
-                    size={20}
-                    style={{ verticalAlign: 'middle', paddingRight: '0.5rem' }}
-                  />
-                  Beginning of conversation
-                </div>
-              )}
-
-              {messages.length === 0 ? (
-                <div className='no-messages'>
-                  <MessageCircleOff
-                    size={20}
-                    style={{ verticalAlign: 'middle', paddingRight: '0.5rem' }}
-                  />
-                  No messages yet. Start the conversation!
-                </div>
-              ) : (
-                messages.map((msg, i) => (
-                  <React.Fragment key={msg.id || i}>
-                    {shouldShowNewMessagesDivider(i) && (
-                      <div className='new-messages-divider'>
-                        <span className='divider-line left'></span>
-                        <span className='divider-text'>New Messages</span>
-                        <span className='divider-line right'></span>
-                      </div>
-                    )}
-
-                    {currentRoomData.member_count > 2 &&
-                    !isSystemMessage(msg) &&
-                    isFirstInGroup(messages, i) ? (
-                      <div
-                        className={`message-header ${
-                          msg.sender_id === userId ? 'own-message' : ''
-                        }`}
-                      >
-                        <span className='message-username'>
-                          {msg.sender_username}
-                        </span>
-                      </div>
-                    ) : null}
-
-                    <div
-                      className={[
-                        'message-container',
-                        msg.sender_id === userId ? 'own-message' : '',
-                        isSystemMessage(msg) &&
-                          msg.message_type.split('.').join(' ')
-                      ]
-                        .filter(Boolean)
-                        .join(' ')}
-                    >
-                      {msg.sender_id !== userId && !isSystemMessage(msg) ? (
-                        <div className='message-avatar'>
-                          {isLastInGroup(messages, i) ? (
-                            <Avatar
-                              avatarUrl={msg.sender_avatar_url}
-                              username={msg.sender_username}
-                              size='small'
-                            />
-                          ) : null}
-                        </div>
-                      ) : null}
-
-                      <div
-                        className={[
-                          'message',
-                          msg.sender_id === userId && 'own-message',
-                          getMessagePosition(messages, i),
-                          msg.message_type === 'deleted' && 'deleted-message'
-                        ]
-                          .filter(Boolean)
-                          .join(' ')}
-                        id={`message-${msg.id}`}
-                      >
-                        <div className='message-content'>
-                          {msg.reply_to && msg.message_type !== 'deleted' && (
-                            <div
-                              className='message-reply-to'
-                              onClick={() => scrollToMessage(msg.reply_to.id)}
-                            >
-                              <div className='message-reply-to-header'>
-                                Replying to {msg.reply_to.sender_username}
-                              </div>
-                              <div className='message-reply-to-content'>
-                                {msg.reply_to.message_type === 'voice_memo' ? (
-                                  <VoiceMemoPlayer
-                                    voiceMemoUrl={msg.reply_to.voice_memo_url}
-                                    duration={msg.reply_to.voice_memo_duration}
-                                    isOwnMessage={
-                                      msg.reply_to.sender_id === userId
-                                    }
-                                    isReply={true}
-                                  />
-                                ) : ['image', 'video', 'gif'].includes(
-                                    msg.reply_to.message_type
-                                  ) ? (
-                                  <MediaDisplay
-                                    mediaUrl={msg.reply_to.media_url}
-                                    mediaType={msg.reply_to.message_type}
-                                    thumbnailUrl={
-                                      msg.reply_to.media_thumbnail_url
-                                    }
-                                    width={msg.reply_to.media_width}
-                                    height={msg.reply_to.media_height}
-                                    filename={msg.reply_to.media_filename}
-                                    isReply={true}
-                                  />
-                                ) : msg.reply_to.message_type === 'video' ? (
-                                  '🎥 Video'
-                                ) : (
-                                  msg.reply_to.content
-                                )}
-                              </div>
-                            </div>
-                          )}
-                          {msg.message_type === 'deleted' ? (
-                            <div className='deleted-message-content'>
-                              <em>This message was deleted</em>
-                            </div>
-                          ) : isSystemMessage(msg) ? (
-                            <div
-                              className={`system-message-content ${getSystemMesssageSubType(
-                                msg
-                              )}`}
-                            >
-                              {getSystemMesssageSubType(msg) ===
-                              'member_removed' ? (
-                                <UserMinus2 size={20} />
-                              ) : getSystemMesssageSubType(msg) ===
-                                'member_added' ? (
-                                <UserPlus2 size={20} />
-                              ) : getSystemMesssageSubType(msg) ===
-                                'avatar_changed' ? (
-                                <ImagePlus size={20} />
-                              ) : getSystemMesssageSubType(msg) ===
-                                'name_changed' ? (
-                                <Pencil size={20} />
-                              ) : null}
-                              <em>{msg.message || msg.content}</em>
-                            </div>
-                          ) : msg.message_type === 'voice_memo' ? (
-                            <VoiceMemoPlayer
-                              voiceMemoUrl={msg.voice_memo_url}
-                              duration={msg.voice_memo_duration}
-                              isOwnMessage={msg.sender_id === userId}
-                            />
-                          ) : ['image', 'video', 'gif'].includes(
-                              msg.message_type
-                            ) ? (
-                            <MediaDisplay
-                              mediaUrl={msg.media_url}
-                              mediaType={msg.message_type}
-                              thumbnailUrl={msg.media_thumbnail_url}
-                              width={msg.media_width}
-                              height={msg.media_height}
-                              filename={msg.media_filename}
-                            />
-                          ) : (
-                            <ProcessContent
-                              content={msg.message || msg.content}
-                              currentUser={username}
-                              mentionedUsers={allUsers
-                                .filter(user =>
-                                  msg.mentioned_user_ids.includes(user.id)
-                                )
-                                .map(user => user.username)}
-                            />
-                          )}
-                        </div>
-                      </div>
-                      <div className='message-info-container'>
-                        {/* Show status for own messages */}
-                        {msg.sender_id === userId && !isSystemMessage(msg) && (
-                          <span className='message-status'>
-                            {msg.status === 'sending' && <Send size={16} />}
-                            {msg.status === 'sent' && <Check size={16} />}
-                            {msg.status === 'delivered' && (
-                              <CheckCheck size={16} />
-                            )}
-                            {msg.status === 'read' && (
-                              <span className='read-checkmark'>
-                                <CheckCheck size={16} />
-                              </span>
-                            )}
-                          </span>
-                        )}
-                        {!isSystemMessage(msg) ? (
-                          <>
-                            <MessageActions
-                              message={msg}
-                              currentUserId={userId}
-                              onEdit={handleEditMessage}
-                              onReply={handleReplyToMessage}
-                              onDelete={handleDeleteMessage}
-                            />
-                          </>
-                        ) : null}
-                        <span className='message-timestamp'>
-                          {formatDate(new Date(msg.timestamp))}
-                          {msg.is_edited && (
-                            <span className='message-edited'>(edited)</span>
-                          )}
-                        </span>
-                        <span className='message-id'>[{msg.id}]</span>
-                      </div>
-                    </div>
-                  </React.Fragment>
-                ))
-              )}
-
-              {currentRoomTyping.length > 0 && (
-                <div className='typing-indicator-message'>
-                  <div className='typing-dots'>
-                    <span></span>
-                    <span></span>
-                    <span></span>
-                  </div>
-                  <span className='typing-text'>
-                    {currentRoomTyping.length === 1
-                      ? `${currentRoomTyping[0]} is typing`
-                      : currentRoomTyping.length === 2
-                      ? `${currentRoomTyping[0]} and ${currentRoomTyping[1]} are typing`
-                      : `${currentRoomTyping.length} people are typing`}
-                  </span>
-                </div>
-              )}
-
-              <div ref={messagesEndRef} />
-            </div>
+              onEditMessage={handleEditMessage}
+              onReplyToMessage={handleReplyToMessage}
+              onDeleteMessage={handleDeleteMessage}
+              onRepliedMesssageClick={scrollToMessage}
+              onScroll={handleScrollEvent}
+              messagesEndRef={messagesEndRef}
+              messagesContainerRef={messagesContainerRef}
+            />
 
             {/* Input area with edit/reply preview */}
-            <div className='input-area-container'>
-              {/* Edit preview */}
-              {editingMessage && (
-                <div className='reply-preview'>
-                  <div className='reply-preview-content'>
-                    <div className='reply-preview-header'>
-                      ✏️ Editing message
-                    </div>
-                    <div className='reply-preview-text'>
-                      {editingMessage.content}
-                    </div>
-                  </div>
-                  <button className='reply-preview-close' onClick={cancelEdit}>
-                    <X size={16} />
-                  </button>
-                </div>
-              )}
-
-              {/* Reply preview */}
-              {replyingTo && (
-                <div className='reply-preview'>
-                  <div className='reply-preview-content'>
-                    <div className='reply-preview-header'>
-                      💬 Replying to {replyingTo.sender_username}
-                    </div>
-                    <div className='reply-preview-text'>
-                      {replyingTo.message_type === 'voice_memo'
-                        ? '🎤 Voice memo'
-                        : replyingTo.message_type === 'image'
-                        ? '📷 Image'
-                        : replyingTo.message_type === 'video'
-                        ? '🎥 Video'
-                        : replyingTo.content}
-                    </div>
-                  </div>
-                  <button className='reply-preview-close' onClick={cancelReply}>
-                    <X size={16} />
-                  </button>
-                </div>
-              )}
-
-              <div className='input-area'>
-                <button
-                  className={`expand-input-actions-btn ${
-                    showInputActions ? 'expanded' : ''
-                  }`}
-                  onClick={toggleShowInputActions}
-                >
-                  <Plus size={22} />
-                </button>
-
-                {/* {showInputActions && ( */}
-                <div
-                  className={`input-extra-actions-container ${
-                    showInputActions ? 'expanded' : ''
-                  }`}
-                  ref={inputActionsRef}
-                >
-                  <GifAndEmojiPicker
-                    onGifSelect={handleGifSelect}
-                    onEmojiSelect={handleEmojiSelect}
-                  />
-                  <MediaUpload
-                    ref={mediaUploadRef}
-                    onSend={handleSendMedia}
-                    disabled={!socket}
-                  />
-                  <VoiceMemoRecorder
-                    onSend={handleSendVoiceMemo}
-                    disabled={!socket}
-                  />
-                </div>
-                {/* )} */}
-
-                <MentionInput
-                  ref={mentionInputRef}
-                  value={inputMessage}
-                  onChange={handleInputChange}
-                  onKeyPress={handleKeyPress}
-                  placeholder={`Message ${currentRoomData.display_name}...`}
-                  users={allUsers}
-                  currentUserId={userId}
-                />
-                <button
-                  className='send-button'
-                  onClick={sendMessage}
-                  disabled={!inputMessage.trim()}
-                >
-                  <Send size={20} style={{ verticalAlign: 'middle' }} />
-                </button>
-              </div>
-            </div>
+            <ChatInput
+              ref={chatInputRef}
+              inputMessage={inputMessage}
+              handleInputChange={handleInputChange}
+              onKeyPress={handleKeyPress}
+              sendMessage={sendMessage}
+              allUsers={memoizedAllUsers}
+              userId={userId}
+              currentRoomDisplay={currentRoomData?.display_name || 'room'}
+              replyingTo={replyingTo}
+              cancelReply={cancelReply}
+              editingMessage={editingMessage}
+              cancelEdit={cancelEdit}
+              handleGifSelect={handleGifSelect}
+              handleSendMedia={handleSendMedia}
+              socket={socket}
+              showInputActions={showInputActions}
+              toggleShowInputActions={toggleShowInputActions}
+              handleSendVoiceMemo={handleSendVoiceMemo}
+            />
           </>
         )}
       </div>

@@ -341,6 +341,8 @@ async def get_rooms(
     )
     user_rooms = result.all()
 
+    online_user_ids = set(u["user_id"] for u in active_users.values())
+
     room_data = []
     for room, room_member in user_rooms:
         # Get unread count
@@ -369,7 +371,10 @@ async def get_rooms(
         # Get last message preview
         last_message_result = await session.execute(
             select(Message)
-            .options(selectinload(Message.sender))
+            .options(
+                selectinload(Message.sender),
+                selectinload(Message.receipts),
+            )
             .where(Message.room == room.name)
             .order_by(Message.timestamp.desc())
             .limit(1)
@@ -381,11 +386,13 @@ async def get_rooms(
         last_message_timestamp = None
         last_message_sender = None
         last_message_type = None
+        last_message_status = None
 
         if last_message:
             last_message_timestamp = last_message.timestamp
             last_message_sender = last_message.sender.username
             last_message_type = last_message.message_type
+            last_message_status = get_message_status(last_message, current_user.id)
             # Create preview based on message type
             if last_message.message_type == "voice_memo":
                 last_message_preview = "Voice memo"
@@ -401,9 +408,15 @@ async def get_rooms(
                     "..." if len(content) > 30 else ""
                 )
 
+        has_online_members = False
+        for member in room.members:
+            if member.user_id != current_user.id and member.user_id in online_user_ids:
+                has_online_members = True
+                break
+
         # Determine avatar_url and display_name based on room type
         avatar_url = room.avatar_url
-        display_name = room.display_name
+        display_name = room.display_name or room.name
 
         if room.room_type == "dm":
             # For DMs, get the other user's info
@@ -427,20 +440,24 @@ async def get_rooms(
                 "room_type": room.room_type,
                 "unread_count": unread_count,
                 "member_count": len(room.members),
-                "last_message_preview": last_message_preview,
-                "last_message_type": last_message_type,
-                "last_message_time": (
-                    last_message_timestamp.isoformat()
-                    if last_message_timestamp
-                    else None
-                ),
-                "last_message_sender": last_message_sender,
+                "last_message": {
+                    "preview": last_message_preview,
+                    "type": last_message_type,
+                    "time": (
+                        last_message_timestamp.isoformat()
+                        if last_message_timestamp
+                        else None
+                    ),
+                    "sender": last_message_sender,
+                    "status": last_message_status,
+                },
                 "notifications_muted": room_member.notifications_muted,
                 "avatar_url": avatar_url,
+                "has_online_members": has_online_members,
             }
         )
 
-    room_data.sort(key=lambda x: x["last_message_time"] or "", reverse=True)
+    room_data.sort(key=lambda x: x["last_message"]["time"] or "", reverse=True)
 
     return {"rooms": room_data}
 
@@ -1431,11 +1448,28 @@ async def get_users(
     current_user: User = Depends(get_current_user),
     session: AsyncSession = Depends(get_session),
 ):
-    """Get all users except current user"""
-    result = await session.execute(select(User).where(User.id != current_user.id))
-    users = result.scalars().all()
+    """Get all users"""
+    try:
+        result = await session.execute(select(User))
+        users = result.scalars().all()
 
-    return [{"id": user.id, "username": user.username} for user in users]
+        # Get list of online user IDs
+        online_user_ids = set(u["user_id"] for u in active_users.values())
+
+        return {
+            "users": [
+                {
+                    "id": user.id,
+                    "username": user.username,
+                    "avatar_url": user.avatar_url,
+                    "is_online": user.id in online_user_ids,  # NEW
+                }
+                for user in users
+            ]
+        }
+    except Exception as e:
+        logger.error(f"❌ Failed to get users: {e}")
+        raise HTTPException(status_code=500, detail="Failed to get users")
 
 
 @api.get("/all-users-status")
@@ -1631,6 +1665,12 @@ async def mark_messages_as_read(
 ):
     """Mark messages as read"""
     try:
+        # Get message details to find senders
+        messages_result = await session.execute(
+            select(Message).where(Message.id.in_(data.message_ids))
+        )
+        marked_messages = messages_result.scalars().all()
+
         for message_id in data.message_ids:
             # Check if receipt exists
             existing_receipt = await session.execute(
@@ -1656,17 +1696,20 @@ async def mark_messages_as_read(
 
         await session.commit()
 
-        # Notify sender via Socket.IO
-        for message_id in data.message_ids:
-            await sio.emit(
-                "message_read",
-                {
-                    "message_id": message_id,
-                    "user_id": current_user.id,
-                    "username": current_user.username,
-                    "timestamp": datetime.now(timezone.utc).isoformat(),
-                },
-            )
+        # The frontend will filter to only update sender's messages
+        await sio.emit(
+            "messages_read",
+            {
+                "message_ids": data.message_ids,
+                "user_id": current_user.id,
+                "username": current_user.username,
+                "timestamp": datetime.now(timezone.utc).isoformat(),
+            },
+        )
+
+        logger.info(
+            f"📖 {current_user.username} marked {len(data.message_ids)} messages as read"
+        )
 
         return {"message": "Messages marked as read"}
 
@@ -2345,8 +2388,10 @@ async def delete_message(
         if message.sender_id != current_user.id:
             raise HTTPException(status_code=403, detail="Not your message")
 
+        deleted_content = "[This message was deleted]"
+
         # Mark as deleted
-        message.content = "[This message was deleted]"
+        message.content = deleted_content
         message.message_type = "deleted"
         message.edited_at = datetime.now(timezone.utc)
         message.is_edited = False  # Not "edited", it's "deleted"
@@ -2363,6 +2408,7 @@ async def delete_message(
 
         await session.commit()
         await session.refresh(message)
+        await session.refresh(message, ["sender"])
 
         logger.info(f"🗑️  {current_user.username} deleted message {message_id}")
 
@@ -2378,7 +2424,7 @@ async def delete_message(
 
         return {
             "id": message.id,
-            "content": "[This message was deleted]",
+            "content": deleted_content,
             "message_type": "deleted",
             "deleted_at": message.edited_at.isoformat(),
         }

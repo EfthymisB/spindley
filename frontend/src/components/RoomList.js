@@ -5,13 +5,12 @@ import React, {
   useRef,
   useState
 } from 'react'
-import { getRooms, getUsers, createRoom, createDM } from '../services/api'
+import { getRooms, getUsers, createRoom } from '../services/api'
 import {
   AudioLines,
   BellOff,
   Check,
   Image as ImageIcon,
-  ImagePlus,
   Plus,
   Trash2,
   User,
@@ -21,13 +20,21 @@ import {
 } from 'lucide-react'
 import './RoomList.css'
 import Avatar from './Avatar'
-import { formatTimestamp } from './Utils'
+import Utils from './Utils'
 
 const RoomList = forwardRef(
-  ({ currentRoom, onRoomChange, username, onRoomsLoaded }, ref) => {
+  (
+    {
+      currentRoom,
+      onRoomChange,
+      username,
+      onRoomsLoaded,
+      rooms: externalRooms
+    },
+    ref
+  ) => {
     const [rooms, setRooms] = useState([])
     const [users, setUsers] = useState([])
-    const [showNewChat, setShowNewChat] = useState(false)
     const [showNewGroup, setShowNewGroup] = useState(false)
     const [selectedUsers, setSelectedUsers] = useState([])
     const [groupName, setGroupName] = useState('')
@@ -40,40 +47,7 @@ const RoomList = forwardRef(
     useEffect(() => {
       loadRooms()
       loadUsers()
-    }, [])
-
-    useEffect(() => {
-      const container = roomsContainerRef.current
-      const parent = roomListContainerRef.current
-      if (!container || !parent) return
-
-      const handleScroll = () => {
-        const { scrollTop, scrollHeight, clientHeight } = container
-
-        // Show top fade if scrolled down
-        if (scrollTop > 10) {
-          parent.classList.add('show-top-fade')
-        } else {
-          parent.classList.remove('show-top-fade')
-        }
-
-        // Show bottom fade if not at bottom
-        if (scrollTop + clientHeight < scrollHeight - 10) {
-          parent.classList.add('show-bottom-fade')
-        } else {
-          parent.classList.remove('show-bottom-fade')
-        }
-      }
-
-      // Initial check
-      handleScroll()
-
-      container.addEventListener('scroll', handleScroll)
-      // Re-check when rooms change
-      handleScroll()
-
-      return () => container.removeEventListener('scroll', handleScroll)
-    }, [rooms])
+    }, [username])
 
     const loadRooms = async () => {
       if (isLoadingRef.current) return
@@ -82,6 +56,7 @@ const RoomList = forwardRef(
         isLoadingRef.current = true
         const response = await getRooms()
         setRooms(response.data.rooms)
+
         setLoading(false)
         if (onRoomsLoaded) {
           onRoomsLoaded(response.data.rooms)
@@ -94,8 +69,66 @@ const RoomList = forwardRef(
       }
     }
 
+    const updateRoomPreview = (
+      roomName,
+      preview,
+      timestamp,
+      status,
+      sender
+    ) => {
+      setRooms(prev => {
+        const updated = prev.map(room =>
+          room.name === roomName
+            ? {
+                ...room,
+                last_message: {
+                  preview: preview,
+                  timestamp: timestamp,
+                  sender: sender,
+                  status: status
+                }
+              }
+            : room
+        )
+
+        if (onRoomsLoaded) {
+          onRoomsLoaded(updated)
+        }
+
+        return updated
+      })
+    }
+
+    const updateUnreadCount = (roomName, count) => {
+      setRooms(prev => {
+        const updated = prev.map(room =>
+          room.name === roomName ? { ...room, unread_count: count } : room
+        )
+
+        if (onRoomsLoaded) {
+          onRoomsLoaded(updated)
+        }
+
+        return updated
+      })
+    }
+
+    const displayRooms = externalRooms || rooms
+
+    const sortedRooms = [...displayRooms].sort((a, b) => {
+      const aTime = a.last_message_timestamp
+        ? new Date(a.last_message_timestamp)
+        : new Date(0)
+      const bTime = b.last_message_timestamp
+        ? new Date(b.last_message_timestamp)
+        : new Date(0)
+      return bTime - aTime
+    })
+
     // Expose loadRooms AND rooms data to parent
     useImperativeHandle(ref, () => ({
+      updateRoomPreview,
+      updateUnreadCount,
       loadRooms,
       getRooms: () => rooms,
       refreshRooms: loadRooms
@@ -110,23 +143,6 @@ const RoomList = forwardRef(
       }
     }
 
-    const handleCreateDM = async targetUserId => {
-      try {
-        const response = await createDM(targetUserId)
-        await loadRooms()
-        onRoomChange(
-          response.data.name,
-          response.data.display_name,
-          response.data.member_count,
-          response.data.room_type
-        )
-        setShowNewChat(false)
-      } catch (err) {
-        console.error('Failed to create DM:', err)
-        alert('Failed to create direct message')
-      }
-    }
-
     const handleCreateGroup = async () => {
       if (!groupName.trim() || selectedUsers.length === 0) {
         alert('Please enter a group name and select at least one member')
@@ -136,12 +152,7 @@ const RoomList = forwardRef(
       try {
         const response = await createRoom(groupName, 'group', selectedUsers)
         await loadRooms()
-        onRoomChange(
-          response.data.name,
-          response.data.name,
-          response.data.member_count,
-          response.data.member_type
-        )
+        onRoomChange(response.data)
         setShowNewGroup(false)
         setGroupName('')
         setSelectedUsers([])
@@ -165,7 +176,7 @@ const RoomList = forwardRef(
 
     return (
       <div className='room-list' ref={roomsContainerRef}>
-        <div className='room-list-header'>
+        {/* <div className='room-list-header'>
           <h3>Chats</h3>
           <div className='room-actions'>
             <button
@@ -176,7 +187,7 @@ const RoomList = forwardRef(
               <Users size={24} />
             </button>
           </div>
-        </div>
+        </div> */}
 
         {showNewGroup && (
           <div className='new-group-panel'>
@@ -229,7 +240,7 @@ const RoomList = forwardRef(
         )}
 
         <div className='rooms' ref={roomsContainerRef}>
-          {rooms.length === 0 ? (
+          {sortedRooms.length === 0 ? (
             <div className='no-rooms'>
               <p>No chats yet</p>
               <p className='no-rooms-hint'>
@@ -237,21 +248,13 @@ const RoomList = forwardRef(
               </p>
             </div>
           ) : (
-            rooms.map(room => (
+            sortedRooms.map(room => (
               <div
                 key={room.id}
                 className={`room-item ${
                   currentRoom === room.name ? 'active' : ''
                 } ${room.notifications_muted ? 'muted' : ''}`}
-                onClick={() =>
-                  onRoomChange(
-                    // room.name,
-                    // room.display_name,
-                    // room.member_count,
-                    // room.room_type
-                    room
-                  )
-                }
+                onClick={() => onRoomChange(room)}
               >
                 <div className='room-icon-wrapper'>
                   <div className='room-avatar'>
@@ -261,37 +264,43 @@ const RoomList = forwardRef(
                       size='medium'
                     />
                   </div>
+                  {room.has_online_members && (
+                    <div
+                      className='online-indicator'
+                      title='Members online'
+                    ></div>
+                  )}
                 </div>
 
                 <div className='room-content'>
                   <div className='room-header'>
                     <span className='room-name'>{room.display_name}</span>
-                    {room.last_message_time && (
+                    {room.last_message.time && (
                       <span className='room-timestamp'>
-                        {formatTimestamp(room.last_message_time)}
+                        {Utils.formatTimestamp(room.last_message.time)}
                       </span>
                     )}
                   </div>
 
                   <div className='room-preview'>
-                    {room.last_message_preview ? (
+                    {room.last_message.preview ? (
                       <span className='preview-text'>
-                        {room.last_message_type === 'deleted'
+                        {room.last_message.type === 'deleted'
                           ? 'Deleted message'
                           : room.room_type === 'group'
                           ? `${
-                              room.last_message_sender === username
+                              room.last_message.sender === username
                                 ? 'You'
-                                : room.last_message_sender
-                            }: ${room.last_message_preview}`
-                          : room.last_message_preview}
-                        {room.last_message_type === 'deleted' ? (
+                                : room.last_message.sender
+                            }: ${room.last_message.preview}`
+                          : room.last_message.preview}
+                        {room.last_message.type === 'deleted' ? (
                           <Trash2 size={18} />
-                        ) : room.last_message_type === 'voice_memo' ? (
+                        ) : room.last_message.type === 'voice_memo' ? (
                           <AudioLines size={18} />
-                        ) : room.last_message_type === 'image' ? (
+                        ) : room.last_message.type === 'image' ? (
                           <ImageIcon size={18} />
-                        ) : room.last_message_type === 'video' ? (
+                        ) : room.last_message.type === 'video' ? (
                           <Video size={18} />
                         ) : null}
                       </span>
@@ -300,20 +309,18 @@ const RoomList = forwardRef(
                         No messages yet
                       </span>
                     )}
-
-                    {room.mention_count > 0 ? (
-                      <span className='mention-badge'>
-                        @{room.mention_count}
-                      </span>
-                    ) : room.unread_count > 0 && !room.notifications_muted ? (
-                      <span className='unread-badge'>{room.unread_count}</span>
-                    ) : room.notifications_muted ? (
+                    {room.notifications_muted ? (
                       <BellOff
-                        size={20}
+                        size={16}
                         className='mute-indicator'
                         style={{ verticalAlign: 'middle' }}
                       />
-                    ) : null}
+                    ) : room.unread_count > 0 ? (
+                      <span className='unread-badge'>{room.unread_count}</span>
+                    ) : (
+                      room.last_message.sender === username &&
+                      Utils.getMessageReceiptIcon(room.last_message)
+                    )}
                   </div>
                 </div>
               </div>

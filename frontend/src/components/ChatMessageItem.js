@@ -1,0 +1,243 @@
+import React from 'react'
+import { UserMinus2, UserPlus2, ImagePlus, Pencil } from 'lucide-react'
+import Avatar from './Avatar'
+import MessageActions from './MessageActions'
+import ProcessContent from './MentionUtils'
+import VoiceMemoPlayer from './VoiceMemoPlayer'
+import MediaDisplay from './MediaDisplay'
+import Utils from './Utils'
+
+const ChatMessageItem = React.memo(
+  ({
+    msg,
+    index,
+    messages,
+    currentRoomData,
+    userId,
+    username,
+    allUsers,
+    lastReadMessageId,
+    onEdit,
+    onReply,
+    onDelete,
+    onRepliedMesssageClick
+  }) => {
+    const isFirstInGroup = (messages, i) => {
+      if (i === 0) return true
+      return (
+        messages[i - 1].sender_id !== messages[i].sender_id ||
+        Utils.isSystemMessage(messages[i - 1])
+      )
+    }
+
+    const isLastInGroup = (messages, i) => {
+      if (i === messages.length - 1) return true
+      return (
+        messages[i + 1].sender_id !== messages[i].sender_id ||
+        Utils.isSystemMessage(messages[i + 1])
+      )
+    }
+
+    const getMessagePosition = (messages, i) => {
+      const first = isFirstInGroup(messages, i)
+      const last = isLastInGroup(messages, i)
+      return first && last ? 'single' : first ? 'first' : last ? 'last' : ''
+    }
+
+    const shouldShowNewMessagesDivider = currentIndex => {
+      if (!lastReadMessageId) return false
+
+      const currentMsg = messages[currentIndex]
+      const previousMsg = currentIndex > 0 ? messages[currentIndex - 1] : null
+
+      return (
+        currentMsg.id > lastReadMessageId &&
+        currentMsg.sender_id !== userId &&
+        (!previousMsg || previousMsg.id <= lastReadMessageId)
+      )
+    }
+
+    const getSystemMessageSubType = message => {
+      return message.message_type.split('.')[1]
+    }
+
+    return (
+      <React.Fragment>
+        {shouldShowNewMessagesDivider(index) && (
+          <div className='new-messages-divider'>
+            <span className='divider-line left'></span>
+            <span className='divider-text'>New Messages</span>
+            <span className='divider-line right'></span>
+          </div>
+        )}
+
+        {currentRoomData.member_count > 2 &&
+        !Utils.isSystemMessage(msg) &&
+        isFirstInGroup(messages, index) ? (
+          <div
+            className={`message-header ${
+              msg.sender_id === userId ? 'own-message' : ''
+            }`}
+          >
+            <span className='message-username'>{msg.sender_username}</span>
+          </div>
+        ) : null}
+
+        <div
+          className={[
+            'message-container',
+            msg.sender_id === userId ? 'own-message' : '',
+            Utils.isSystemMessage(msg) && msg.message_type.split('.').join(' ')
+          ]
+            .filter(Boolean)
+            .join(' ')}
+        >
+          {msg.sender_id !== userId && !Utils.isSystemMessage(msg) ? (
+            <div className='message-avatar'>
+              {isLastInGroup(messages, index) ? (
+                <Avatar
+                  avatarUrl={msg.sender_avatar_url}
+                  username={msg.sender_username}
+                  size='small'
+                />
+              ) : null}
+            </div>
+          ) : null}
+
+          <div
+            className={[
+              'message',
+              msg.sender_id === userId && 'own-message',
+              getMessagePosition(messages, index),
+              msg.message_type === 'deleted' && 'deleted-message'
+            ]
+              .filter(Boolean)
+              .join(' ')}
+            id={`message-${msg.id}`}
+          >
+            <div className='message-content'>
+              {/* Message is a reply to another message */}
+              {msg.reply_to && msg.message_type !== 'deleted' && (
+                <div
+                  className='message-reply-to'
+                  onClick={() => onRepliedMesssageClick(msg.reply_to.id)}
+                >
+                  <div className='message-reply-to-header'>
+                    Replying to {msg.reply_to.sender_username}
+                  </div>
+                  <div className='message-reply-to-content'>
+                    {msg.reply_to.message_type === 'voice_memo' ? (
+                      <VoiceMemoPlayer
+                        voiceMemoUrl={msg.reply_to.voice_memo_url}
+                        duration={msg.reply_to.voice_memo_duration}
+                        isOwnMessage={msg.reply_to.sender_id === userId}
+                        isReply={true}
+                      />
+                    ) : ['image', 'video', 'gif'].includes(
+                        msg.reply_to.message_type
+                      ) ? (
+                      <MediaDisplay
+                        mediaUrl={msg.reply_to.media_url}
+                        mediaType={msg.reply_to.message_type}
+                        thumbnailUrl={msg.reply_to.media_thumbnail_url}
+                        width={msg.reply_to.media_width}
+                        height={msg.reply_to.media_height}
+                        filename={msg.reply_to.media_filename}
+                        isReply={true}
+                      />
+                    ) : msg.reply_to.message_type === 'video' ? (
+                      '🎥 Video'
+                    ) : (
+                      msg.reply_to.content
+                    )}
+                  </div>
+                </div>
+              )}
+              {/* Message content rendering */}
+              {msg.message_type === 'deleted' ? (
+                <div className='deleted-message-content'>
+                  <em>This message was deleted</em>
+                </div>
+              ) : Utils.isSystemMessage(msg) ? (
+                <div
+                  className={`system-message-content ${getSystemMessageSubType(
+                    msg
+                  )}`}
+                >
+                  {getSystemMessageSubType(msg) === 'member_removed' ? (
+                    <UserMinus2 size={20} />
+                  ) : getSystemMessageSubType(msg) === 'member_added' ? (
+                    <UserPlus2 size={20} />
+                  ) : getSystemMessageSubType(msg) === 'avatar_changed' ? (
+                    <ImagePlus size={20} />
+                  ) : getSystemMessageSubType(msg) === 'name_changed' ? (
+                    <Pencil size={20} />
+                  ) : null}
+                  <em>{msg.message || msg.content}</em>
+                </div>
+              ) : msg.message_type === 'voice_memo' ? (
+                <VoiceMemoPlayer
+                  voiceMemoUrl={msg.voice_memo_url}
+                  duration={msg.voice_memo_duration}
+                  isOwnMessage={msg.sender_id === userId}
+                />
+              ) : ['image', 'video', 'gif'].includes(msg.message_type) ? (
+                <MediaDisplay
+                  mediaUrl={msg.media_url}
+                  mediaType={msg.message_type}
+                  thumbnailUrl={msg.media_thumbnail_url}
+                  width={msg.media_width}
+                  height={msg.media_height}
+                  filename={msg.media_filename}
+                />
+              ) : (
+                <ProcessContent
+                  content={msg.message || msg.content}
+                  currentUser={username}
+                  mentionedUsers={allUsers
+                    .filter(user => msg.mentioned_user_ids.includes(user.id))
+                    .map(user => user.username)}
+                />
+              )}
+            </div>
+          </div>
+
+          <div className='message-info-container'>
+            {msg.sender_id === userId && (
+              <span className='message-status'>
+                {Utils.getMessageReceiptIcon(msg)}
+              </span>
+            )}
+            {!Utils.isSystemMessage(msg) && (
+              <MessageActions
+                message={msg}
+                currentUserId={userId}
+                onEdit={onEdit}
+                onReply={onReply}
+                onDelete={onDelete}
+              />
+            )}
+            <span className='message-timestamp'>
+              {Utils.formatDate(new Date(msg.timestamp))}
+              {msg.is_edited && (
+                <span className='message-edited'>(edited)</span>
+              )}
+            </span>
+          </div>
+        </div>
+      </React.Fragment>
+    )
+  },
+  (prevProps, nextProps) => {
+    // Custom comparison - only re-render if message actually changed
+    return (
+      prevProps.msg.id === nextProps.msg.id &&
+      prevProps.msg.content === nextProps.msg.content &&
+      prevProps.msg.status === nextProps.msg.status &&
+      prevProps.msg.is_edited === nextProps.msg.is_edited &&
+      prevProps.index === nextProps.index
+    )
+  }
+)
+
+export default ChatMessageItem

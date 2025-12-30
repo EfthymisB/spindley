@@ -1,4 +1,5 @@
 import React, { useRef, useState, forwardRef, useImperativeHandle } from 'react'
+import { createPortal } from 'react-dom'
 import { Image, Video, X, Upload } from 'lucide-react'
 import './MediaUpload.css'
 
@@ -84,43 +85,48 @@ const MediaUpload = forwardRef(({ onSend, disabled }, ref) => {
     return (bytes / (1024 * 1024)).toFixed(1) + ' MB'
   }
 
-  if (preview) {
-    return (
-      <div className='media-preview-container'>
-        <div className='media-preview'>
-          {preview.type === 'image' ? (
-            <img src={preview.url} alt='Preview' />
-          ) : (
-            <video src={preview.url} controls />
-          )}
-        </div>
-        <div className='media-preview-info'>
-          <span className='media-filename'>{preview.name}</span>
-          <span className='media-filesize'>{formatFileSize(preview.size)}</span>
-        </div>
-        <div className='media-preview-actions'>
-          <button
-            onClick={handleSend}
-            disabled={uploading}
-            className='send-media-btn'
-          >
-            {uploading ? (
-              <Upload className='spinning' size={16} />
-            ) : (
-              <Upload size={16} />
-            )}
-            {uploading ? 'Sending...' : 'Send'}
-          </button>
-          <button onClick={handleCancel} className='cancel-media-btn'>
-            <X size={16} />
-          </button>
-        </div>
-      </div>
-    )
-  }
+  // Get the container element for the portal
+  const previewContainer = document.getElementById('media-preview-placeholder')
 
   return (
     <>
+      {preview &&
+        previewContainer &&
+        createPortal(
+          <div className='media-preview-container'>
+            <div className='media-preview'>
+              {preview.type === 'image' ? (
+                <img src={preview.url} alt='Preview' />
+              ) : (
+                <video src={preview.url} controls />
+              )}
+            </div>
+            <div className='media-preview-info'>
+              <span className='media-filename'>{preview.name}</span>
+              <span className='media-filesize'>
+                {formatFileSize(preview.size)}
+              </span>
+            </div>
+            <div className='media-preview-actions'>
+              <button
+                onClick={handleSend}
+                disabled={uploading}
+                className='send-media-btn'
+              >
+                {uploading ? (
+                  <Upload className='spinning' size={16} />
+                ) : (
+                  <Upload size={16} />
+                )}
+                {uploading ? 'Sending...' : 'Send'}
+              </button>
+              <button onClick={handleCancel} className='cancel-media-btn'>
+                <X size={16} />
+              </button>
+            </div>
+          </div>,
+          previewContainer
+        )}
       <div className='input-action media-upload-container'>
         <button
           onClick={() => fileInputRef.current?.click()}

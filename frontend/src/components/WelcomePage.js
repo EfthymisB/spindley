@@ -128,7 +128,7 @@ function WelcomePage ({ username, stats, onRoomSelect, rooms }) {
                       {room.display_name || room.name}
                     </div>
                     <div className='unread-room-preview'>
-                      {room.last_message_preview}
+                      {room.last_message.preview}
                     </div>
                   </div>
                   <div className='unread-room-badge'>
