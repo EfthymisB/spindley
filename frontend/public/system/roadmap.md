@@ -60,14 +60,28 @@ Call **Stream settings** dropdown would not open. |🔧 23:06
 <span className="roadmap-date">Dec 28 2025</span>
 Added **Message Receipt Status** (Sending, Delivered, Received, Read).|✅ 01:23
 Added **Grag & Drop** and **Copy/Past** functionality for uploading **Media** (Images/Video).|✅ 02:43
-Added new Room Setting that allow uploading Avatars on Group rooms.|✅ 13:32
-Added new Room Setting that allow editing a Group Room's display name .|✅ 14:12
+Added new Room Setting that allows uploading Avatars on Group rooms.|✅ 13:32
+Added new Room Setting that allows editing a Group Room's display name .|✅ 14:12
 Added CSS support for Modiles devices.|✅ 16:55
-Switch the Input Actions and Room Actions to collapsable layout elements.|✅ 02:43
+Switch the Input Actions and Room Actions to collapsable layout elements.|✅ 17:22
+Addd new Room Setting that allows the owner of the Group Room to enable slow mode (minimum time required between messages per user).|✅ 17:22
 <span className="roadmap-bugfix">Bug Fixes</span>
 **Message Delivered** signal wasn't emitting. |🔧 01:43
 Unable to **upload** images with **Alpha channel**, eg. Png. |🔧 02:54
 Delivered Message Receipt wasn't working as expected. |🔧 15:39
+<span className="roadmap-date">Dec 29 2025</span>
+Added Message Receipt icon next to the Rooms, if the last message belogs to the current user.|✅ 13:44
+Added Room avatar at the header of the Room.|✅ 13:52
+<span className="roadmap-bugfix">Bug Fixes</span>
+Room and User creation Timestamp was Timezone agnostic. |🔧 10:33
+Complete refactor of the React Compoments with significant Performace improvements.|🔧 20:07
+Copy/Paste and Drag & Drop wasn't working.|🔧 20:18
+Typing was causing over 10 Chat renders per keystroke.|🔧 22:39
+<span className="roadmap-date">Dec 30 2025</span>
+Improved Utils module.|✅ 01:12
+Removed redundant/duplicated code.|✅ 01:29
+<span className="roadmap-bugfix">Bug Fixes</span>
+When joining a Room, jump straight at the last message.|🔧 02:18
 <span className="roadmap-wishlist">Wish list 🙏</span>
 Only **Invited emails** can register
 Add **Account 2FA** support
