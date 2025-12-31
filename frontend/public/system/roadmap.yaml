@@ -232,6 +232,22 @@ roadmap:
         fixed: true
         time: "02:18"
 
+  - date: "Dec 31 2025"
+    items:
+      - feature: "Added E2EE Setup Modal with progress bar when initializing room encryption"
+        completed: true
+        time: null
+    bugfixes:
+      - bug: "Key rotation failed when owner hadn't loaded room keys yet - now owner always handles rotation"
+        fixed: true
+        time: "02:46"
+      - bug: "Group keys not extractable for backup export - fixed all importKey calls to set extractable: true"
+        fixed: true
+        time: "03:18"
+      - bug: "Key backup export/import failed due to salt mismatch - salt now generated before deriving password key"
+        fixed: true
+        time: "03:34"
+
 wishlist:
   - "Only **Invited emails** can register"
   - "Add **Account 2FA** support"

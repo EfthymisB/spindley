@@ -33,6 +33,7 @@ import {
   getAllUsersStatus,
   getCurrentUser,
   getMessages,
+  getRooms,
   markMessagesAsRead,
   markRoomAsRead,
   toggleRoomMute,
@@ -53,6 +54,7 @@ import ChatInput from './ChatInput'
 import ChatMessages from './ChatMessages'
 import cryptoService from '../services/crypto'
 import { deleteMessage } from '../services/api'
+import E2EESetupModal from './E2EESetupModal'
 import GroupVideoCall from './GroupVideoCall'
 import KeyBackup from './KeyBackup'
 import KeyWarning from './KeyWarning'
@@ -108,6 +110,8 @@ function Chat ({ username, userId, token, onLogout }) {
   const decryptionCache = useRef(new Map()) // messageId -> decrypted content
   const [showKeyWarning, setShowKeyWarning] = useState(false)
   const [roomKeysReady, setRoomKeysReady] = useState(false)
+  const [showE2EESetup, setShowE2EESetup] = useState(false)
+  const [e2eeSetupAttempt, setE2eeSetupAttempt] = useState(0)
 
   // Track when user stops scrolling
   const scrollTimeoutRef = useRef(null)
@@ -232,8 +236,34 @@ function Chat ({ username, userId, token, onLogout }) {
     }
 
     try {
-      const response = await getRoomKeys(currentRoom)
+      let response = await getRoomKeys(currentRoom)
       console.log('📡 Server response:', response.data)
+
+      // If needs_setup but room already has members, retry a few times
+      // (keys might be uploading from another client during rotation)
+      if (
+        response.data.needs_setup &&
+        response.data.member_public_keys &&
+        Object.keys(response.data.member_public_keys).length > 1
+      ) {
+        console.log('⏳ Keys not ready yet, retrying...')
+        setShowE2EESetup(true)
+
+        const maxAttempts = 3
+        for (let attempt = 0; attempt < maxAttempts; attempt++) {
+          setE2eeSetupAttempt(attempt)
+          await new Promise(resolve => setTimeout(resolve, 1000))
+          response = await getRoomKeys(currentRoom)
+          if (response.data.encrypted_key) {
+            console.log('✅ Keys now available after retry')
+            break
+          }
+          console.log(`   Retry ${attempt + 1}/${maxAttempts}...`)
+        }
+
+        setShowE2EESetup(false)
+        setE2eeSetupAttempt(0)
+      }
 
       if (response.data.needs_setup) {
         console.log('🔑 Setting up room encryption...')
@@ -267,13 +297,27 @@ function Chat ({ username, userId, token, onLogout }) {
         )
 
         console.log('   Uploading encrypted keys to server...')
-        await updateRoomKeys(currentRoom, encryptedKeys)
+        const updateResponse = await updateRoomKeys(currentRoom, encryptedKeys)
 
-        // Store locally (works for both DMs and groups)
-        cryptoService.groupKeys[currentRoom] = groupKey
-        await cryptoService.saveGroupKey(currentRoom, groupKey)
-
-        console.log('✅ Room encryption setup complete')
+        // Check if we lost the race to another client
+        if (updateResponse.data.was_first === false) {
+          console.log('⚠️ Another client initialized keys first, fetching...')
+          // Retry to get the keys that were set by the other client
+          const retryResponse = await getRoomKeys(currentRoom)
+          if (retryResponse.data.encrypted_key) {
+            const groupKey = await cryptoService.decryptGroupKey(
+              retryResponse.data.encrypted_key
+            )
+            cryptoService.groupKeys[currentRoom] = groupKey
+            await cryptoService.saveGroupKey(currentRoom, groupKey)
+            console.log('✅ Room key retrieved after race condition')
+          }
+        } else {
+          // We won the race, use our generated key
+          cryptoService.groupKeys[currentRoom] = groupKey
+          await cryptoService.saveGroupKey(currentRoom, groupKey)
+          console.log('✅ Room encryption setup complete')
+        }
       } else if (response.data.encrypted_key) {
         console.log('🔓 Decrypting shared key...')
 
@@ -300,40 +344,139 @@ function Chat ({ username, userId, token, onLogout }) {
     const handleKeyRotation = async data => {
       console.log('🔄 Room key rotation needed:', data.room_name)
 
+      // Fetch fresh room list to check membership
+      const rooms_data = await getRooms()
+      const freshRooms = rooms_data.data.rooms
+      setRooms(freshRooms)
+
+      // Check if we're a member of this room (using fresh data)
+      const isRoomMember = freshRooms.some(r => r.name === data.room_name)
+
+      if (!isRoomMember) {
+        console.log('⏭️  Ignoring rotation for room we are not a member of')
+        return
+      }
       try {
-        // Generate new group key
-        const newGroupKey = await cryptoService.generateGroupKey()
+        // Check if current user is the room owner (should rotate keys)
+        // IMPORTANT: Use freshRooms data, NOT currentRoomData (which might be for a different room)
+        const roomData = freshRooms.find(r => r.name === data.room_name)
+        const isOwner = roomData?.created_by === userId
 
-        // Get all member public keys
-        const membersResponse = await getRoomMembers(data.room_name)
-        const memberPublicKeys = {}
+        console.log('🔍 Rotation Debug:')
+        console.log('   Room:', data.room_name)
+        console.log('   My userId:', userId)
+        console.log('   Room created_by:', roomData?.created_by)
+        console.log('   Am I owner?', isOwner)
 
-        for (const member of membersResponse.data.members) {
-          try {
-            const keyResponse = await getUserPublicKey(member.id)
-            memberPublicKeys[member.id] = keyResponse.data.public_key
-          } catch (err) {
-            console.warn(`Could not get public key for user ${member.id}`)
+        // Check if we've already loaded keys for this room
+        const hasLoadedKeys =
+          cryptoService.groupKeys[data.room_name] ||
+          cryptoService.groupKeyHistory[data.room_name]?.length > 0
+
+        console.log('###############')
+        console.log(isOwner)
+        console.log('###############')
+
+        // Non-owners can skip rotation if they haven't loaded keys yet
+        // They'll fetch the new key when they open the room
+        // BUT owners must ALWAYS handle rotation (they generate the new keys)
+        if (!isOwner && !hasLoadedKeys) {
+          console.log(
+            '⏭️  Skipping rotation - will fetch key when room is opened'
+          )
+          return
+        }
+
+        if (isOwner) {
+          console.log('🔑 I am the owner, generating new key...')
+
+          // If we don't have the old key loaded, load it first to preserve history
+          if (!hasLoadedKeys) {
+            console.log('📥 Loading old key first to preserve history...')
+            try {
+              const response = await getRoomKeys(data.room_name)
+              if (response.data.encrypted_key) {
+                const oldKey = await cryptoService.decryptGroupKey(
+                  response.data.encrypted_key
+                )
+                // Save old key (don't use rotateGroupKey yet - just set it)
+                cryptoService.groupKeys[data.room_name] = oldKey
+                await cryptoService.saveGroupKey(data.room_name, oldKey)
+                console.log('✅ Old key loaded successfully')
+              }
+            } catch (err) {
+              console.warn('Could not load old key, continuing anyway:', err)
+            }
+          }
+
+          // Generate new group key
+          const newGroupKey = await cryptoService.generateGroupKey()
+
+          // Get all member public keys
+          const membersResponse = await getRoomMembers(data.room_name)
+          const memberPublicKeys = {}
+
+          for (const member of membersResponse.data.members) {
+            try {
+              const keyResponse = await getUserPublicKey(member.id)
+              memberPublicKeys[member.id] = keyResponse.data.public_key
+            } catch (err) {
+              console.warn(`Could not get public key for user ${member.id}`)
+            }
+          }
+
+          // Encrypt for all members
+          const encryptedKeys = await cryptoService.encryptGroupKeyForMembers(
+            newGroupKey,
+            memberPublicKeys
+          )
+
+          // Upload to server
+          await updateRoomKeys(data.room_name, encryptedKeys)
+
+          // Update local key (and save old key to history)
+          await cryptoService.rotateGroupKey(data.room_name, newGroupKey)
+
+          console.log('✅ Room keys rotated successfully (owner)')
+        } else {
+          console.log('🔑 Fetching new key from server...')
+
+          // Non-owners: fetch the new key from server
+          // Wait a bit for owner to upload the key
+          await new Promise(resolve => setTimeout(resolve, 1500))
+
+          const response = await getRoomKeys(data.room_name)
+          if (response.data.encrypted_key) {
+            try {
+              const newGroupKey = await cryptoService.decryptGroupKey(
+                response.data.encrypted_key
+              )
+
+              // Rotate (save old key to history, set new as current)
+              await cryptoService.rotateGroupKey(data.room_name, newGroupKey)
+              console.log('✅ New room key fetched and rotated')
+            } catch (decryptError) {
+              console.error('❌ Failed to decrypt new room key:', decryptError)
+              console.error(
+                '   This might happen if private key is not initialized'
+              )
+              throw decryptError
+            }
+          } else {
+            console.warn('⚠️ No encrypted key received from server')
           }
         }
 
-        // Encrypt for all members
-        const encryptedKeys = await cryptoService.encryptGroupKeyForMembers(
-          newGroupKey,
-          memberPublicKeys
-        )
-
-        // Upload to server
-        await updateRoomKeys(data.room_name, encryptedKeys)
-
-        // Update local key
-        cryptoService.groupKeys[data.room_name] = newGroupKey
-
-        console.log('✅ Room keys rotated successfully')
+        // Note: Old messages remain encrypted with old key (E2EE limitation)
+        // New messages will use the new key
+        // We keep the decryption cache so old messages remain readable
 
         // Show toast
+        const action = data.new_member_username
+          ? `${data.new_member_username} joined`
+          : `${data.removed_member_username} was removed`
         setToast({
-          message: `${data.new_member_username} joined. Encryption keys updated.`,
+          message: `${action}. Encryption keys updated.`,
           type: 'info'
         })
       } catch (error) {
@@ -351,7 +494,7 @@ function Chat ({ username, userId, token, onLogout }) {
     return () => {
       socket.off('room_key_rotation_needed', handleKeyRotation)
     }
-  }, [socket])
+  }, [socket, userId, currentRoomData, rooms, currentRoom, messages])
 
   const batchDecryptMessages = async (messages, roomType, roomName) => {
     const results = await Promise.all(
@@ -1593,7 +1736,14 @@ function Chat ({ username, userId, token, onLogout }) {
 
   const handleSendVoiceMemo = async (audioBlob, duration) => {
     try {
-      const response = await uploadVoiceMemo(currentRoom, audioBlob)
+      // Encrypt voice memo before upload
+      console.log('🔐 Encrypting voice memo...')
+      const encryptedBlob = await cryptoService.encryptBlob(
+        audioBlob,
+        currentRoom
+      )
+
+      const response = await uploadVoiceMemo(currentRoom, encryptedBlob)
 
       if (socket) {
         socket.emit('send_message', {
@@ -1605,6 +1755,7 @@ function Chat ({ username, userId, token, onLogout }) {
           voice_memo_duration: duration
         })
       }
+      console.log('✅ Voice memo encrypted and sent')
     } catch (err) {
       console.error('Failed to send voice memo:', err)
       alert('Failed to send voice memo')
@@ -1632,7 +1783,16 @@ function Chat ({ username, userId, token, onLogout }) {
 
   const handleSendMedia = async file => {
     try {
-      const response = await uploadMedia(currentRoom, file)
+      // Encrypt media file before upload
+      console.log('🔐 Encrypting media file...')
+      const encryptedBlob = await cryptoService.encryptBlob(file, currentRoom)
+
+      // Create a new File object with encrypted content
+      const encryptedFile = new File([encryptedBlob], file.name, {
+        type: file.type
+      })
+
+      const response = await uploadMedia(currentRoom, encryptedFile)
 
       if (socket) {
         socket.emit('send_message', {
@@ -1650,6 +1810,7 @@ function Chat ({ username, userId, token, onLogout }) {
           media_filename: response.data.filename
         })
       }
+      console.log('✅ Media file encrypted and sent')
     } catch (err) {
       console.error('Failed to send media:', err)
       throw err
@@ -1860,13 +2021,13 @@ function Chat ({ username, userId, token, onLogout }) {
     }
   }
 
-  if (currentRoom && loading && messages.length === 0) {
-    return (
-      <div className='chat-container'>
-        <div className='loading'>Loading messages...</div>
-      </div>
-    )
-  }
+  // if (currentRoom && loading && messages.length === 0) {
+  //   return (
+  //     <div className='chat-container'>
+  //       <div className='loading'>Loading messages...</div>
+  //     </div>
+  //   )
+  // }
 
   const toggleShowRoomActions = () => {
     setShowRoomActions(!showRoomActions)
@@ -2323,6 +2484,11 @@ function Chat ({ username, userId, token, onLogout }) {
       {showKeyBackup && (
         <KeyBackup userId={userId} onClose={() => setShowKeyBackup(false)} />
       )}
+      <E2EESetupModal
+        isOpen={showE2EESetup}
+        currentAttempt={e2eeSetupAttempt}
+        maxAttempts={3}
+      />
     </div>
   )
 }

@@ -20,7 +20,8 @@ class CryptoService {
   constructor () {
     this.db = null
     this.keyPair = null
-    this.groupKeys = {} // {roomName: CryptoKey}
+    this.groupKeys = {} // {roomName: CryptoKey} - current key
+    this.groupKeyHistory = {} // {roomName: [CryptoKey]} - history of old keys
   }
 
   // Initialize IndexedDB
@@ -356,6 +357,7 @@ class CryptoService {
     const iv = bytes.slice(0, 12)
     const data = bytes.slice(12)
 
+    // Try current key first
     try {
       const decrypted = await window.crypto.subtle.decrypt(
         { name: 'AES-GCM', iv },
@@ -366,7 +368,27 @@ class CryptoService {
       const decoder = new TextDecoder()
       return decoder.decode(decrypted)
     } catch (error) {
-      console.error('Group decryption failed:', error)
+      // Current key failed, try historical keys (for messages encrypted with old keys)
+      const keyHistory = this.groupKeyHistory[roomName] || []
+
+      for (let i = keyHistory.length - 1; i >= 0; i--) {
+        try {
+          const decrypted = await window.crypto.subtle.decrypt(
+            { name: 'AES-GCM', iv },
+            keyHistory[i],
+            data
+          )
+
+          const decoder = new TextDecoder()
+          console.log(`✅ Decrypted with old key (${i} rotations ago)`)
+          return decoder.decode(decrypted)
+        } catch (err) {
+          // Try next old key
+          continue
+        }
+      }
+
+      console.error('Group decryption failed with all keys:', error)
       return '[Decryption failed]'
     }
   }
@@ -400,8 +422,11 @@ class CryptoService {
     const encoder = new TextEncoder()
     const data = encoder.encode(JSON.stringify(backup))
 
-    // Derive key from password
-    const passwordKey = await this.deriveKeyFromPassword(password)
+    // Generate salt FIRST
+    const salt = window.crypto.getRandomValues(new Uint8Array(16))
+
+    // Derive key from password using the salt
+    const passwordKey = await this.deriveKeyFromPassword(password, salt)
 
     // Encrypt
     const iv = window.crypto.getRandomValues(new Uint8Array(12))
@@ -410,10 +435,6 @@ class CryptoService {
       passwordKey,
       data
     )
-
-    // Combine salt + iv + encrypted data
-    const salt = new Uint8Array(16)
-    window.crypto.getRandomValues(salt)
 
     const result = new Uint8Array(16 + 12 + encrypted.byteLength)
     result.set(salt, 0)
@@ -518,7 +539,7 @@ class CryptoService {
           'raw',
           keyBytes,
           AES_ALGORITHM,
-          false,
+          true,
           ['encrypt', 'decrypt']
         )
         this.groupKeys[roomName] = groupKey
@@ -528,6 +549,22 @@ class CryptoService {
     } catch (error) {
       throw new Error('Invalid password or corrupted backup')
     }
+  }
+
+  // Rotate group key (save old key to history)
+  async rotateGroupKey (roomName, newKey) {
+    // Save current key to history if it exists
+    if (this.groupKeys[roomName]) {
+      if (!this.groupKeyHistory[roomName]) {
+        this.groupKeyHistory[roomName] = []
+      }
+      this.groupKeyHistory[roomName].push(this.groupKeys[roomName])
+      console.log(`🔄 Saved old key to history for ${roomName}`)
+    }
+
+    // Set new key as current
+    this.groupKeys[roomName] = newKey
+    await this.saveGroupKey(roomName, newKey)
   }
 
   // Auto-save group keys to IndexedDB
@@ -573,7 +610,7 @@ class CryptoService {
               'raw',
               bytes,
               AES_ALGORITHM,
-              false,
+              true,
               ['encrypt', 'decrypt']
             )
 
@@ -593,6 +630,66 @@ class CryptoService {
   async hasKeys (userId) {
     const privateKey = await this.loadPrivateKey(userId)
     return !!privateKey
+  }
+
+  // Encrypt blob (voice memo, image, video) for group
+  async encryptBlob (blob, roomName) {
+    const groupKey = this.groupKeys[roomName]
+    if (!groupKey) {
+      throw new Error('Group key not found for room')
+    }
+
+    // Read blob as ArrayBuffer
+    const arrayBuffer = await blob.arrayBuffer()
+
+    // Generate IV
+    const iv = window.crypto.getRandomValues(new Uint8Array(12))
+
+    // Encrypt with AES-GCM
+    const encrypted = await window.crypto.subtle.encrypt(
+      { name: 'AES-GCM', iv },
+      groupKey,
+      arrayBuffer
+    )
+
+    // Combine IV and encrypted data
+    const result = new Uint8Array(12 + encrypted.byteLength)
+    result.set(iv, 0)
+    result.set(new Uint8Array(encrypted), 12)
+
+    // Return as Blob with original type
+    return new Blob([result], { type: blob.type })
+  }
+
+  // Decrypt blob (voice memo, image, video) from group
+  async decryptBlob (encryptedBlob, roomName, originalType = 'application/octet-stream') {
+    const groupKey = this.groupKeys[roomName]
+    if (!groupKey) {
+      throw new Error('Group key not found for room')
+    }
+
+    // Read blob as ArrayBuffer
+    const arrayBuffer = await encryptedBlob.arrayBuffer()
+    const bytes = new Uint8Array(arrayBuffer)
+
+    // Extract IV and encrypted data
+    const iv = bytes.slice(0, 12)
+    const data = bytes.slice(12)
+
+    try {
+      // Decrypt with AES-GCM
+      const decrypted = await window.crypto.subtle.decrypt(
+        { name: 'AES-GCM', iv },
+        groupKey,
+        data
+      )
+
+      // Return as Blob with original type
+      return new Blob([decrypted], { type: originalType })
+    } catch (error) {
+      console.error('Blob decryption failed:', error)
+      throw new Error('Failed to decrypt media file')
+    }
   }
 }
 

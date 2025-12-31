@@ -244,23 +244,33 @@ async def register(user_data: UserCreate, session: AsyncSession = Depends(get_se
         # Check if this is the first user and create general room if needed
         user_count_result = await session.execute(select(func.count(User.id)))
         user_count = user_count_result.scalar()
-        if user_count == 1:
-            # First user - create general room
-            general_room = Room(
-                name="general", room_type="group", created_by=new_user.id
-            )
-            session.add(general_room)
-            await session.commit()
-            await session.refresh(general_room)
-            logger.info("✅ Created default 'general' room (first user)")
+        # TODO: If first user, create an Adminc user, then create the general room
+        # with Admin as creator and add it to it, then add the new user. We need to
+        # do this using the API Endpoints to ensure all relevant singals are fired
+
+        # if user_count == 1:
+        # First user - create general room
+        # create_room_result = await create_room(
+        #     session=session,
+        #     name="general",
+        #     room_type="group",
+        #     created_by=new_user.id,
+        # )
+        # general_room = Room(
+        #     name="general", room_type="group", created_by=new_user.id
+        # )
+        # session.add(general_room)
+        # await session.commit()
+        # await session.refresh(general_room)
+        # logger.info("✅ Created default 'general' room (first user)")
 
         # Add user to general room
-        result = await session.execute(select(Room).where(Room.name == "general"))
-        general_room = result.scalar_one_or_none()
-        if general_room:
-            room_member = RoomMember(room_id=general_room.id, user_id=new_user.id)
-            session.add(room_member)
-            await session.commit()
+        # result = await session.execute(select(Room).where(Room.name == "general"))
+        # general_room = result.scalar_one_or_none()
+        # if general_room:
+        #     room_member = RoomMember(room_id=general_room.id, user_id=new_user.id)
+        #     session.add(room_member)
+        #     await session.commit()
 
         access_token_expires = timedelta(minutes=ACCESS_TOKEN_EXPIRE_MINUTES)
         access_token = create_access_token(
@@ -369,23 +379,38 @@ async def update_room_keys(
     session: AsyncSession = Depends(get_session),
 ):
     """Update encrypted group keys for a room"""
-    room_result = await session.execute(select(Room).where(Room.name == room_name))
+    import json
+    from sqlalchemy import select
+
+    # Use SELECT FOR UPDATE to lock the row and prevent race conditions
+    # This ensures only one client can update keys at a time
+    room_result = await session.execute(
+        select(Room).where(Room.name == room_name).with_for_update()
+    )
     room = room_result.scalar_one_or_none()
 
     if not room:
         raise HTTPException(status_code=404, detail="Room not found")
 
-    # Merge with existing keys
-    import json
-
+    # Check if keys already exist (another client won the race)
     existing_keys = json.loads(room.encrypted_keys) if room.encrypted_keys else {}
+
+    # If keys already exist for all members, reject this update
+    # The first client to set keys wins
+    if existing_keys and not data.encrypted_keys.keys() - existing_keys.keys():
+        logger.info(
+            f"🔐 Room keys already initialized for {room_name} (race condition prevented)"
+        )
+        return {"message": "Room keys already set", "was_first": False}
+
+    # Merge with existing keys
     existing_keys.update(data.encrypted_keys)
     room.encrypted_keys = json.dumps(existing_keys)
 
     await session.commit()
     logger.info(f"🔐 Room keys updated for {room_name}")
 
-    return {"message": "Room keys updated"}
+    return {"message": "Room keys updated", "was_first": True}
 
 
 @api.get("/rooms/{room_name}/keys")
@@ -530,6 +555,7 @@ async def get_rooms(
             {
                 "id": room.id,
                 "name": room.name,
+                "created_by": room.created_by,
                 "display_name": display_name,
                 "room_type": room.room_type,
                 "unread_count": unread_count,
@@ -602,7 +628,12 @@ async def create_room(
     await session.commit()
     await session.refresh(new_room)
 
-    return {"id": new_room.id, "name": new_room.name, "room_type": new_room.room_type}
+    return {
+        "id": new_room.id,
+        "name": new_room.name,
+        "room_type": new_room.room_type,
+        "created_by": new_room.created_by,
+    }
 
 
 @api.put("/rooms/{room_name}/settings")
@@ -885,6 +916,16 @@ async def remove_user_from_room(
 
         logger.info(
             f"👥 {current_user.username} removed {data.username} from {data.room_name}"
+        )
+
+        # Emit key rotation event (security: removed users should not decrypt new messages)
+        await sio.emit(
+            "room_key_rotation_needed",
+            {
+                "room_name": data.room_name,
+                "removed_member_id": user_to_remove.id,
+                "removed_member_username": data.username,
+            },
         )
 
         # Broadcast system message
@@ -1507,16 +1548,11 @@ async def upload_voice_memo(
 
         content = await file.read()
 
-        # Encrypt if enabled
-        if is_encryption_enabled():
-            encrypted_content = encrypt_file(content)
-            async with aiofiles.open(file_path, "wb") as f:
-                await f.write(encrypted_content)
-            logger.info(f"🔐 Voice memo encrypted: {current_user.username} → {room}")
-        else:
-            async with aiofiles.open(file_path, "wb") as f:
-                await f.write(content)
-            logger.info(f"🎤 Voice memo uploaded: {current_user.username} → {room}")
+        # Voice memos arrive ALREADY ENCRYPTED from client (E2EE)
+        # Just save the encrypted content as-is
+        async with aiofiles.open(file_path, "wb") as f:
+            await f.write(content)
+        logger.info(f"🔐 Voice memo uploaded (E2EE): {current_user.username} → {room}")
 
         return {
             "filename": encrypted_filename,
@@ -1541,11 +1577,9 @@ async def get_voice_memo(filename: str):
         async with aiofiles.open(file_path, "rb") as f:
             encrypted_content = await f.read()
 
-        # Decrypt if encryption is enabled
-        if is_encryption_enabled():
-            content = decrypt_file(encrypted_content)
-        else:
-            content = encrypted_content
+        # File is encrypted client-side (E2EE), return as-is
+        # Client will decrypt with room key
+        content = encrypted_content
 
         from fastapi.responses import Response
 
@@ -2012,7 +2046,7 @@ async def upload_media(
                 detail=f"File type {file_type} not allowed. Allowed types: images (jpeg, png, gif, webp) and videos (mp4, webm, mov)",
             )
 
-        # Read file
+        # Read file - arrives ALREADY ENCRYPTED from client (E2EE)
         content = await file.read()
         file_size = len(content)
 
@@ -2029,72 +2063,17 @@ async def upload_media(
         encrypted_filename = f"{unique_filename}.enc"
         file_path = MEDIA_DIR / encrypted_filename
 
-        # Process based on type
+        # Media files are encrypted client-side (E2EE)
+        # We cannot process them (create thumbnails, get dimensions, etc.)
+        # Client must provide dimensions if needed
         media_width = None
         media_height = None
         thumbnail_url = None
 
-        if is_image:
-            # Get image dimensions
-            image = Image.open(io.BytesIO(content))
-            media_width, media_height = image.size
-
-            # Create thumbnail (max 300x300)
-            thumb_image = image.copy()
-            thumb_image.thumbnail((300, 300), Image.Resampling.LANCZOS)
-
-            # Convert RGBA/LA/P to RGB for JPEG thumbnail
-            if thumb_image.mode in ("RGBA", "LA", "P"):
-                # Create white background
-                background = Image.new("RGB", thumb_image.size, (255, 255, 255))
-                # Convert palette images to RGBA first
-                if thumb_image.mode == "P":
-                    thumb_image = thumb_image.convert("RGBA")
-                # Paste with alpha mask if available
-                if thumb_image.mode in ("RGBA", "LA"):
-                    background.paste(thumb_image, mask=thumb_image.split()[-1])
-                else:
-                    background.paste(thumb_image)
-                thumb_image = background
-            elif thumb_image.mode != "RGB":
-                thumb_image = thumb_image.convert("RGB")
-
-            thumb_io = io.BytesIO()
-            thumb_image.save(thumb_io, format="JPEG", quality=85)
-            thumb_data = thumb_io.getvalue()
-
-            # Save encrypted thumbnail
-            thumb_filename = f"{uuid.uuid4().hex}_thumb.jpg.enc"
-            thumb_path = MEDIA_DIR / thumb_filename
-
-            if is_encryption_enabled():
-                encrypted_thumb = encrypt_file(thumb_data)
-                async with aiofiles.open(thumb_path, "wb") as f:
-                    await f.write(encrypted_thumb)
-            else:
-                async with aiofiles.open(thumb_path, "wb") as f:
-                    await f.write(thumb_data)
-
-            thumbnail_url = f"/api/media/{thumb_filename}"
-
-        elif is_video:
-            # For videos, you could generate thumbnail using ffmpeg
-            # For now, we'll skip thumbnail generation
-            # You can add ffmpeg support later if needed
-            pass
-
-        # Encrypt and save file
-        if is_encryption_enabled():
-            encrypted_content = encrypt_file(content)
-            async with aiofiles.open(file_path, "wb") as f:
-                await f.write(encrypted_content)
-            logger.info(
-                f"🔐 Media encrypted and saved: {current_user.username} → {room}"
-            )
-        else:
-            async with aiofiles.open(file_path, "wb") as f:
-                await f.write(content)
-            logger.info(f"💾 Media saved: {current_user.username} → {room}")
+        # Save encrypted file as-is (client will decrypt)
+        async with aiofiles.open(file_path, "wb") as f:
+            await f.write(content)
+        logger.info(f"🔐 Media uploaded (E2EE): {current_user.username} → {room}")
 
         media_type = "image" if is_image else "video"
 
@@ -2128,11 +2107,9 @@ async def get_media(filename: str):
         async with aiofiles.open(file_path, "rb") as f:
             encrypted_content = await f.read()
 
-        # Decrypt if encryption is enabled
-        if is_encryption_enabled():
-            content = decrypt_file(encrypted_content)
-        else:
-            content = encrypted_content
+        # File is encrypted client-side (E2EE), return as-is
+        # Client will decrypt with room key
+        content = encrypted_content
 
         # Determine mime type from filename (remove .enc extension)
         original_filename = filename.replace(".enc", "")
@@ -2140,7 +2117,7 @@ async def get_media(filename: str):
             mimetypes.guess_type(original_filename)[0] or "application/octet-stream"
         )
 
-        # Return decrypted content
+        # Return encrypted content (client decrypts)
         from fastapi.responses import Response
 
         return Response(content=content, media_type=mime_type)

@@ -132,6 +132,7 @@ const ChatMessageItem = React.memo(
                         duration={msg.reply_to.voice_memo_duration}
                         isOwnMessage={msg.reply_to.sender_id === userId}
                         isReply={true}
+                        roomName={msg.room}
                       />
                     ) : ['image', 'video', 'gif'].includes(
                         msg.reply_to.message_type
@@ -144,6 +145,7 @@ const ChatMessageItem = React.memo(
                         height={msg.reply_to.media_height}
                         filename={msg.reply_to.media_filename}
                         isReply={true}
+                        roomName={msg.room}
                       />
                     ) : msg.reply_to.message_type === 'video' ? (
                       '🎥 Video'
@@ -180,6 +182,7 @@ const ChatMessageItem = React.memo(
                   voiceMemoUrl={msg.voice_memo_url}
                   duration={msg.voice_memo_duration}
                   isOwnMessage={msg.sender_id === userId}
+                  roomName={msg.room}
                 />
               ) : ['image', 'video', 'gif'].includes(msg.message_type) ? (
                 <MediaDisplay
@@ -189,6 +192,7 @@ const ChatMessageItem = React.memo(
                   width={msg.media_width}
                   height={msg.media_height}
                   filename={msg.media_filename}
+                  roomName={msg.room}
                 />
               ) : (
                 <ProcessContent

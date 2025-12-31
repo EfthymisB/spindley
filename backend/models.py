@@ -49,7 +49,9 @@ class User(Base):
     username = Column(String(50), unique=True, nullable=False, index=True)
     email = Column(String(100), unique=True, nullable=False)
     hashed_password = Column(String(255), nullable=False)
-    created_at = Column(DateTime, default=datetime.utcnow)
+    created_at = Column(
+        DateTime(timezone=True), default=lambda: datetime.now(timezone.utc)
+    )
     avatar_url = Column(String(255), nullable=True)
     is_admin = Column(Boolean, default=False)
     reset_token = Column(String(100), nullable=True)
@@ -107,7 +109,9 @@ class ReadReceipt(Base):
     id = Column(Integer, primary_key=True, index=True)
     user_id = Column(Integer, ForeignKey("users.id"), nullable=False)
     message_id = Column(Integer, ForeignKey("messages.id"), nullable=False)
-    read_at = Column(DateTime, default=datetime.now(timezone.utc))
+    read_at = Column(
+        DateTime(timezone=True), default=lambda: datetime.now(timezone.utc)
+    )
 
     user = relationship("User", back_populates="read_receipts")
     message = relationship("Message", back_populates="read_receipts")
@@ -127,7 +131,9 @@ class Room(Base):
     display_name = Column(String(100), nullable=True)
     room_type = Column(String(20), nullable=False)  # 'group', 'dm'
     created_by = Column(Integer, ForeignKey("users.id"))
-    created_at = Column(DateTime(timezone=True), default=datetime.now(timezone.utc))
+    created_at = Column(
+        DateTime(timezone=True), default=lambda: datetime.now(timezone.utc)
+    )
     last_message_id = Column(Integer, ForeignKey("messages.id"), nullable=True)
     slow_mode_enabled = Column(Boolean, default=False)
     slow_mode_interval = Column(Integer, default=5)
