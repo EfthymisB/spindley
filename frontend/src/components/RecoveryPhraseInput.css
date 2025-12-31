@@ -1,0 +1,162 @@
+.recovery-input-overlay {
+  position: fixed;
+  top: 0;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  background-color: rgba(0, 0, 0, 0.85);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  z-index: 10000;
+  backdrop-filter: blur(4px);
+}
+
+.recovery-input-modal {
+  background: white;
+  border-radius: 12px;
+  padding: 40px;
+  max-width: 600px;
+  width: 90%;
+  box-shadow: 0 20px 60px rgba(0, 0, 0, 0.5);
+}
+
+.recovery-input-header {
+  text-align: center;
+  margin-bottom: 30px;
+}
+
+.key-icon {
+  font-size: 48px;
+  margin-bottom: 16px;
+}
+
+.recovery-input-header h2 {
+  margin: 0 0 12px 0;
+  font-size: 24px;
+  color: #333;
+}
+
+.recovery-input-header p {
+  margin: 0;
+  color: #666;
+  font-size: 14px;
+  line-height: 1.5;
+}
+
+.recovery-input-container {
+  margin-bottom: 24px;
+}
+
+.recovery-phrase-textarea {
+  width: 100%;
+  padding: 16px;
+  border: 2px solid #dee2e6;
+  border-radius: 8px;
+  font-size: 14px;
+  font-family: 'Courier New', monospace;
+  resize: vertical;
+  margin-bottom: 12px;
+  transition: border-color 0.2s;
+}
+
+.recovery-phrase-textarea:focus {
+  outline: none;
+  border-color: #667eea;
+}
+
+.recovery-phrase-textarea:disabled {
+  background: #f8f9fa;
+  cursor: not-allowed;
+}
+
+.paste-button {
+  width: 100%;
+  padding: 10px;
+  background: #f8f9fa;
+  border: 1px solid #dee2e6;
+  border-radius: 6px;
+  font-size: 13px;
+  cursor: pointer;
+  transition: all 0.2s;
+}
+
+.paste-button:hover:not(:disabled) {
+  background: #e9ecef;
+}
+
+.paste-button:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.recovery-input-error {
+  margin-top: 12px;
+  padding: 12px;
+  background: #f8d7da;
+  border: 1px solid #f5c6cb;
+  border-radius: 6px;
+  color: #721c24;
+  font-size: 14px;
+}
+
+.recovery-input-actions {
+  display: flex;
+  gap: 12px;
+  justify-content: center;
+  margin-bottom: 24px;
+}
+
+.cancel-recovery-button,
+.submit-recovery-button {
+  padding: 12px 24px;
+  border: none;
+  border-radius: 6px;
+  font-size: 14px;
+  font-weight: 500;
+  cursor: pointer;
+  transition: all 0.2s;
+}
+
+.cancel-recovery-button {
+  background: #e9ecef;
+  color: #495057;
+}
+
+.cancel-recovery-button:hover:not(:disabled) {
+  background: #dee2e6;
+}
+
+.submit-recovery-button {
+  background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+  color: white;
+}
+
+.submit-recovery-button:hover:not(:disabled) {
+  transform: translateY(-1px);
+  box-shadow: 0 4px 12px rgba(102, 126, 234, 0.4);
+}
+
+.submit-recovery-button:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.recovery-help {
+  text-align: center;
+  padding: 16px;
+  background: #f8f9fa;
+  border-radius: 8px;
+  border: 1px solid #dee2e6;
+}
+
+.recovery-help p {
+  margin: 0;
+  font-size: 13px;
+  color: #666;
+  line-height: 1.5;
+}
+
+.recovery-help strong {
+  color: #333;
+}

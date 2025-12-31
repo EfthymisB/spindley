@@ -181,4 +181,31 @@ export const updateRoomDisplayName = (roomName, displayName) => {
 //   })
 // }
 
+// E2EE Key Recovery & 2FA APIs
+export const uploadEncryptedPrivateKey = encryptedPrivateKey => {
+  return api.post('/users/me/encrypted-private-key', {
+    encrypted_private_key: encryptedPrivateKey
+  })
+}
+
+export const getEncryptedPrivateKey = () => {
+  return api.get('/users/me/encrypted-private-key')
+}
+
+export const setupTOTP = () => {
+  return api.post('/users/me/totp/setup')
+}
+
+export const enableTOTP = token => {
+  return api.post('/users/me/totp/enable', { token })
+}
+
+export const verifyTOTP = token => {
+  return api.post('/users/me/totp/verify', { token })
+}
+
+export const getTOTPStatus = () => {
+  return api.get('/users/me/totp/status')
+}
+
 export default api

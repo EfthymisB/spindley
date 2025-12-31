@@ -200,9 +200,7 @@ function Chat ({ username, userId, token, onLogout }) {
           await cryptoService.savePrivateKey(userId)
 
           // Upload public key to server
-          const publicKeyBase64 = await cryptoService.exportPublicKey(
-            cryptoService.keyPair.publicKey
-          )
+          const publicKeyBase64 = await cryptoService.exportPublicKey()
           await updatePublicKey(publicKeyBase64)
           console.log('✅ Keys generated and uploaded')
         } else {

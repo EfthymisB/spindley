@@ -5,8 +5,10 @@ import uuid
 
 from pathlib import Path
 from datetime import datetime, timedelta, timezone
-from typing import Dict, List
-
+from typing import Dict, List, Optional
+import pyotp
+import io as io_module
+import base64
 
 from dotenv import load_dotenv
 
@@ -212,6 +214,23 @@ class RoomKeyRequest(BaseModel):
     encrypted_keys: dict  # {user_id: encrypted_group_key}
 
 
+# E2EE Key Recovery Models
+class EncryptedPrivateKeyUpload(BaseModel):
+    encrypted_private_key: str
+
+
+class TOTPSetupRequest(BaseModel):
+    pass  # No body needed
+
+
+class TOTPVerifyRequest(BaseModel):
+    token: str
+
+
+class TOTPEnableRequest(BaseModel):
+    token: str
+
+
 # Authentication endpoints (keeping existing ones)
 @api.post("/register", response_model=Token)
 async def register(user_data: UserCreate, session: AsyncSession = Depends(get_session)):
@@ -368,6 +387,118 @@ async def get_user_public_key(
         "user_id": user.id,
         "username": user.username,
         "public_key": user.public_key,
+    }
+
+
+# E2EE Key Recovery Endpoints
+@api.post("/users/me/encrypted-private-key")
+async def upload_encrypted_private_key(
+    data: EncryptedPrivateKeyUpload,
+    current_user: User = Depends(get_current_user),
+    session: AsyncSession = Depends(get_session),
+):
+    """Upload encrypted private key for cloud backup (encrypted with master key derived from recovery phrase)"""
+    current_user.encrypted_private_key = data.encrypted_private_key
+    current_user.key_version = 1
+    current_user.key_created_at = datetime.now(timezone.utc)
+    await session.commit()
+    logger.info(f"🔐 Encrypted private key uploaded for {current_user.username}")
+    return {"message": "Encrypted private key saved"}
+
+
+@api.get("/users/me/encrypted-private-key")
+async def get_encrypted_private_key(
+    current_user: User = Depends(get_current_user),
+):
+    """Get encrypted private key for recovery on new device"""
+    if not current_user.encrypted_private_key:
+        return {"has_backup": False}
+
+    return {
+        "has_backup": True,
+        "encrypted_private_key": current_user.encrypted_private_key,
+        "key_version": current_user.key_version,
+        "key_created_at": current_user.key_created_at.isoformat() if current_user.key_created_at else None,
+    }
+
+
+# TOTP 2FA Endpoints
+@api.post("/users/me/totp/setup")
+async def setup_totp(
+    current_user: User = Depends(get_current_user),
+    session: AsyncSession = Depends(get_session),
+):
+    """Generate TOTP secret and return QR code data"""
+    # Generate new TOTP secret
+    secret = pyotp.random_base32()
+
+    # Create TOTP URI for QR code
+    totp_uri = pyotp.totp.TOTP(secret).provisioning_uri(
+        name=current_user.email,
+        issuer_name="Chat App E2EE"
+    )
+
+    # Store secret (but don't enable yet - user must verify first)
+    current_user.totp_secret = secret
+    await session.commit()
+
+    logger.info(f"🔐 TOTP setup initiated for {current_user.username}")
+
+    return {
+        "secret": secret,
+        "qr_uri": totp_uri,
+        "message": "Scan QR code with authenticator app and verify"
+    }
+
+
+@api.post("/users/me/totp/enable")
+async def enable_totp(
+    data: TOTPEnableRequest,
+    current_user: User = Depends(get_current_user),
+    session: AsyncSession = Depends(get_session),
+):
+    """Verify TOTP token and enable 2FA"""
+    if not current_user.totp_secret:
+        raise HTTPException(status_code=400, detail="TOTP not set up. Call /totp/setup first")
+
+    # Verify token
+    totp = pyotp.TOTP(current_user.totp_secret)
+    if not totp.verify(data.token):
+        raise HTTPException(status_code=400, detail="Invalid TOTP token")
+
+    # Enable 2FA
+    current_user.totp_enabled = True
+    await session.commit()
+
+    logger.info(f"✅ TOTP 2FA enabled for {current_user.username}")
+
+    return {"message": "2FA enabled successfully"}
+
+
+@api.post("/users/me/totp/verify")
+async def verify_totp(
+    data: TOTPVerifyRequest,
+    current_user: User = Depends(get_current_user),
+):
+    """Verify TOTP token (for login or sensitive operations)"""
+    if not current_user.totp_enabled or not current_user.totp_secret:
+        raise HTTPException(status_code=400, detail="2FA not enabled")
+
+    totp = pyotp.TOTP(current_user.totp_secret)
+    if not totp.verify(data.token):
+        raise HTTPException(status_code=401, detail="Invalid 2FA token")
+
+    return {"verified": True}
+
+
+@api.get("/users/me/totp/status")
+async def get_totp_status(
+    current_user: User = Depends(get_current_user),
+):
+    """Check if user has 2FA enabled"""
+    return {
+        "totp_enabled": current_user.totp_enabled,
+        "has_totp_secret": bool(current_user.totp_secret)
     }
 
 

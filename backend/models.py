@@ -60,6 +60,15 @@ class User(Base):
     read_receipts = relationship("ReadReceipt", back_populates="user")
     public_key = Column(Text, nullable=True)
 
+    # E2EE Key Recovery
+    encrypted_private_key = Column(Text, nullable=True)  # Private key encrypted with master key
+    key_version = Column(Integer, default=1)  # For future key rotation
+    key_created_at = Column(DateTime(timezone=True), nullable=True)
+
+    # 2FA / TOTP
+    totp_secret = Column(String(32), nullable=True)  # Base32 encoded TOTP secret
+    totp_enabled = Column(Boolean, default=False)
+
 
 class Message(Base):
     __tablename__ = "messages"
