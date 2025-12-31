@@ -68,7 +68,7 @@ import WelcomePage from './WelcomePage'
 
 const MESSAGES_CHUNK_SIZE = 50
 
-function Chat ({ username, userId, token, onLogout }) {
+function Chat ({ username, userId, token, onLogout, onE2EEVerified }) {
   console.log('🔴 Chat component rendered')
   const [messages, setMessages] = useState([])
   const [inputMessage, setInputMessage] = useState('')
@@ -208,6 +208,14 @@ function Chat ({ username, userId, token, onLogout }) {
         }
 
         setE2eeReady(true)
+
+        // Mark E2EE as verified and persist credentials to localStorage
+        // Only call once - check if already verified to prevent infinite loop
+        const alreadyVerified = localStorage.getItem('e2ee_verified') === 'true'
+        if (onE2EEVerified && !alreadyVerified) {
+          console.log('✅ E2EE verified, persisting credentials to localStorage')
+          onE2EEVerified(userId, username, token)
+        }
       } catch (error) {
         console.error('❌ E2EE initialization failed:', error)
         alert('Failed to initialize encryption. Please refresh.')
@@ -219,7 +227,7 @@ function Chat ({ username, userId, token, onLogout }) {
     if (userId) {
       initE2EE()
     }
-  }, [userId])
+  }, [userId, username, token, onE2EEVerified])
 
   // Load room encryption keys when room changes
   const loadRoomKeys = async () => {
@@ -564,24 +572,24 @@ function Chat ({ username, userId, token, onLogout }) {
   }, [e2eeReady])
 
   // Check if user needs to see warning
-  useEffect(() => {
-    const checkBackupStatus = async () => {
-      const hasBackedUp = localStorage.getItem(`keys_backed_up_${userId}`)
-      const keyAge = localStorage.getItem(`key_created_${userId}`)
+  // useEffect(() => {
+  //   const checkBackupStatus = async () => {
+  //     const hasBackedUp = localStorage.getItem(`keys_backed_up_${userId}`)
+  //     const keyAge = localStorage.getItem(`key_created_${userId}`)
 
-      if (
-        !hasBackedUp &&
-        (!keyAge || Date.now() - parseInt(keyAge) > 86400000)
-      ) {
-        // Show warning if no backup and keys older than 1 day
-        setShowKeyWarning(true)
-      }
-    }
+  //     if (
+  //       !hasBackedUp &&
+  //       (!keyAge || Date.now() - parseInt(keyAge) > 86400000)
+  //     ) {
+  //       // Show warning if no backup and keys older than 1 day
+  //       setShowKeyWarning(true)
+  //     }
+  //   }
 
-    if (e2eeReady) {
-      checkBackupStatus()
-    }
-  }, [e2eeReady, userId])
+  //   if (e2eeReady) {
+  //     checkBackupStatus()
+  //   }
+  // }, [e2eeReady, userId])
 
   // Clear cache when changing rooms
   useEffect(() => {
@@ -2069,6 +2077,7 @@ function Chat ({ username, userId, token, onLogout }) {
               currentAvatarUrl={userInfo.avatarUrl}
               username={username}
               onUpload={handleAvatarUpload}
+              setToast={setToast}
             />
             <div className='user-details'></div>
             <p>
@@ -2430,6 +2439,7 @@ function Chat ({ username, userId, token, onLogout }) {
         <RoomSettings
           roomData={currentRoomData}
           allUsers={allUsers}
+          setToast={setToast}
           onClose={() => setShowRoomSettings(false)}
           onAvatarUpdate={(roomName, avatarUrl) => {
             setRooms(prev =>

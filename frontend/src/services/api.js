@@ -8,9 +8,22 @@ const api = axios.create({
   baseURL: API_URL
 })
 
+// Store the current session token (for unverified sessions)
+// This allows API calls during E2EE setup without persisting to storage
+let currentSessionToken = null
+
+export const setSessionToken = (token) => {
+  currentSessionToken = token
+}
+
+export const clearSessionToken = () => {
+  currentSessionToken = null
+}
+
 // Add token to requests
 api.interceptors.request.use(config => {
-  const token = localStorage.getItem('token')
+  // Use currentSessionToken (for unverified sessions) or localStorage (for verified sessions)
+  const token = currentSessionToken || localStorage.getItem('token')
   if (token) {
     config.headers.Authorization = `Bearer ${token}`
   }

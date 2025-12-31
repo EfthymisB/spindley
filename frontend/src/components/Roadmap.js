@@ -91,13 +91,15 @@ function Roadmap () {
                     {dateGroup.bugfixes.map((bugfix, bugIdx) => (
                       <tr key={`bug-${idx}-${bugIdx}`}>
                         <td>{renderMarkdown(bugfix.bug)}</td>
-                        <td className='roadmap-status'>
-                          {bugfix.fixed && (
-                            <>
-                              <Wrench size={16} className='icon-bugfix' />
-                              {bugfix.time}
-                            </>
-                          )}
+                        <td>
+                          <div className='roadmap-status'>
+                            {bugfix.fixed && (
+                              <>
+                                <Wrench size={16} className='icon-bugfix' />
+                                <div>{bugfix.time}</div>
+                              </>
+                            )}
+                          </div>
                         </td>
                       </tr>
                     ))}

@@ -5,7 +5,8 @@ import {
   getEncryptedPrivateKey,
   uploadEncryptedPrivateKey,
   updatePublicKey,
-  getTOTPStatus
+  getTOTPStatus,
+  setSessionToken
 } from '../services/api'
 import cryptoService from '../services/crypto'
 import RecoveryPhraseSetup from './RecoveryPhraseSetup'
@@ -51,10 +52,8 @@ function Login ({ onLogin }) {
         }
         setPendingAuth(authData)
 
-        // Set token in localStorage so API calls work during setup
-        localStorage.setItem('token', authData.access_token)
-        localStorage.setItem('userId', authData.user_id)
-        localStorage.setItem('username', authData.username)
+        // Set session token so API calls work during setup
+        setSessionToken(authData.access_token)
 
         // Start setup wizard flow
         // 1. Generate recovery phrase
@@ -71,10 +70,8 @@ function Login ({ onLogin }) {
           username: response.data.username
         }
 
-        // Store token temporarily to check for 2FA and encrypted keys
-        localStorage.setItem('token', authData.access_token)
-        localStorage.setItem('userId', authData.user_id)
-        localStorage.setItem('username', authData.username)
+        // Set session token so API calls work during verification
+        setSessionToken(authData.access_token)
 
         // Initialize IndexedDB to check for existing keys
         if (!cryptoService.db) {
@@ -136,14 +133,11 @@ function Login ({ onLogin }) {
   }
 
   const completeLogin = authData => {
-    localStorage.setItem('token', authData.access_token)
-    localStorage.setItem('userId', authData.user_id)
-    localStorage.setItem('username', authData.username)
-
     onLogin({
       userId: authData.user_id,
       username: authData.username,
-      token: authData.access_token
+      token: authData.access_token,
+      isVerified: false
     })
   }
 

@@ -1,8 +1,9 @@
 import React, { useState } from 'react'
 import cryptoService from '../services/crypto'
 import './RecoveryPhraseInput.css'
+import { KeyRound, ClipboardPaste } from 'lucide-react'
 
-function RecoveryPhraseInput({ onPhraseSubmit, onCancel }) {
+function RecoveryPhraseInput ({ onPhraseSubmit, onCancel }) {
   const [phrase, setPhrase] = useState('')
   const [error, setError] = useState('')
   const [loading, setLoading] = useState(false)
@@ -27,7 +28,9 @@ function RecoveryPhraseInput({ onPhraseSubmit, onCancel }) {
       await onPhraseSubmit(masterKey)
     } catch (err) {
       console.error('Recovery failed:', err)
-      setError('Failed to recover keys. Please check your phrase and try again.')
+      setError(
+        'Failed to recover keys. Please check your phrase and try again.'
+      )
       setLoading(false)
     }
   }
@@ -43,10 +46,12 @@ function RecoveryPhraseInput({ onPhraseSubmit, onCancel }) {
   }
 
   return (
-    <div className="recovery-input-overlay">
-      <div className="recovery-input-modal">
-        <div className="recovery-input-header">
-          <div className="key-icon">🔑</div>
+    <div className='recovery-input-overlay'>
+      <div className='recovery-input-modal'>
+        <div className='recovery-input-header'>
+          <div className='key-icon'>
+            <KeyRound size={40} />
+          </div>
           <h2>Recover Your Keys</h2>
           <p>
             Enter your 24-word recovery phrase to restore your encrypted
@@ -54,10 +59,10 @@ function RecoveryPhraseInput({ onPhraseSubmit, onCancel }) {
           </p>
         </div>
 
-        <div className="recovery-input-container">
+        <div className='recovery-input-container'>
           <textarea
-            className="recovery-phrase-textarea"
-            placeholder="Enter your 24-word recovery phrase...&#10;Example: word1 word2 word3 ..."
+            className='recovery-phrase-textarea'
+            placeholder='Enter your 24-word recovery phrase...&#10;Example: word1 word2 word3 ...'
             value={phrase}
             onChange={e => {
               setPhrase(e.target.value)
@@ -67,18 +72,23 @@ function RecoveryPhraseInput({ onPhraseSubmit, onCancel }) {
             disabled={loading}
           />
 
-          <button onClick={handlePaste} className="paste-button" disabled={loading}>
-            📋 Paste from Clipboard
+          <button
+            onClick={handlePaste}
+            className='paste-button'
+            disabled={loading}
+          >
+            <ClipboardPaste size={20} />
+            <div>Paste from Clipboard</div>
           </button>
 
-          {error && <div className="recovery-input-error">{error}</div>}
+          {error && <div className='recovery-input-error'>{error}</div>}
         </div>
 
-        <div className="recovery-input-actions">
+        <div className='recovery-input-actions'>
           {onCancel && (
             <button
               onClick={onCancel}
-              className="cancel-recovery-button"
+              className='cancel-recovery-button'
               disabled={loading}
             >
               Cancel
@@ -86,18 +96,19 @@ function RecoveryPhraseInput({ onPhraseSubmit, onCancel }) {
           )}
           <button
             onClick={handleSubmit}
-            className="submit-recovery-button"
+            className='submit-recovery-button'
             disabled={loading || phrase.trim().length === 0}
           >
             {loading ? 'Recovering...' : 'Recover Keys'}
           </button>
         </div>
 
-        <div className="recovery-help">
+        <div className='recovery-help'>
           <p>
             <strong>Lost your recovery phrase?</strong> You'll need to create a
-            new account. Encrypted messages cannot be recovered without the
-            phrase.
+            new account.
+            <br />
+            Encrypted messages cannot be recovered without the phrase.
           </p>
         </div>
       </div>

@@ -1,3 +1,5 @@
+@import "./theme.css";
+
 .recovery-input-overlay {
   position: fixed;
   top: 0;
@@ -8,81 +10,97 @@
   display: flex;
   align-items: center;
   justify-content: center;
-  z-index: 10000;
+  z-index: var(--z-toast);
   backdrop-filter: blur(4px);
 }
 
 .recovery-input-modal {
-  background: white;
-  border-radius: 12px;
-  padding: 40px;
+  background: var(--bg-elevated);
+  border-radius: var(--radius-xl);
+  padding: var(--spacing-xxl);
   max-width: 600px;
   width: 90%;
-  box-shadow: 0 20px 60px rgba(0, 0, 0, 0.5);
+  box-shadow: var(--shadow-xl);
 }
 
 .recovery-input-header {
   text-align: center;
-  margin-bottom: 30px;
+  margin-bottom: var(--spacing-xl);
 }
 
 .key-icon {
-  font-size: 48px;
-  margin-bottom: 16px;
+  color: var(--warning);
 }
 
 .recovery-input-header h2 {
-  margin: 0 0 12px 0;
-  font-size: 24px;
-  color: #333;
+  margin: 0 0 var(--spacing-md) 0;
+  font-size: var(--font-size-2xl);
+  color: var(--text-primary);
+  font-weight: var(--font-weight-semibold);
 }
 
 .recovery-input-header p {
   margin: 0;
-  color: #666;
-  font-size: 14px;
-  line-height: 1.5;
+  color: var(--text-secondary);
+  font-size: var(--font-size-sm);
+  line-height: var(--line-height-base);
 }
 
 .recovery-input-container {
-  margin-bottom: 24px;
+  margin-bottom: var(--spacing-xl);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
 }
 
 .recovery-phrase-textarea {
   width: 100%;
-  padding: 16px;
-  border: 2px solid #dee2e6;
-  border-radius: 8px;
-  font-size: 14px;
-  font-family: 'Courier New', monospace;
+  padding: var(--spacing-lg);
+  border: 2px solid var(--border-strong);
+  border-radius: var(--radius-lg);
+  font-size: var(--font-size-sm);
+  font-family: "Courier New", monospace;
   resize: vertical;
-  margin-bottom: 12px;
-  transition: border-color 0.2s;
+  margin-bottom: var(--spacing-md);
+  transition: var(--transition-base);
+  background: var(--bg-surface);
+  color: var(--text-primary);
+  box-sizing: border-box;
 }
 
 .recovery-phrase-textarea:focus {
   outline: none;
-  border-color: #667eea;
+  border-color: var(--border-accent);
+  box-shadow: var(--shadow-input);
 }
 
 .recovery-phrase-textarea:disabled {
-  background: #f8f9fa;
+  background: var(--bg-hover);
   cursor: not-allowed;
+  opacity: 0.6;
 }
 
 .paste-button {
-  width: 100%;
-  padding: 10px;
-  background: #f8f9fa;
-  border: 1px solid #dee2e6;
-  border-radius: 6px;
-  font-size: 13px;
+  /* width: 100%; */
+  padding: var(--spacing-sm);
+  background: var(--bg-surface);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-md);
+  font-size: var(--font-size-xs);
   cursor: pointer;
-  transition: all 0.2s;
+  transition: var(--transition-base);
+  color: var(--text-secondary);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-direction: row;
+  gap: var(--spacing-sm);
 }
 
 .paste-button:hover:not(:disabled) {
-  background: #e9ecef;
+  background: var(--bg-hover);
+  color: var(--text-primary);
+  border-color: var(--border-accent);
 }
 
 .paste-button:disabled {
@@ -91,50 +109,52 @@
 }
 
 .recovery-input-error {
-  margin-top: 12px;
-  padding: 12px;
-  background: #f8d7da;
-  border: 1px solid #f5c6cb;
-  border-radius: 6px;
-  color: #721c24;
-  font-size: 14px;
+  margin-top: var(--spacing-md);
+  padding: var(--spacing-md);
+  background: var(--error-bg);
+  border: 1px solid var(--error);
+  border-radius: var(--radius-md);
+  color: var(--error);
+  font-size: var(--font-size-sm);
 }
 
 .recovery-input-actions {
   display: flex;
-  gap: 12px;
+  gap: var(--spacing-md);
   justify-content: center;
-  margin-bottom: 24px;
+  margin-bottom: var(--spacing-xl);
 }
 
 .cancel-recovery-button,
 .submit-recovery-button {
-  padding: 12px 24px;
+  padding: var(--spacing-md) var(--spacing-xl);
   border: none;
-  border-radius: 6px;
-  font-size: 14px;
-  font-weight: 500;
+  border-radius: var(--radius-md);
+  font-size: var(--font-size-sm);
+  font-weight: var(--font-weight-medium);
   cursor: pointer;
-  transition: all 0.2s;
+  transition: var(--transition-base);
 }
 
 .cancel-recovery-button {
-  background: #e9ecef;
-  color: #495057;
+  background: var(--bg-surface);
+  color: var(--text-secondary);
+  border: 1px solid var(--border-strong);
 }
 
 .cancel-recovery-button:hover:not(:disabled) {
-  background: #dee2e6;
+  background: var(--bg-hover);
+  color: var(--text-primary);
 }
 
 .submit-recovery-button {
-  background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
-  color: white;
+  background: var(--gradient-primary);
+  color: var(--text-primary);
 }
 
 .submit-recovery-button:hover:not(:disabled) {
   transform: translateY(-1px);
-  box-shadow: 0 4px 12px rgba(102, 126, 234, 0.4);
+  box-shadow: var(--shadow-input);
 }
 
 .submit-recovery-button:disabled {
@@ -144,19 +164,69 @@
 
 .recovery-help {
   text-align: center;
-  padding: 16px;
-  background: #f8f9fa;
-  border-radius: 8px;
-  border: 1px solid #dee2e6;
+  padding: var(--spacing-lg);
+  background: var(--bg-surface);
+  border-radius: var(--radius-lg);
+  border: 1px solid var(--border-strong);
 }
 
 .recovery-help p {
   margin: 0;
-  font-size: 13px;
-  color: #666;
-  line-height: 1.5;
+  font-size: var(--font-size-xs);
+  color: var(--text-secondary);
+  line-height: var(--line-height-base);
 }
 
 .recovery-help strong {
-  color: #333;
+  color: var(--text-primary);
+  font-weight: var(--font-weight-semibold);
+}
+
+/* Mobile devices (< 480px) */
+@media (max-width: 480px) {
+  .recovery-input-modal {
+    padding: var(--spacing-lg);
+    width: 95%;
+  }
+
+  .recovery-input-header h2 {
+    font-size: var(--font-size-xl);
+  }
+
+  .recovery-input-actions {
+    flex-direction: column;
+    gap: var(--spacing-sm);
+  }
+
+  .cancel-recovery-button,
+  .submit-recovery-button {
+    width: 100%;
+    padding: var(--spacing-md);
+  }
+
+  .recovery-phrase-textarea {
+    padding: var(--spacing-md);
+    font-size: var(--font-size-xs);
+  }
+
+  .recovery-help {
+    padding: var(--spacing-md);
+  }
+}
+
+/* Tablets (481px - 768px) */
+@media (min-width: 481px) and (max-width: 768px) {
+  .recovery-input-modal {
+    padding: var(--spacing-xl);
+    width: 85%;
+  }
+
+  .recovery-input-actions {
+    flex-wrap: wrap;
+  }
+
+  .cancel-recovery-button,
+  .submit-recovery-button {
+    min-width: 120px;
+  }
 }

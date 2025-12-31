@@ -24,6 +24,7 @@ import './RoomSettings.css'
 function RoomSettings ({
   roomData,
   allUsers,
+  setToast,
   onClose,
   onAvatarUpdate,
   onDisplayNameUpdate
@@ -72,7 +73,10 @@ function RoomSettings ({
       setIsOwner(response.data.is_owner)
     } catch (err) {
       console.error('Failed to load members:', err)
-      alert('Failed to load room members')
+      setToast({
+        message: 'Failed to load room members',
+        type: 'error'
+      })
     } finally {
       setLoading(false)
     }
@@ -97,7 +101,10 @@ function RoomSettings ({
       setSlowModeEnabled(!slowModeEnabled)
     } catch (err) {
       console.error('Failed to update slow mode:', err)
-      alert(err.response?.data?.detail || 'Failed to update slow mode')
+      setToast({
+        message: err.response?.data?.detail || 'Failed to update slow mode',
+        type: 'error'
+      })
     }
   }
 
@@ -109,7 +116,11 @@ function RoomSettings ({
       setSlowModeInterval(newInterval)
     } catch (err) {
       console.error('Failed to update interval:', err)
-      alert(err.response?.data?.detail || 'Failed to update interval')
+
+      setToast({
+        message: err.response?.data?.detail || 'Failed to update interval',
+        type: 'error'
+      })
     }
   }
 
@@ -123,7 +134,11 @@ function RoomSettings ({
       loadMembers()
     } catch (err) {
       console.error('Failed to add user:', err)
-      alert(err.response?.data?.detail || 'Failed to add user')
+
+      setToast({
+        message: err.response?.data?.detail || 'Failed to add user',
+        type: 'error'
+      })
     }
   }
 
@@ -136,7 +151,11 @@ function RoomSettings ({
       loadMembers()
     } catch (err) {
       console.error('Failed to remove user:', err)
-      alert(err.response?.data?.detail || 'Failed to remove user')
+
+      setToast({
+        message: err.response?.data?.detail || 'Failed to remove user',
+        type: 'error'
+      })
     }
   }
 
@@ -146,12 +165,18 @@ function RoomSettings ({
 
     // Validate
     if (!file.type.startsWith('image/')) {
-      alert('Please select an image file')
+      setToast({
+        message: 'Please select an image file.',
+        type: 'error'
+      })
       return
     }
 
     if (file.size > 2 * 1024 * 1024) {
-      alert('Image too large. Maximum size: 2MB')
+      setToast({
+        message: 'Image too large. Maximum size: 2MB',
+        type: 'error'
+      })
       return
     }
 
@@ -166,10 +191,16 @@ function RoomSettings ({
 
       roomData.avatar_url = response.data.avatar_url
 
-      alert('Room avatar updated!')
+      setToast({
+        message: 'Room avatar updated!',
+        type: 'success'
+      })
     } catch (err) {
       console.error('Failed to upload avatar:', err)
-      alert(err.response?.data?.detail || 'Failed to upload avatar')
+      setToast({
+        message: err.response?.data?.detail || 'Failed to upload avatar',
+        type: 'error'
+      })
     } finally {
       setUploadingAvatar(false)
       e.target.value = ''
@@ -180,7 +211,10 @@ function RoomSettings ({
     const trimmedName = newDisplayName.trim()
 
     if (!trimmedName) {
-      alert('Display name cannot be empty')
+      setToast({
+        message: 'Display name cannot be empty',
+        type: 'warning'
+      })
       return
     }
 
@@ -206,7 +240,10 @@ function RoomSettings ({
       setEditingName(false)
     } catch (err) {
       console.error('Failed to update display name:', err)
-      alert(err.response?.data?.detail || 'Failed to update display name')
+      setToast({
+        message: err.response?.data?.detail || 'Failed to update display name',
+        type: 'error'
+      })
     } finally {
       setUpdatingName(false)
     }
