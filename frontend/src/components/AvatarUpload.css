@@ -1,5 +1,5 @@
 /* Import unified theme */
-@import './theme.css';
+@import "./theme.css";
 
 .avatar-upload-container {
   position: relative;
@@ -74,11 +74,12 @@
   flex-shrink: 0;
 }
 
-.user-avatar-placeholder-medium,
+.user-avatar-placeholder-tiny,
 .user-avatar-placeholder-small,
-.user-avatar-placeholder-tiny {
-  width: 32px;
-  height: 32px;
+.user-avatar-placeholder-medium,
+.user-avatar-placeholder-large,
+.user-avatar-placeholder-xl,
+.user-avatar-placeholder-xxl {
   border-radius: var(--radius-full);
   background: var(--gradient-primary);
   display: flex;
@@ -92,25 +93,37 @@
   border: 2px solid var(--border-strong);
 }
 
-.user-avatar-medium {
-  width: 40px;
-  height: 40px;
-}
-
-.user-avatar-tiny {
-  width: 25px;
-  height: 25px;
-}
-
-.user-avatar-placeholder-medium {
-  width: 40px;
-  height: 40px;
-}
-
+.user-avatar-tiny,
 .user-avatar-placeholder-tiny {
   width: 25px;
   height: 25px;
   font-size: var(--font-size-xs);
+}
+.user-avatar-small,
+.user-avatar-placeholder-small {
+  width: 32px;
+  height: 32px;
+}
+.user-avatar-medium,
+.user-avatar-placeholder-medium {
+  width: 40px;
+  height: 40px;
+}
+.user-avatar-large,
+.user-avatar-placeholder-large {
+  width: 60px;
+  height: 60px;
+}
+.user-avatar-xl,
+.user-avatar-placeholder-xl {
+  width: 80px;
+  height: 80px;
+}
+.user-avatar-xxl,
+.user-avatar-placeholder-xxl {
+  width: 100px;
+  height: 100px;
+  font-size: var(--font-size-4xl);
 }
 
 /* Avatar in messages */
@@ -141,6 +154,13 @@
     width: 28px;
     height: 28px;
   }
+  /* 
+  .user-avatar-tiny,
+  .user-avatar-placeholder-tiny {
+    width: 22px;
+    height: 22px;
+    font-size: 0.65rem;
+  }
 
   .user-avatar-small,
   .user-avatar-placeholder-small {
@@ -148,12 +168,29 @@
     height: 28px;
   }
 
-  .user-avatar-tiny,
-  .user-avatar-placeholder-tiny {
-    width: 22px;
-    height: 22px;
-    font-size: 0.65rem;
+  .user-avatar-medium,
+  .user-avatar-placeholder-medium {
+    width: 32px;
+    height: 32px;
   }
+
+  .user-avatar-large,
+  .user-avatar-placeholder-large {
+    width: 52px;
+    height: 52px;
+  }
+
+  .user-avatar-xl,
+  .user-avatar-placeholder-xl {
+    width: 72px;
+    height: 72px;
+  }
+
+  .user-avatar-xxl,
+  .user-avatar-placeholder-xxl {
+    width: 112px;
+    height: 112px;
+  } */
 }
 
 @media (min-width: 481px) and (max-width: 768px) {

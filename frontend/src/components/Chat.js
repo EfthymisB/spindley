@@ -128,6 +128,7 @@ function Chat ({ username, userId, token, onLogout, onE2EEVerified }) {
   const chatInputRef = useRef(null)
   const isLoadingUsersRef = useRef(false)
   const inputActionsRef = useRef(null)
+  const previousMessageCountRef = useRef(0)
 
   const minSwipeDistance = 150
   const leftEdgeThreshold = 250
@@ -136,6 +137,8 @@ function Chat ({ username, userId, token, onLogout, onE2EEVerified }) {
     console.log('🔄 Memoizing allUsers')
     return allUsers
   }, [allUsers])
+
+  // const memoizedAllUsers = allUsers
 
   const onTouchStart = e => {
     setTouchEnd(null)
@@ -1185,18 +1188,23 @@ function Chat ({ username, userId, token, onLogout, onE2EEVerified }) {
   }, [socket, currentRoom, userId, playNotificationSound, currentRoomMuted])
 
   useEffect(() => {
-    console.log('DEBUG REACTIONS: Loading messages A...')
     if (!socket) return
 
-    console.log('DEBUG REACTIONS: Loading messages B...')
-
-    const handleReactionChange = data => {
+    const handleReactionAdded = data => {
+      console.log('➕ Reaction added:', data)
       setMessages(prev => {
         return prev.map(msg => {
           if (msg.id === data.message_id) {
+            const old_reactions = msg.reactions || {}
+            const new_reactions = {
+              ...old_reactions,
+              [data.reaction_type]: old_reactions[data.reaction_type]
+                ? [...old_reactions[data.reaction_type], data.user_id]
+                : [data.user_id]
+            }
             return {
               ...msg,
-              reactions: data.reactions
+              reactions: new_reactions
             }
           }
           return msg
@@ -1204,12 +1212,47 @@ function Chat ({ username, userId, token, onLogout, onE2EEVerified }) {
       })
     }
 
-    socket.on('reaction_changed', handleReactionChange)
-    return () => {
-      console.log('DEBUG REACTIONS: Unloading messages...')
-      socket.off('reaction_changed')
+    const handleReactionRemoved = data => {
+      console.log('➖ Reaction removed:', data)
+      setMessages(prev => {
+        return prev.map(msg => {
+          if (msg.id === data.message_id) {
+            const old_reactions = msg.reactions || {}
+            const updated_users = (
+              old_reactions[data.reaction_type] || []
+            ).filter(uid => uid !== data.user_id)
+
+            // Create new reactions object without mutation
+            const new_reactions = {}
+            Object.keys(old_reactions).forEach(key => {
+              if (key === data.reaction_type) {
+                // Only include if there are users left
+                if (updated_users.length > 0) {
+                  new_reactions[key] = updated_users
+                }
+              } else {
+                new_reactions[key] = old_reactions[key]
+              }
+            })
+
+            return {
+              ...msg,
+              reactions: new_reactions
+            }
+          }
+          return msg
+        })
+      })
     }
-  }, [socket, userId])
+
+    socket.on('reaction_added', handleReactionAdded)
+    socket.on('reaction_removed', handleReactionRemoved)
+
+    return () => {
+      socket.off('reaction_added', handleReactionAdded)
+      socket.off('reaction_removed', handleReactionRemoved)
+    }
+  }, [socket])
 
   // Mark messages as read on initial load AND when new messages arrive
   useEffect(() => {
@@ -1387,15 +1430,37 @@ function Chat ({ username, userId, token, onLogout, onE2EEVerified }) {
 
   // Auto-scroll to bottom for new messages
   useLayoutEffect(() => {
-    if (isInitialLoadRef.current && messages.length > 0) {
+    const currentCount = messages.length
+    const previousCount = previousMessageCountRef.current
+
+    // Initial load - scroll to bottom instantly
+    if (isInitialLoadRef.current && currentCount > 0) {
       setTimeout(() => {
         messagesEndRef.current?.scrollIntoView({ behavior: 'instant' })
         isInitialLoadRef.current = false
+        previousMessageCountRef.current = currentCount
         const inputArea = document.querySelector('.input-area textarea')
         inputArea?.focus()
       }, 200)
-    } else if (messages.length > 0) {
-      messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' })
+      return
+    }
+
+    // Only scroll if new messages were added (not just updates like reactions/status)
+    if (currentCount > previousCount) {
+      const container = messagesContainerRef.current
+      if (container) {
+        const isNearBottom =
+          container.scrollHeight -
+            container.scrollTop -
+            container.clientHeight <
+          150
+
+        // Only auto-scroll if user is near the bottom
+        if (isNearBottom) {
+          messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' })
+        }
+      }
+      previousMessageCountRef.current = currentCount
     }
   }, [messages])
 
@@ -1432,55 +1497,24 @@ function Chat ({ username, userId, token, onLogout, onE2EEVerified }) {
     loadRoomSettings()
   }, [currentRoom])
 
-  // useEffect(() => {
-  //   const container = onlineUsersRef.current
-  //   if (!container) return
-
-  //   const handleScroll = () => {
-  //     const { scrollTop, scrollHeight, clientHeight } = container
-  //     const parent = container.parentElement
-
-  //     // Show top fade if scrolled down
-  //     if (scrollTop > 10) {
-  //       parent.classList.add('show-top-fade')
-  //     } else {
-  //       parent.classList.remove('show-top-fade')
-  //     }
-
-  //     // Show bottom fade if not at bottom
-  //     if (scrollTop + clientHeight < scrollHeight - 10) {
-  //       parent.classList.add('show-bottom-fade')
-  //     } else {
-  //       parent.classList.remove('show-bottom-fade')
-  //     }
-  //   }
-
-  //   // Initial check
-  //   handleScroll()
-
-  //   container.addEventListener('scroll', handleScroll)
-  //   // Re-check when users list changes
-  //   handleScroll()
-
-  //   return () => container.removeEventListener('scroll', handleScroll)
-  // }, [allUsers])
-
   useEffect(() => {
     if (!socket) return
 
-    const handleMessageEdited = data => {
-      console.log('Message edited:', data)
-
+    const handleMessageEdited = async data => {
       // Update message in state if it's in current room
       if (data.room === currentRoom) {
+        let decrypted_content = await cryptoService.decryptGroupMessage(
+          data.new_content,
+          currentRoom
+        )
         setMessages(prev =>
           prev.map(msg => {
             // Update the main message if it's the edited one
             if (msg.id === data.message_id) {
               return {
                 ...msg,
-                content: data.new_content,
-                message: data.new_content,
+                content: decrypted_content,
+                message: decrypted_content,
                 is_edited: true,
                 edited_at: data.edited_at
               }
@@ -1492,7 +1526,7 @@ function Chat ({ username, userId, token, onLogout, onE2EEVerified }) {
                 ...msg,
                 reply_to: {
                   ...msg.reply_to,
-                  content: data.new_content
+                  content: decrypted_content
                 }
               }
             }
@@ -1996,7 +2030,6 @@ function Chat ({ username, userId, token, onLogout, onE2EEVerified }) {
   }
 
   const handleReplyToMessage = message => {
-    console.log('handleReplyToMessage', message)
     setReplyingTo(message)
     setTimeout(() => {
       document.querySelector('.input-area textarea')?.focus()

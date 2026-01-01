@@ -1290,15 +1290,6 @@ async def delete_room(
             )
         )
 
-        # Delete all read receipts for messages in this room
-        await session.execute(
-            delete(ReadReceipt).where(
-                ReadReceipt.message_id.in_(
-                    select(Message.id).where(Message.room == room_name)
-                )
-            )
-        )
-
         # Delete all message receipts for messages in this room
         await session.execute(
             delete(MessageReceipt).where(
@@ -2335,8 +2326,7 @@ async def add_reaction(
 
             # Emit reaction removed event
             await sio.emit(
-                # "reaction_removed",
-                "reaction_changed",
+                "reaction_removed",
                 {
                     "message_id": message_id,
                     "user_id": current_user.id,
@@ -2363,8 +2353,7 @@ async def add_reaction(
 
         # Emit reaction added event
         await sio.emit(
-            # "reaction_added",
-            "reaction_changed",
+            "reaction_added",
             {
                 "message_id": message_id,
                 "user_id": current_user.id,
@@ -2914,6 +2903,7 @@ async def send_message(sid, data):
                 "is_edited": False,
                 "edited_at": None,
                 "status": "sent",
+                "reactions": {},
             },
         )
 

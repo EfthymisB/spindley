@@ -1,4 +1,4 @@
-import React from 'react'
+import React, { useRef } from 'react'
 import { UserMinus2, UserPlus2, ImagePlus, Pencil } from 'lucide-react'
 import Avatar from './Avatar'
 import MessageActions from './MessageActions'
@@ -22,6 +22,14 @@ const ChatMessageItem = React.memo(
     onDelete,
     onRepliedMesssageClick
   }) => {
+    const messageActionsRef = useRef(null)
+
+    const handleMouseLeave = () => {
+      if (messageActionsRef.current) {
+        messageActionsRef.current.closeMenus()
+      }
+    }
+
     const isFirstInGroup = (messages, i) => {
       if (i === 0) return true
       return (
@@ -91,6 +99,7 @@ const ChatMessageItem = React.memo(
           ]
             .filter(Boolean)
             .join(' ')}
+          onMouseLeave={handleMouseLeave}
         >
           {msg.sender_id !== userId && !Utils.isSystemMessage(msg) ? (
             <div className='message-avatar'>
@@ -111,7 +120,9 @@ const ChatMessageItem = React.memo(
               msg.sender_id === userId && 'own-message',
               getMessagePosition(messages, index),
               msg.message_type === 'deleted' && 'deleted-message',
-              msg.reactions?.length > 0 ? 'with-reactions' : ''
+              Object.keys(msg.reactions ?? {}).length > 0
+                ? 'with-reactions'
+                : ''
             ]
               .filter(Boolean)
               .join(' ')}
@@ -207,7 +218,6 @@ const ChatMessageItem = React.memo(
                 />
               )}
               {/* Message reactions */}
-              {console.log(msg)}
               {msg.message_type !== 'deleted' &&
                 Object.keys(msg.reactions ?? {}).length > 0 && (
                   <div
@@ -243,6 +253,7 @@ const ChatMessageItem = React.memo(
             )}
             {!Utils.isSystemMessage(msg) && (
               <MessageActions
+                ref={messageActionsRef}
                 message={msg}
                 currentUserId={userId}
                 onEdit={onEdit}
@@ -268,6 +279,7 @@ const ChatMessageItem = React.memo(
       prevProps.msg.content === nextProps.msg.content &&
       prevProps.msg.status === nextProps.msg.status &&
       prevProps.msg.is_edited === nextProps.msg.is_edited &&
+      prevProps.msg.reactions === nextProps.msg.reactions &&
       prevProps.index === nextProps.index
     )
   }

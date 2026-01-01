@@ -23,6 +23,7 @@ import {
   deleteRoom
 } from '../services/api'
 import Avatar from './Avatar'
+import ConfirmModal from './ConfirmModal'
 import './RoomSettings.css'
 
 function RoomSettings ({
@@ -46,6 +47,8 @@ function RoomSettings ({
     roomData.display_name || roomData.name
   )
   const [updatingName, setUpdatingName] = useState(false)
+  const [showDeleteConfirm, setShowDeleteConfirm] = useState(false)
+  const [deleteStep, setDeleteStep] = useState(1)
 
   const avatarInputRef = useRef(null)
   const nameInputRef = useRef(null)
@@ -267,7 +270,13 @@ function RoomSettings ({
   }
 
   const handleLeaveRoom = async () => {
-    if (!window.confirm(`Are you sure you want to leave ${roomData.display_name || roomData.name}?`)) {
+    if (
+      !window.confirm(
+        `Are you sure you want to leave ${
+          roomData.display_name || roomData.name
+        }?`
+      )
+    ) {
       return
     }
 
@@ -288,24 +297,27 @@ function RoomSettings ({
     }
   }
 
-  const handleDeleteRoom = async () => {
-    if (!window.confirm(
-      `Are you sure you want to DELETE ${roomData.display_name || roomData.name}? This will remove all messages and members. This action cannot be undone!`
-    )) {
+  const handleDeleteRoomClick = () => {
+    setDeleteStep(1)
+    setShowDeleteConfirm(true)
+  }
+
+  const handleDeleteConfirm = async () => {
+    if (deleteStep === 1) {
+      // First confirmation - move to second step
+      setDeleteStep(2)
       return
     }
 
-    // Double confirmation for delete
-    if (!window.confirm('This is permanent! Are you absolutely sure?')) {
-      return
-    }
-
+    // Second confirmation - actually delete
     try {
       await deleteRoom(roomData.name)
       setToast({
         message: `Deleted ${roomData.display_name || roomData.name}`,
         type: 'success'
       })
+      setShowDeleteConfirm(false)
+      setDeleteStep(1)
       onClose()
       // Refresh will happen via socket event
     } catch (err) {
@@ -314,7 +326,14 @@ function RoomSettings ({
         message: err.response?.data?.detail || 'Failed to delete room',
         type: 'error'
       })
+      setShowDeleteConfirm(false)
+      setDeleteStep(1)
     }
+  }
+
+  const handleDeleteCancel = () => {
+    setShowDeleteConfirm(false)
+    setDeleteStep(1)
   }
 
   // Users not in the room
@@ -370,7 +389,7 @@ function RoomSettings ({
                         ) : (
                           <Avatar
                             username={roomData.display_name || roomData.name}
-                            size={80}
+                            size='xxl'
                           />
                         )}
                       </div>
@@ -447,49 +466,7 @@ function RoomSettings ({
                 </div>
               )}
 
-              {/* {roomData.room_type !== 'dm' && (
-                <div className='settings-section'>
-                  <h3>
-                    <Camera size={20} /> Room Avatar
-                  </h3>
-                  <p className='settings-description'>
-                    Any member can change the room avatar
-                  </p>
-
-                  <div className='avatar-upload-section'>
-                    <div className='current-avatar'>
-                      {roomData.avatar_url ? (
-                        <img
-                          src={`${apiBaseUrl}${roomData.avatar_url}`}
-                          alt={roomData.name}
-                        />
-                      ) : (
-                        <Avatar username={roomData.name} size={80} />
-                      )}
-                    </div>
-
-                    <button
-                      className='upload-avatar-btn'
-                      onClick={() => avatarInputRef.current?.click()}
-                      disabled={uploadingAvatar}
-                    >
-                      <Camera size={18} />
-                      {uploadingAvatar ? 'Uploading...' : 'Change Avatar'}
-                    </button>
-
-                    <input
-                      ref={avatarInputRef}
-                      type='file'
-                      accept='image/*'
-                      onChange={handleAvatarChange}
-                      style={{ display: 'none' }}
-                    />
-                  </div>
-                </div>
-              )} */}
-
               {/* Slow Mode Settings */}
-
               {isOwner && roomData.room_type !== 'dm' && (
                 <div className='settings-section'>
                   <h3>
@@ -542,7 +519,7 @@ function RoomSettings ({
                       <Avatar
                         avatarUrl={member.avatar_url}
                         username={member.username}
-                        size='small'
+                        size='medium'
                       />
                       <span className='member-name'>
                         {member.username}
@@ -626,10 +603,7 @@ function RoomSettings ({
             <h3>Room Actions</h3>
 
             {!isOwner && (
-              <button
-                className='leave-room-btn'
-                onClick={handleLeaveRoom}
-              >
+              <button className='leave-room-btn' onClick={handleLeaveRoom}>
                 <LogOut size={16} />
                 Leave Room
               </button>
@@ -638,7 +612,7 @@ function RoomSettings ({
             {isOwner && (
               <button
                 className='delete-room-btn'
-                onClick={handleDeleteRoom}
+                onClick={handleDeleteRoomClick}
               >
                 <Trash2 size={16} />
                 Delete Room
@@ -647,6 +621,25 @@ function RoomSettings ({
           </div>
         </div>
       </div>
+
+      {/* Delete Confirmation Modal */}
+      {showDeleteConfirm && (
+        <ConfirmModal
+          title={deleteStep === 1 ? 'Delete Room?' : 'Are you absolutely sure?'}
+          message={
+            deleteStep === 1
+              ? `Are you sure you want to DELETE ${
+                  roomData.display_name || roomData.name
+                }? This will remove all messages and members. This action cannot be undone!`
+              : 'This is permanent and cannot be reversed! All messages, reactions, and room data will be permanently deleted.'
+          }
+          confirmText={deleteStep === 1 ? 'Yes, Delete' : 'Permanently Delete'}
+          cancelText='Cancel'
+          onConfirm={handleDeleteConfirm}
+          onCancel={handleDeleteCancel}
+          variant='danger'
+        />
+      )}
     </div>
   )
 }

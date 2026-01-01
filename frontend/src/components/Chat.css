@@ -132,6 +132,15 @@
   position: relative;
 }
 
+.user-last-seen {
+  display: flex;
+  margin-left: auto;
+  align-items: center;
+  font-size: var(--font-size-sm);
+  font-style: italic;
+  color: var(--text-muted);
+}
+
 .status-dot {
   position: absolute;
   right: 0;
@@ -380,13 +389,13 @@
   position: absolute;
   bottom: calc(-1 * var(--spacing-xl));
   z-index: 1;
-  right: calc(-1 * var(--spacing-lg));
+  /* right: calc(-1 * var(--spacing-lg)); */
   align-items: center;
   cursor: pointer;
 }
 
 .message-reactions.own-message {
-  left: -20px;
+  right: 0px;
 }
 
 .message-reactions .reaction {

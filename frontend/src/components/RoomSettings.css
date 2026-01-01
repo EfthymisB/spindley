@@ -112,7 +112,7 @@
 .members-list {
   display: flex;
   flex-direction: column;
-  gap: var(--spacing-sm);
+  gap: var(--spacing-xs);
 }
 
 .member-item {
@@ -379,11 +379,15 @@ input:checked + .toggle-slider:before {
 }
 
 .current-avatar {
-  width: 80px;
-  height: 80px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 100px;
+  height: 100px;
   border-radius: var(--radius-full);
   overflow: hidden;
   border: 3px solid var(--border-strong);
+  flex-shrink: 0;
 }
 
 .current-avatar img {
@@ -435,15 +439,6 @@ input:checked + .toggle-slider:before {
   padding: var(--spacing-lg);
   background: none;
   border-radius: var(--radius-lg);
-}
-
-.current-avatar {
-  width: 120px;
-  height: 120px;
-  border-radius: var(--radius-full);
-  overflow: hidden;
-  border: 3px solid var(--border-strong);
-  flex-shrink: 0;
 }
 
 .room-display-name-section {

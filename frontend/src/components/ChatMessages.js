@@ -36,12 +36,8 @@ const ChatMessages = React.memo(
       u => u !== username
     )
 
-    useEffect(() => {
-      const container = messagesContainerRef.current
-      if (!container) return
-      container.addEventListener('scroll', onScroll)
-      return () => container.removeEventListener('scroll', onScroll)
-    }, [onScroll, messagesContainerRef])
+    // Note: Scroll handler is managed by parent Chat component, not here
+    // to avoid duplicate listeners on the same container
 
     return (
       <div

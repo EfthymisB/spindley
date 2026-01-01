@@ -58,7 +58,6 @@ class User(Base):
     reset_token = Column(String(100), nullable=True)
     reset_token_expires = Column(DateTime, nullable=True)
     messages = relationship("Message", back_populates="sender")
-    read_receipts = relationship("ReadReceipt", back_populates="user")
     public_key = Column(Text, nullable=True)
 
     # E2EE Key Recovery (Private key encrypted with master key)
@@ -103,7 +102,6 @@ class Message(Base):
     is_edited = Column(Boolean, default=False)
 
     sender = relationship("User", back_populates="messages")
-    read_receipts = relationship("ReadReceipt", back_populates="message")
     reply_to = relationship(
         "Message", remote_side=[id], foreign_keys=[reply_to_message_id]
     )
@@ -113,28 +111,6 @@ class Message(Base):
     reactions = relationship(
         "MessageReaction", back_populates="message", cascade="all, delete-orphan"
     )
-
-
-class ReadReceipt(Base):
-    """Track which messages each user has read"""
-
-    __tablename__ = "read_receipts"
-    id = Column(Integer, primary_key=True, index=True)
-    user_id = Column(Integer, ForeignKey("users.id"), nullable=False)
-    message_id = Column(
-        Integer, ForeignKey("messages.id", ondelete="CASCADE"), nullable=False
-    )
-    read_at = Column(
-        DateTime(timezone=True), default=lambda: datetime.now(timezone.utc)
-    )
-
-    user = relationship("User", back_populates="read_receipts")
-    message = relationship("Message", back_populates="read_receipts")
-
-    # __table_args__ = (
-    #     # Ensure a user can only mark a message as read once
-    #     {"sqlite_autoincrement": True},
-    # )
 
 
 class Room(Base):
