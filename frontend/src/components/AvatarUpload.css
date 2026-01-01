@@ -1,3 +1,6 @@
+/* Import unified theme */
+@import "./theme.css";
+
 .avatar-upload-container {
   position: relative;
   display: inline-block;
@@ -6,16 +9,16 @@
 .avatar-preview {
   width: 80px;
   height: 80px;
-  border-radius: 50%;
+  border-radius: var(--radius-full);
   overflow: hidden;
   cursor: pointer;
   position: relative;
-  border: 3px solid #34495e;
-  transition: border-color 0.3s;
+  border: 3px solid var(--border-strong);
+  transition: var(--transition-slow);
 }
 
 .avatar-preview:hover {
-  border-color: #667eea;
+  border-color: var(--border-accent);
 }
 
 .avatar-image {
@@ -27,13 +30,13 @@
 .avatar-placeholder {
   width: 100%;
   height: 100%;
-  background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+  background: var(--gradient-primary);
   display: flex;
   align-items: center;
   justify-content: center;
-  font-size: 2rem;
-  font-weight: bold;
-  color: white;
+  font-size: var(--font-size-3xl);
+  font-weight: var(--font-weight-bold);
+  color: var(--text-primary);
   text-transform: uppercase;
 }
 
@@ -49,10 +52,10 @@
   align-items: center;
   justify-content: center;
   opacity: 0;
-  transition: opacity 0.3s;
-  color: white;
-  gap: 0.25rem;
-  font-size: 0.75rem;
+  transition: var(--transition-slow);
+  color: var(--text-primary);
+  gap: var(--spacing-xs);
+  font-size: var(--font-size-xs);
 }
 
 .avatar-preview:hover .avatar-overlay {
@@ -65,85 +68,153 @@
 .user-avatar-tiny {
   width: 32px;
   height: 32px;
-  border-radius: 50%;
+  border-radius: var(--radius-full);
   object-fit: cover;
-  border: 2px solid #34495e;
+  border: 2px solid var(--border-strong);
   flex-shrink: 0;
 }
 
-.user-avatar-placeholder-medium,
+.user-avatar-placeholder-tiny,
 .user-avatar-placeholder-small,
-.user-avatar-placeholder-tiny {
-  width: 32px;
-  height: 32px;
-  border-radius: 50%;
-  background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+.user-avatar-placeholder-medium,
+.user-avatar-placeholder-large,
+.user-avatar-placeholder-xl,
+.user-avatar-placeholder-xxl {
+  border-radius: var(--radius-full);
+  background: var(--gradient-primary);
   display: flex;
   align-items: center;
   justify-content: center;
-  font-size: 0.9rem;
-  font-weight: bold;
-  color: white;
+  font-size: var(--font-size-sm);
+  font-weight: var(--font-weight-bold);
+  color: var(--text-primary);
   text-transform: uppercase;
   flex-shrink: 0;
-  border: 2px solid #34495e;
+  border: 2px solid var(--border-strong);
 }
 
-.user-avatar-medium {
-  width: 40px;
-  height: 40px;
-}
-
-.user-avatar-tiny {
+.user-avatar-tiny,
+.user-avatar-placeholder-tiny {
   width: 25px;
   height: 25px;
+  font-size: var(--font-size-xs);
 }
-
+.user-avatar-small,
+.user-avatar-placeholder-small {
+  width: 32px;
+  height: 32px;
+}
+.user-avatar-medium,
 .user-avatar-placeholder-medium {
   width: 40px;
   height: 40px;
 }
-
-.user-avatar-placeholder-tiny {
-  width: 25px;
-  height: 25px;
+.user-avatar-large,
+.user-avatar-placeholder-large {
+  width: 60px;
+  height: 60px;
+}
+.user-avatar-xl,
+.user-avatar-placeholder-xl {
+  width: 80px;
+  height: 80px;
+}
+.user-avatar-xxl,
+.user-avatar-placeholder-xxl {
+  width: 100px;
+  height: 100px;
+  font-size: var(--font-size-4xl);
 }
 
 /* Avatar in messages */
 .message-avatar {
   width: 40px;
   height: 40px;
-  border-radius: 50%;
+  border-radius: var(--radius-full);
   object-fit: cover;
   flex-shrink: 0;
 }
 
-@media (max-width: 768px) {
-  .message-avatar {
-    width: 30px;
-    height: 30px;
-    border-radius: 50%;
-    object-fit: cover;
-    flex-shrink: 0;
-  }
-  .message-avatar img,
-  .message-avatar .user-avatar-placeholder-small {
-    width: 24px;
-    height: 24px;
-  }
-
+/* Mobile responsiveness */
+@media (max-width: 480px) {
   .avatar-preview {
-    width: 50px;
-    height: 50px;
+    width: 60px;
+    height: 60px;
   }
 
-  .avatar-preview svg {
-    width: 15px;
-    height: 15px;
+  .avatar-placeholder {
+    font-size: var(--font-size-2xl);
   }
 
   .avatar-overlay {
-    /* gap: 0.25rem; */
+    font-size: 0.6rem;
+  }
+
+  .message-avatar {
+    width: 28px;
+    height: 28px;
+  }
+  /* 
+  .user-avatar-tiny,
+  .user-avatar-placeholder-tiny {
+    width: 22px;
+    height: 22px;
     font-size: 0.65rem;
+  }
+
+  .user-avatar-small,
+  .user-avatar-placeholder-small {
+    width: 28px;
+    height: 28px;
+  }
+
+  .user-avatar-medium,
+  .user-avatar-placeholder-medium {
+    width: 32px;
+    height: 32px;
+  }
+
+  .user-avatar-large,
+  .user-avatar-placeholder-large {
+    width: 52px;
+    height: 52px;
+  }
+
+  .user-avatar-xl,
+  .user-avatar-placeholder-xl {
+    width: 72px;
+    height: 72px;
+  }
+
+  .user-avatar-xxl,
+  .user-avatar-placeholder-xxl {
+    width: 112px;
+    height: 112px;
+  } */
+}
+
+@media (min-width: 481px) and (max-width: 768px) {
+  .avatar-preview {
+    width: 70px;
+    height: 70px;
+  }
+
+  .avatar-placeholder {
+    font-size: var(--font-size-2xl);
+  }
+
+  .avatar-overlay {
+    font-size: var(--font-size-xs);
+  }
+
+  .message-avatar {
+    width: 35px;
+    height: 35px;
+  }
+
+  .user-avatar-medium,
+  .user-avatar-placeholder-medium {
+    width: 36px;
+    height: 36px;
   }
 }

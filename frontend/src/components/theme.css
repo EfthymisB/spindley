@@ -1,0 +1,293 @@
+/* ==========================================================================
+   CHAT APP - UNIFIED DARK THEME
+   ========================================================================== */
+
+:root {
+  /* ==========================================================================
+     COLOR PALETTE - Backgrounds
+     ========================================================================== */
+  --bg-app: #0f1115;
+  --bg-sidebar: #161a22;
+  --bg-surface: #1e2430;
+  --bg-elevated: #262c3a;
+  --bg-accent: #2c3350;
+  --bg-hover: #1a1f2e;
+  --bg-active: #222938;
+
+  /* Light backgrounds for modal overlays */
+  --bg-light: #f8f9fa;
+  --bg-light-alt: #ffffff;
+  --bg-light-hover: #e9ecef;
+
+  /* ==========================================================================
+     COLOR PALETTE - Text
+     ========================================================================== */
+  --text-primary: #e6e8eb;
+  --text-secondary: #b2b7c2;
+  --text-muted: #7c8290;
+  --text-disabled: #4a5060;
+
+  /* Light theme text (for modals with light backgrounds) */
+  --text-light-primary: #333333;
+  --text-light-secondary: #666666;
+  --text-light-muted: #999999;
+
+  /* ==========================================================================
+     COLOR PALETTE - Borders
+     ========================================================================== */
+  --border-subtle: #262c3a;
+  --border-strong: #2f3747;
+  --border-accent: #667eea;
+  --border-light: #dee2e6;
+  --border-light-strong: #adb5bd;
+
+  /* ==========================================================================
+     COLOR PALETTE - Accent Colors
+     ========================================================================== */
+  --accent-primary: #667eea;
+  --accent-hover: #6a93ff;
+  --accent-muted: #1a2440;
+  --accent-purple: #764ba2;
+
+  /* ==========================================================================
+     COLOR PALETTE - Status Colors
+     ========================================================================== */
+  --success: #3ddc97;
+  --success-dark: #229954;
+  --success-bg: #1a3d2f;
+
+  --warning: #f4c152;
+  --warning-dark: #e0a800;
+  --warning-bg: #3d3520;
+
+  --error: #ff5c5c;
+  --error-dark: #c0392b;
+  --error-bg: #3d2020;
+
+  --info: #4facfe;
+  --info-dark: #1976d2;
+  --info-bg: #1a2d40;
+
+  /* ==========================================================================
+     COLOR PALETTE - Component-Specific
+     ========================================================================== */
+  /* Button colors */
+  --button-gif: #4491ad;
+  --button-gif-hover: #4fa5c4;
+  --button-emoji: #44ad70;
+  --button-emoji-hover: #52c482;
+  --button-media: #8e44ad;
+  --button-media-hover: #9b59b6;
+  --button-mute: hsl(30, 80%, 50%);
+  --button-mute-hover: hsl(30, 80%, 40%);
+
+  /* Voice message colors */
+  --voice-message-bg: #2c3350;
+  --voice-green: #27ae60;
+  --voice-green-hover: #2ecc71;
+  --voice-red: #c0392b;
+  --voice-red-hover: #e74c3c;
+
+  /* Mention/Tag colors */
+  --mention-bg: #1a2440;
+  --mention-text: #6a93ff;
+  --mention-bg-light: #e3f2fd;
+  --mention-text-light: #1976d2;
+
+  /* Online status */
+  --status-online: #27ae60;
+  --status-offline: #7c8290;
+  --status-away: #f4c152;
+
+  /* Roadmap status colors */
+  --roadmap-not-started: #95a5a6;
+  --roadmap-in-progress: #4facfe;
+  --roadmap-completed: #3ddc97;
+  --roadmap-blocked: #ff5c5c;
+
+  /* ==========================================================================
+     GRADIENTS
+     ========================================================================== */
+  --gradient-primary: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+  --gradient-secondary: linear-gradient(135deg, #2e3863 0%, #563274 100%);
+  --gradient-progress: linear-gradient(90deg, #4facfe 0%, #00f2fe 100%);
+  --gradient-success: linear-gradient(135deg, #3ddc97 0%, #229954 100%);
+  --gradient-warm: linear-gradient(135deg, #f4c152 0%, #e0a800 100%);
+
+  /* ==========================================================================
+     SPACING SCALE
+     ========================================================================== */
+  --spacing-xs: 0.25rem;    /* 4px */
+  --spacing-sm: 0.5rem;     /* 8px */
+  --spacing-md: 0.75rem;    /* 12px */
+  --spacing-lg: 1rem;       /* 16px */
+  --spacing-xl: 1.5rem;     /* 24px */
+  --spacing-xxl: 2rem;      /* 32px */
+  --spacing-xxxl: 3rem;     /* 48px */
+
+  /* ==========================================================================
+     BORDER RADIUS SCALE
+     ========================================================================== */
+  --radius-sm: 4px;
+  --radius-md: 6px;
+  --radius-lg: 8px;
+  --radius-xl: 12px;
+  --radius-xxl: 15px;
+  --radius-round: 20px;
+  --radius-full: 50%;
+
+  /* Legacy support */
+  --message-border-radius-strong: 15px;
+  --message-border-radius-soft: 5px;
+
+  /* ==========================================================================
+     SHADOWS
+     ========================================================================== */
+  --shadow-xs: 0 1px 2px rgba(0, 0, 0, 0.3);
+  --shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.4);
+  --shadow-md: 0 2px 8px rgba(0, 0, 0, 0.1);
+  --shadow-lg: 0 4px 20px rgba(0, 0, 0, 0.3);
+  --shadow-xl: 0 20px 60px rgba(0, 0, 0, 0.5);
+  --shadow-input: 0 4px 12px rgba(102, 126, 234, 0.4);
+
+  /* ==========================================================================
+     TRANSITIONS
+     ========================================================================== */
+  --transition-fast: 0.15s ease;
+  --transition-base: 0.2s ease;
+  --transition-slow: 0.3s ease;
+
+  /* ==========================================================================
+     Z-INDEX SCALE
+     ========================================================================== */
+  --z-dropdown: 1000;
+  --z-sticky: 1020;
+  --z-fixed: 1030;
+  --z-modal-backdrop: 1040;
+  --z-modal: 1050;
+  --z-popover: 1060;
+  --z-tooltip: 1070;
+  --z-toast: 10000;
+
+  /* ==========================================================================
+     BREAKPOINTS (for reference in media queries)
+     Note: Use these values in @media queries
+     ========================================================================== */
+  --breakpoint-mobile: 480px;
+  --breakpoint-tablet: 768px;
+  --breakpoint-desktop: 1024px;
+  --breakpoint-wide: 1440px;
+
+  /* ==========================================================================
+     TYPOGRAPHY
+     ========================================================================== */
+  --font-size-xs: 0.75rem;    /* 12px */
+  --font-size-sm: 0.875rem;   /* 14px */
+  --font-size-base: 1rem;     /* 16px */
+  --font-size-lg: 1.125rem;   /* 18px */
+  --font-size-xl: 1.25rem;    /* 20px */
+  --font-size-2xl: 1.5rem;    /* 24px */
+  --font-size-3xl: 1.875rem;  /* 30px */
+  --font-size-4xl: 2.25rem;   /* 36px */
+
+  --font-weight-normal: 400;
+  --font-weight-medium: 500;
+  --font-weight-semibold: 600;
+  --font-weight-bold: 700;
+
+  --line-height-tight: 1.2;
+  --line-height-base: 1.5;
+  --line-height-relaxed: 1.75;
+
+  /* ==========================================================================
+     LAYOUT
+     ========================================================================== */
+  --sidebar-width: 280px;
+  --sidebar-width-mobile: 100%;
+  --header-height: 60px;
+  --input-height: 44px;
+  --input-height-lg: 52px;
+  --button-height: 40px;
+  --button-height-sm: 32px;
+  --button-height-lg: 48px;
+
+  /* ==========================================================================
+     ANIMATIONS
+     ========================================================================== */
+  --animation-slide-in: slideIn 0.3s ease-out;
+  --animation-fade-in: fadeIn 0.2s ease-out;
+  --animation-bounce: bounce 0.5s ease;
+}
+
+/* ==========================================================================
+   KEYFRAME ANIMATIONS
+   ========================================================================== */
+@keyframes slideIn {
+  from {
+    opacity: 0;
+    transform: translateY(10px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes fadeIn {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+
+@keyframes bounce {
+  0%, 100% { transform: translateY(0); }
+  50% { transform: translateY(-5px); }
+}
+
+@keyframes spin {
+  from { transform: rotate(0deg); }
+  to { transform: rotate(360deg); }
+}
+
+/* ==========================================================================
+   GLOBAL UTILITY CLASSES
+   ========================================================================== */
+.text-primary { color: var(--text-primary); }
+.text-secondary { color: var(--text-secondary); }
+.text-muted { color: var(--text-muted); }
+.text-success { color: var(--success); }
+.text-warning { color: var(--warning); }
+.text-error { color: var(--error); }
+
+.bg-surface { background: var(--bg-surface); }
+.bg-elevated { background: var(--bg-elevated); }
+.bg-accent { background: var(--bg-accent); }
+
+/* ==========================================================================
+   MOBILE-FIRST RESPONSIVE UTILITIES
+   ========================================================================== */
+
+/* Mobile devices (< 480px) */
+@media (max-width: 480px) {
+  :root {
+    --spacing-lg: 0.875rem;
+    --spacing-xl: 1.25rem;
+    --spacing-xxl: 1.5rem;
+    --font-size-base: 0.9375rem;  /* 15px */
+    --font-size-lg: 1rem;          /* 16px */
+    --font-size-xl: 1.125rem;      /* 18px */
+  }
+}
+
+/* Tablets (481px - 768px) */
+@media (min-width: 481px) and (max-width: 768px) {
+  :root {
+    --sidebar-width: 240px;
+  }
+}
+
+/* Desktop (> 1024px) */
+@media (min-width: 1024px) {
+  :root {
+    --sidebar-width: 320px;
+  }
+}

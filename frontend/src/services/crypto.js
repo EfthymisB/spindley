@@ -1,4 +1,6 @@
 // E2EE using Web Crypto API
+import { BIP39_WORDLIST } from './bip39-wordlist'
+
 const ALGORITHM = {
   name: 'RSA-OAEP',
   modulusLength: 2048,
@@ -26,12 +28,29 @@ class CryptoService {
 
   // Initialize IndexedDB
   async initDB () {
+    // If already initialized and connection is open, return existing
+    if (this.db && !this.db.close) {
+      return Promise.resolve()
+    }
+
     return new Promise((resolve, reject) => {
       const request = indexedDB.open(DB_NAME, DB_VERSION)
 
       request.onerror = () => reject(request.error)
       request.onsuccess = () => {
         this.db = request.result
+
+        // Handle database being closed unexpectedly
+        this.db.onclose = () => {
+          console.warn('IndexedDB connection closed unexpectedly')
+          this.db = null
+        }
+
+        this.db.onversionchange = () => {
+          this.db.close()
+          this.db = null
+        }
+
         resolve()
       }
 
@@ -42,6 +61,13 @@ class CryptoService {
         }
       }
     })
+  }
+
+  // Ensure database is ready before operations
+  async ensureDB () {
+    if (!this.db) {
+      await this.initDB()
+    }
   }
 
   // Generate RSA key pair
@@ -57,8 +83,11 @@ class CryptoService {
   }
 
   // Export public key to base64
-  async exportPublicKey (publicKey) {
-    const exported = await window.crypto.subtle.exportKey('spki', publicKey)
+  async exportPublicKey () {
+    const exported = await window.crypto.subtle.exportKey(
+      'spki',
+      this.keyPair.publicKey
+    )
     const base64 = btoa(String.fromCharCode(...new Uint8Array(exported)))
     return base64
   }
@@ -96,6 +125,8 @@ class CryptoService {
   async savePrivateKey (userId) {
     if (!this.keyPair) throw new Error('No key pair generated')
 
+    await this.ensureDB()
+
     const jwk = await this.exportPrivateKey(this.keyPair.privateKey)
 
     return new Promise((resolve, reject) => {
@@ -110,6 +141,8 @@ class CryptoService {
 
   // Load private key from IndexedDB
   async loadPrivateKey (userId) {
+    await this.ensureDB()
+
     return new Promise((resolve, reject) => {
       const transaction = this.db.transaction([STORE_NAME], 'readonly')
       const store = transaction.objectStore(STORE_NAME)
@@ -569,6 +602,8 @@ class CryptoService {
 
   // Auto-save group keys to IndexedDB
   async saveGroupKey (roomName, key) {
+    await this.ensureDB()
+
     const exported = await window.crypto.subtle.exportKey('raw', key)
     const base64 = btoa(String.fromCharCode(...new Uint8Array(exported)))
 
@@ -584,6 +619,8 @@ class CryptoService {
 
   // Load all group keys from IndexedDB
   async loadAllGroupKeys () {
+    await this.ensureDB()
+
     return new Promise((resolve, reject) => {
       const transaction = this.db.transaction([STORE_NAME], 'readonly')
       const store = transaction.objectStore(STORE_NAME)
@@ -662,7 +699,11 @@ class CryptoService {
   }
 
   // Decrypt blob (voice memo, image, video) from group
-  async decryptBlob (encryptedBlob, roomName, originalType = 'application/octet-stream') {
+  async decryptBlob (
+    encryptedBlob,
+    roomName,
+    originalType = 'application/octet-stream'
+  ) {
     const groupKey = this.groupKeys[roomName]
     if (!groupKey) {
       throw new Error('Group key not found for room')
@@ -690,6 +731,131 @@ class CryptoService {
       console.error('Blob decryption failed:', error)
       throw new Error('Failed to decrypt media file')
     }
+  }
+
+  // ========== KEY RECOVERY WITH 24-WORD PHRASE ==========
+
+  // Generate a 24-word BIP39 recovery phrase
+  generateRecoveryPhrase () {
+    const entropy = new Uint8Array(32) // 256 bits = 24 words
+    window.crypto.getRandomValues(entropy)
+
+    // Convert entropy to word indices (11 bits per word for BIP39)
+    const words = []
+    const bits = Array.from(entropy)
+      .map(byte => byte.toString(2).padStart(8, '0'))
+      .join('')
+
+    for (let i = 0; i < 24; i++) {
+      const startBit = i * 11
+      const endBit = startBit + 11
+      const wordBits = bits.slice(startBit, endBit)
+      const wordIndex = parseInt(wordBits, 2)
+      words.push(BIP39_WORDLIST[wordIndex % 2048])
+    }
+
+    return words.join(' ')
+  }
+
+  // Derive master key from 24-word recovery phrase
+  async deriveMasterKeyFromPhrase (phrase) {
+    const encoder = new TextEncoder()
+    const phraseData = encoder.encode(phrase.trim().toLowerCase())
+
+    // Use PBKDF2 with 600,000 iterations (OWASP 2023 recommendation)
+    const salt = encoder.encode('ChatAppE2EE-MasterKey-v1') // Fixed salt for consistency
+
+    const baseKey = await window.crypto.subtle.importKey(
+      'raw',
+      phraseData,
+      'PBKDF2',
+      false,
+      ['deriveKey']
+    )
+
+    const masterKey = await window.crypto.subtle.deriveKey(
+      {
+        name: 'PBKDF2',
+        salt,
+        iterations: 600000,
+        hash: 'SHA-256'
+      },
+      baseKey,
+      AES_ALGORITHM,
+      false, // Master key doesn't need to be extractable
+      ['encrypt', 'decrypt']
+    )
+
+    return masterKey
+  }
+
+  // Encrypt private key with master key (for cloud backup)
+  async encryptPrivateKeyWithMasterKey (privateKey, masterKey) {
+    // Export private key as JWK
+    const privateKeyJwk = await this.exportPrivateKey(privateKey)
+
+    // Encrypt the JWK
+    const encoder = new TextEncoder()
+    const data = encoder.encode(JSON.stringify(privateKeyJwk))
+
+    const iv = window.crypto.getRandomValues(new Uint8Array(12))
+    const encrypted = await window.crypto.subtle.encrypt(
+      { name: 'AES-GCM', iv },
+      masterKey,
+      data
+    )
+
+    // Combine IV + encrypted data
+    const result = new Uint8Array(12 + encrypted.byteLength)
+    result.set(iv, 0)
+    result.set(new Uint8Array(encrypted), 12)
+
+    return btoa(String.fromCharCode(...result))
+  }
+
+  // Decrypt private key with master key (from cloud backup)
+  async decryptPrivateKeyWithMasterKey (encryptedPrivateKeyBase64, masterKey) {
+    const binaryString = atob(encryptedPrivateKeyBase64)
+    const bytes = new Uint8Array(binaryString.length)
+    for (let i = 0; i < binaryString.length; i++) {
+      bytes[i] = binaryString.charCodeAt(i)
+    }
+
+    // Extract IV and encrypted data
+    const iv = bytes.slice(0, 12)
+    const encryptedData = bytes.slice(12)
+
+    // Decrypt
+    const decrypted = await window.crypto.subtle.decrypt(
+      { name: 'AES-GCM', iv },
+      masterKey,
+      encryptedData
+    )
+
+    const decoder = new TextDecoder()
+    const privateKeyJwk = JSON.parse(decoder.decode(decrypted))
+
+    // Import the private key
+    return await this.importPrivateKey(privateKeyJwk)
+  }
+
+  // Validate recovery phrase format (24 words from BIP39 wordlist)
+  validateRecoveryPhrase (phrase) {
+    const words = phrase.trim().toLowerCase().split(/\s+/)
+
+    if (words.length !== 24) {
+      return { valid: false, error: 'Recovery phrase must be exactly 24 words' }
+    }
+
+    const invalidWords = words.filter(word => !BIP39_WORDLIST.includes(word))
+    if (invalidWords.length > 0) {
+      return {
+        valid: false,
+        error: `Invalid words: ${invalidWords.join(', ')}`
+      }
+    }
+
+    return { valid: true }
   }
 }
 

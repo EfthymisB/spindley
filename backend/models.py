@@ -52,13 +52,22 @@ class User(Base):
     created_at = Column(
         DateTime(timezone=True), default=lambda: datetime.now(timezone.utc)
     )
+    last_login = Column(DateTime(timezone=True), nullable=True)
     avatar_url = Column(String(255), nullable=True)
     is_admin = Column(Boolean, default=False)
     reset_token = Column(String(100), nullable=True)
     reset_token_expires = Column(DateTime, nullable=True)
     messages = relationship("Message", back_populates="sender")
-    read_receipts = relationship("ReadReceipt", back_populates="user")
     public_key = Column(Text, nullable=True)
+
+    # E2EE Key Recovery (Private key encrypted with master key)
+    encrypted_private_key = Column(Text, nullable=True)
+    key_version = Column(Integer, default=1)  # For future key rotation
+    key_created_at = Column(DateTime(timezone=True), nullable=True)
+
+    # 2FA / TOTP
+    totp_secret = Column(String(32), nullable=True)  # Base32 encoded TOTP secret
+    totp_enabled = Column(Boolean, default=False)
 
 
 class Message(Base):
@@ -72,7 +81,7 @@ class Message(Base):
     )
     # 'text', 'voice_memo', 'image', 'video'
     message_type = Column(String(50), default="text")
-    encryption_version = Column(Integer, default=1)  # ← NEW: 1 = E2EE
+    encryption_version = Column(Integer, default=1)
 
     # Media fields
     voice_memo_url = Column(String(255), nullable=True)
@@ -93,33 +102,15 @@ class Message(Base):
     is_edited = Column(Boolean, default=False)
 
     sender = relationship("User", back_populates="messages")
-    read_receipts = relationship("ReadReceipt", back_populates="message")
     reply_to = relationship(
         "Message", remote_side=[id], foreign_keys=[reply_to_message_id]
     )
     receipts = relationship(
         "MessageReceipt", back_populates="message", cascade="all, delete-orphan"
     )
-
-
-class ReadReceipt(Base):
-    """Track which messages each user has read"""
-
-    __tablename__ = "read_receipts"
-    id = Column(Integer, primary_key=True, index=True)
-    user_id = Column(Integer, ForeignKey("users.id"), nullable=False)
-    message_id = Column(Integer, ForeignKey("messages.id"), nullable=False)
-    read_at = Column(
-        DateTime(timezone=True), default=lambda: datetime.now(timezone.utc)
+    reactions = relationship(
+        "MessageReaction", back_populates="message", cascade="all, delete-orphan"
     )
-
-    user = relationship("User", back_populates="read_receipts")
-    message = relationship("Message", back_populates="read_receipts")
-
-    # __table_args__ = (
-    #     # Ensure a user can only mark a message as read once
-    #     {"sqlite_autoincrement": True},
-    # )
 
 
 class Room(Base):
@@ -161,3 +152,32 @@ class RoomMember(Base):
 
     room = relationship("Room", back_populates="members")
     user = relationship("User")
+
+
+class MessageReaction(Base):
+    """Track reactions to messages"""
+
+    __tablename__ = "message_reactions"
+    id = Column(Integer, primary_key=True, index=True)
+    message_id = Column(
+        Integer,
+        ForeignKey("messages.id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    )
+    user_id = Column(Integer, ForeignKey("users.id"), nullable=False, index=True)
+    reaction_type = Column(String(50), nullable=False)
+    created_at = Column(
+        DateTime(timezone=True), default=lambda: datetime.now(timezone.utc)
+    )
+
+    # Relationships
+    message = relationship("Message", back_populates="reactions")
+    user = relationship("User")
+
+    # Unique constraint: one reaction type per user per message
+    __table_args__ = (
+        UniqueConstraint(
+            "message_id", "user_id", "reaction_type", name="uix_message_user_reaction"
+        ),
+    )

@@ -7,7 +7,9 @@ import {
   Camera,
   Clock,
   Edit2,
-  Check
+  Check,
+  LogOut,
+  Trash2
 } from 'lucide-react'
 import {
   addUserToRoom,
@@ -16,14 +18,18 @@ import {
   removeUserFromRoom,
   updateRoomDisplayName,
   updateRoomSettings,
-  uploadRoomAvatar
+  uploadRoomAvatar,
+  leaveRoom,
+  deleteRoom
 } from '../services/api'
 import Avatar from './Avatar'
+import ConfirmModal from './ConfirmModal'
 import './RoomSettings.css'
 
 function RoomSettings ({
   roomData,
   allUsers,
+  setToast,
   onClose,
   onAvatarUpdate,
   onDisplayNameUpdate
@@ -41,6 +47,8 @@ function RoomSettings ({
     roomData.display_name || roomData.name
   )
   const [updatingName, setUpdatingName] = useState(false)
+  const [showDeleteConfirm, setShowDeleteConfirm] = useState(false)
+  const [deleteStep, setDeleteStep] = useState(1)
 
   const avatarInputRef = useRef(null)
   const nameInputRef = useRef(null)
@@ -72,7 +80,10 @@ function RoomSettings ({
       setIsOwner(response.data.is_owner)
     } catch (err) {
       console.error('Failed to load members:', err)
-      alert('Failed to load room members')
+      setToast({
+        message: 'Failed to load room members',
+        type: 'error'
+      })
     } finally {
       setLoading(false)
     }
@@ -97,7 +108,10 @@ function RoomSettings ({
       setSlowModeEnabled(!slowModeEnabled)
     } catch (err) {
       console.error('Failed to update slow mode:', err)
-      alert(err.response?.data?.detail || 'Failed to update slow mode')
+      setToast({
+        message: err.response?.data?.detail || 'Failed to update slow mode',
+        type: 'error'
+      })
     }
   }
 
@@ -109,7 +123,11 @@ function RoomSettings ({
       setSlowModeInterval(newInterval)
     } catch (err) {
       console.error('Failed to update interval:', err)
-      alert(err.response?.data?.detail || 'Failed to update interval')
+
+      setToast({
+        message: err.response?.data?.detail || 'Failed to update interval',
+        type: 'error'
+      })
     }
   }
 
@@ -123,7 +141,11 @@ function RoomSettings ({
       loadMembers()
     } catch (err) {
       console.error('Failed to add user:', err)
-      alert(err.response?.data?.detail || 'Failed to add user')
+
+      setToast({
+        message: err.response?.data?.detail || 'Failed to add user',
+        type: 'error'
+      })
     }
   }
 
@@ -136,7 +158,11 @@ function RoomSettings ({
       loadMembers()
     } catch (err) {
       console.error('Failed to remove user:', err)
-      alert(err.response?.data?.detail || 'Failed to remove user')
+
+      setToast({
+        message: err.response?.data?.detail || 'Failed to remove user',
+        type: 'error'
+      })
     }
   }
 
@@ -146,12 +172,18 @@ function RoomSettings ({
 
     // Validate
     if (!file.type.startsWith('image/')) {
-      alert('Please select an image file')
+      setToast({
+        message: 'Please select an image file.',
+        type: 'error'
+      })
       return
     }
 
     if (file.size > 2 * 1024 * 1024) {
-      alert('Image too large. Maximum size: 2MB')
+      setToast({
+        message: 'Image too large. Maximum size: 2MB',
+        type: 'error'
+      })
       return
     }
 
@@ -166,10 +198,16 @@ function RoomSettings ({
 
       roomData.avatar_url = response.data.avatar_url
 
-      alert('Room avatar updated!')
+      setToast({
+        message: 'Room avatar updated!',
+        type: 'success'
+      })
     } catch (err) {
       console.error('Failed to upload avatar:', err)
-      alert(err.response?.data?.detail || 'Failed to upload avatar')
+      setToast({
+        message: err.response?.data?.detail || 'Failed to upload avatar',
+        type: 'error'
+      })
     } finally {
       setUploadingAvatar(false)
       e.target.value = ''
@@ -180,7 +218,10 @@ function RoomSettings ({
     const trimmedName = newDisplayName.trim()
 
     if (!trimmedName) {
-      alert('Display name cannot be empty')
+      setToast({
+        message: 'Display name cannot be empty',
+        type: 'warning'
+      })
       return
     }
 
@@ -206,7 +247,10 @@ function RoomSettings ({
       setEditingName(false)
     } catch (err) {
       console.error('Failed to update display name:', err)
-      alert(err.response?.data?.detail || 'Failed to update display name')
+      setToast({
+        message: err.response?.data?.detail || 'Failed to update display name',
+        type: 'error'
+      })
     } finally {
       setUpdatingName(false)
     }
@@ -223,6 +267,73 @@ function RoomSettings ({
     } else if (e.key === 'Escape') {
       handleDisplayNameCancel()
     }
+  }
+
+  const handleLeaveRoom = async () => {
+    if (
+      !window.confirm(
+        `Are you sure you want to leave ${
+          roomData.display_name || roomData.name
+        }?`
+      )
+    ) {
+      return
+    }
+
+    try {
+      await leaveRoom(roomData.name)
+      setToast({
+        message: `Left ${roomData.display_name || roomData.name}`,
+        type: 'success'
+      })
+      onClose()
+      // Refresh will happen via socket event
+    } catch (err) {
+      console.error('Failed to leave room:', err)
+      setToast({
+        message: err.response?.data?.detail || 'Failed to leave room',
+        type: 'error'
+      })
+    }
+  }
+
+  const handleDeleteRoomClick = () => {
+    setDeleteStep(1)
+    setShowDeleteConfirm(true)
+  }
+
+  const handleDeleteConfirm = async () => {
+    if (deleteStep === 1) {
+      // First confirmation - move to second step
+      setDeleteStep(2)
+      return
+    }
+
+    // Second confirmation - actually delete
+    try {
+      await deleteRoom(roomData.name)
+      setToast({
+        message: `Deleted ${roomData.display_name || roomData.name}`,
+        type: 'success'
+      })
+      setShowDeleteConfirm(false)
+      setDeleteStep(1)
+      onClose()
+      // Refresh will happen via socket event
+    } catch (err) {
+      console.error('Failed to delete room:', err)
+      setToast({
+        message: err.response?.data?.detail || 'Failed to delete room',
+        type: 'error'
+      })
+      setShowDeleteConfirm(false)
+      setDeleteStep(1)
+    }
+  }
+
+  const handleDeleteCancel = () => {
+    setShowDeleteConfirm(false)
+    setDeleteStep(1)
   }
 
   // Users not in the room
@@ -278,7 +389,7 @@ function RoomSettings ({
                         ) : (
                           <Avatar
                             username={roomData.display_name || roomData.name}
-                            size={80}
+                            size='xxl'
                           />
                         )}
                       </div>
@@ -355,49 +466,7 @@ function RoomSettings ({
                 </div>
               )}
 
-              {/* {roomData.room_type !== 'dm' && (
-                <div className='settings-section'>
-                  <h3>
-                    <Camera size={20} /> Room Avatar
-                  </h3>
-                  <p className='settings-description'>
-                    Any member can change the room avatar
-                  </p>
-
-                  <div className='avatar-upload-section'>
-                    <div className='current-avatar'>
-                      {roomData.avatar_url ? (
-                        <img
-                          src={`${apiBaseUrl}${roomData.avatar_url}`}
-                          alt={roomData.name}
-                        />
-                      ) : (
-                        <Avatar username={roomData.name} size={80} />
-                      )}
-                    </div>
-
-                    <button
-                      className='upload-avatar-btn'
-                      onClick={() => avatarInputRef.current?.click()}
-                      disabled={uploadingAvatar}
-                    >
-                      <Camera size={18} />
-                      {uploadingAvatar ? 'Uploading...' : 'Change Avatar'}
-                    </button>
-
-                    <input
-                      ref={avatarInputRef}
-                      type='file'
-                      accept='image/*'
-                      onChange={handleAvatarChange}
-                      style={{ display: 'none' }}
-                    />
-                  </div>
-                </div>
-              )} */}
-
               {/* Slow Mode Settings */}
-
               {isOwner && roomData.room_type !== 'dm' && (
                 <div className='settings-section'>
                   <h3>
@@ -450,7 +519,7 @@ function RoomSettings ({
                       <Avatar
                         avatarUrl={member.avatar_url}
                         username={member.username}
-                        size='small'
+                        size='medium'
                       />
                       <span className='member-name'>
                         {member.username}
@@ -528,8 +597,49 @@ function RoomSettings ({
               )}
             </>
           )}
+
+          {/* Leave/Delete Room Actions */}
+          <div className='room-actions-section'>
+            <h3>Room Actions</h3>
+
+            {!isOwner && (
+              <button className='leave-room-btn' onClick={handleLeaveRoom}>
+                <LogOut size={16} />
+                Leave Room
+              </button>
+            )}
+
+            {isOwner && (
+              <button
+                className='delete-room-btn'
+                onClick={handleDeleteRoomClick}
+              >
+                <Trash2 size={16} />
+                Delete Room
+              </button>
+            )}
+          </div>
         </div>
       </div>
+
+      {/* Delete Confirmation Modal */}
+      {showDeleteConfirm && (
+        <ConfirmModal
+          title={deleteStep === 1 ? 'Delete Room?' : 'Are you absolutely sure?'}
+          message={
+            deleteStep === 1
+              ? `Are you sure you want to DELETE ${
+                  roomData.display_name || roomData.name
+                }? This will remove all messages and members. This action cannot be undone!`
+              : 'This is permanent and cannot be reversed! All messages, reactions, and room data will be permanently deleted.'
+          }
+          confirmText={deleteStep === 1 ? 'Yes, Delete' : 'Permanently Delete'}
+          cancelText='Cancel'
+          onConfirm={handleDeleteConfirm}
+          onCancel={handleDeleteCancel}
+          variant='danger'
+        />
+      )}
     </div>
   )
 }

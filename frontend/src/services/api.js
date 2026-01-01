@@ -8,9 +8,22 @@ const api = axios.create({
   baseURL: API_URL
 })
 
+// Store the current session token (for unverified sessions)
+// This allows API calls during E2EE setup without persisting to storage
+let currentSessionToken = null
+
+export const setSessionToken = token => {
+  currentSessionToken = token
+}
+
+export const clearSessionToken = () => {
+  currentSessionToken = null
+}
+
 // Add token to requests
 api.interceptors.request.use(config => {
-  const token = localStorage.getItem('token')
+  // Use currentSessionToken (for unverified sessions) or localStorage (for verified sessions)
+  const token = currentSessionToken || localStorage.getItem('token')
   if (token) {
     config.headers.Authorization = `Bearer ${token}`
   }
@@ -180,5 +193,50 @@ export const updateRoomDisplayName = (roomName, displayName) => {
 //     }
 //   })
 // }
+
+// E2EE Key Recovery & 2FA APIs
+export const uploadEncryptedPrivateKey = encryptedPrivateKey => {
+  return api.post('/users/me/encrypted-private-key', {
+    encrypted_private_key: encryptedPrivateKey
+  })
+}
+
+export const getEncryptedPrivateKey = () => {
+  return api.get('/users/me/encrypted-private-key')
+}
+
+export const setupTOTP = () => {
+  return api.post('/users/me/totp/setup')
+}
+
+export const enableTOTP = token => {
+  return api.post('/users/me/totp/enable', { token })
+}
+
+export const verifyTOTP = token => {
+  return api.post('/users/me/totp/verify', { token })
+}
+
+export const getTOTPStatus = () => {
+  return api.get('/users/me/totp/status')
+}
+
+// Room management
+export const leaveRoom = roomName => {
+  return api.post(`/rooms/${roomName}/leave`)
+}
+
+export const deleteRoom = roomName => {
+  return api.delete(`/rooms/${roomName}`)
+}
+
+// Message reactions
+export const addMessageReaction = (messageId, reactionType) => {
+  return api.post(`/messages/${messageId}/reactions/${reactionType}`)
+}
+
+export const getMessageReactions = messageId => {
+  return api.get(`/messages/${messageId}/reactions`)
+}
 
 export default api

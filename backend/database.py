@@ -4,8 +4,9 @@ from sqlalchemy.ext.asyncio import create_async_engine, AsyncSession
 from sqlalchemy.orm import sessionmaker
 from models import Base
 
-# Windows path format - note the forward slashes still work
-DATABASE_URL = "postgresql+asyncpg://chat_admin:Belentamayo1@localhost:5432/chat_app"
+DATABASE_URL = os.getenv("DATABASE_URL")
+if not DATABASE_URL:
+    raise ValueError("DATABASE_URL environment variable must be set")
 
 # Only echo SQL in verbose mode
 VERBOSE_LOGGING = os.getenv("VERBOSE_LOGGING", "false").lower() == "true"

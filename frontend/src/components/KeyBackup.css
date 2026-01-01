@@ -1,3 +1,5 @@
+@import "./theme.css";
+
 .modal-overlay-key-backup {
   position: fixed;
   top: 0;
@@ -8,29 +10,29 @@
   display: flex;
   align-items: center;
   justify-content: center;
-  z-index: 10000;
-  padding: 1rem;
+  z-index: var(--z-toast);
+  padding: var(--spacing-lg);
   backdrop-filter: blur(4px);
 }
 
 .modal-header {
   display: flex;
   justify-content: space-between;
-  padding: 1rem;
+  padding: var(--spacing-lg);
   align-items: center;
 }
 
 .modal-header .title {
-  font-size: 1.5rem;
+  font-size: var(--font-size-xl);
 }
 
 .modal-close {
   display: flex;
   border: none;
-  border-radius: 6px;
-  padding: 0.5rem;
+  border-radius: var(--radius-md);
+  padding: var(--spacing-sm);
   cursor: pointer;
-  transition: all 0.2s;
+  transition: var(--transition-base);
   color: var(--text-primary);
   background: none;
 }
@@ -41,36 +43,38 @@
 
 .key-backup-modal {
   background: var(--bg-surface);
-  border-radius: 12px;
+  border-radius: var(--radius-xl);
   max-width: 500px;
   display: flex;
   flex-direction: column;
+  border: 1px solid var(--border-strong);
+  border-color: var(--border-accent);
+  box-shadow: var(--shadow-input);
 }
 
 .key-backup-tabs {
   display: flex;
-  margin: 0 1rem;
+  margin: 0 var(--spacing-lg);
 }
 
 .key-backup-tabs button {
   flex: 1;
-  padding: 0.75rem;
+  padding: var(--spacing-md);
   background: none;
   border: none;
-  border-bottom: 3px solid rgb(94, 94, 94);
-
+  border-bottom: 3px solid var(--border-strong);
   cursor: pointer;
   display: flex;
   align-items: center;
   justify-content: center;
-  gap: 0.5rem;
-  font-weight: 500;
+  gap: var(--spacing-sm);
+  font-weight: var(--font-weight-medium);
   color: var(--text-muted);
-  transition: all 0.2s;
+  transition: var(--transition-base);
 }
 
 .key-backup-tabs button:hover {
-  color: var(--accent-secondary);
+  color: var(--accent-hover);
 }
 
 .key-backup-tabs button.active {
@@ -88,30 +92,30 @@
 .import-section {
   display: flex;
   flex-direction: column;
-  padding: 1rem;
+  padding: var(--spacing-lg);
   flex: 1 1 auto;
   overflow-y: auto;
 }
 
 .warning-box {
   display: flex;
-  color: #333;
-  gap: 1rem;
-  padding: 1rem;
-  background: #fff3cd;
-  border: 1px solid #ffc107;
-  border-radius: 8px;
-  margin-bottom: 1.5rem;
+  color: var(--text-light-primary);
+  gap: var(--spacing-lg);
+  padding: var(--spacing-lg);
+  background: var(--warning-bg);
+  border: 1px solid var(--warning);
+  border-radius: var(--radius-lg);
+  margin-bottom: var(--spacing-xl);
   align-items: flex-start;
 }
 
 .warning-box svg {
   flex-shrink: 0;
-  color: #ff9800;
+  color: var(--warning);
 }
 
 .form-group {
-  margin-bottom: 1.5rem;
+  margin-bottom: var(--spacing-xl);
   display: flex;
   flex-direction: column;
   margin-top: auto;
@@ -123,23 +127,22 @@
 
 .form-group label {
   display: block;
-  margin-bottom: 0.5rem;
-  font-weight: 500;
+  margin-bottom: var(--spacing-sm);
+  font-weight: var(--font-weight-medium);
   color: var(--text-primary);
 }
 
 .form-group input,
 .form-group textarea {
   background: var(--bg-elevated);
-  color: var(--text-secondary);
-  padding: 0.75rem;
-  border: 1px solid #ddd;
-  border-radius: 6px;
-  font-size: 1rem;
+  color: var(--text-primary);
+  padding: var(--spacing-md);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-md);
+  font-size: var(--font-size-base);
   font-family: inherit;
 }
 
-/* change the placeholder color */
 .form-group input::placeholder,
 .form-group textarea::placeholder {
   color: var(--text-secondary);
@@ -147,51 +150,50 @@
 
 .form-group small {
   display: block;
-  margin-top: 0.5rem;
+  margin-top: var(--spacing-sm);
   color: var(--text-secondary);
-
-  font-size: 0.875rem;
+  font-size: var(--font-size-sm);
 }
 
 .backup-ready {
   text-align: center;
-  padding: 2rem;
+  padding: var(--spacing-xxl);
 }
 
 .backup-ready svg {
-  margin-bottom: 1rem;
+  margin-bottom: var(--spacing-lg);
 }
 
 .backup-ready h3 {
-  margin: 1rem 0 0.5rem;
-  color: #333;
+  margin: var(--spacing-lg) 0 var(--spacing-sm);
+  color: var(--text-primary);
 }
 
 .backup-ready p {
   color: var(--text-secondary);
-  margin-bottom: 1.5rem;
+  margin-bottom: var(--spacing-xl);
 }
 
 .btn-primary,
 .btn-secondary {
   width: 100%;
-  padding: 0.75rem 1.5rem;
+  padding: var(--spacing-md) var(--spacing-xl);
   border: none;
-  border-radius: 6px;
-  font-size: 1rem;
-  font-weight: 500;
+  border-radius: var(--radius-md);
+  font-size: var(--font-size-base);
+  font-weight: var(--font-weight-medium);
   cursor: pointer;
   display: flex;
   align-items: center;
   justify-content: center;
-  gap: 0.5rem;
-  transition: all 0.2s;
-  margin-top: 0.5rem;
+  gap: var(--spacing-sm);
+  transition: var(--transition-base);
+  margin-top: var(--spacing-sm);
 }
 
 .btn-primary {
   background: var(--accent-primary);
-  color: white;
+  color: var(--text-primary);
 }
 
 .btn-primary:hover:not(:disabled) {
@@ -205,32 +207,103 @@
 }
 
 .btn-secondary {
-  background: #f0f0f0;
-  color: #333;
+  background: var(--bg-elevated);
+  color: var(--text-primary);
 }
 
 .btn-secondary:hover {
-  background: #e0e0e0;
+  background: var(--bg-accent);
 }
 
 .message-box {
   display: flex;
   align-items: center;
-  gap: 0.75rem;
-  padding: 1rem;
-  border-radius: 6px;
-  margin-top: 1rem;
-  font-weight: 500;
+  gap: var(--spacing-md);
+  padding: var(--spacing-lg);
+  border-radius: var(--radius-md);
+  margin-top: var(--spacing-lg);
+  font-weight: var(--font-weight-medium);
 }
 
 .message-box.success {
-  background: #d4edda;
-  color: #155724;
-  border: 1px solid #c3e6cb;
+  background: var(--success-bg);
+  color: var(--success);
+  border: 1px solid var(--success);
 }
 
 .message-box.error {
-  background: #f8d7da;
-  color: #721c24;
-  border: 1px solid #f5c6cb;
+  background: var(--error-bg);
+  color: var(--error);
+  border: 1px solid var(--error);
+}
+
+/* Mobile responsiveness */
+@media (max-width: 480px) {
+  .modal-overlay-key-backup {
+    padding: var(--spacing-sm);
+  }
+
+  .key-backup-modal {
+    max-width: 100%;
+    width: 100%;
+  }
+
+  .modal-header {
+    padding: var(--spacing-md);
+  }
+
+  .modal-header .title {
+    font-size: var(--font-size-lg);
+  }
+
+  .key-backup-tabs {
+    margin: 0 var(--spacing-sm);
+  }
+
+  .key-backup-tabs button {
+    padding: var(--spacing-sm);
+    font-size: var(--font-size-xs);
+    gap: var(--spacing-xs);
+  }
+
+  .export-section,
+  .import-section {
+    padding: var(--spacing-md);
+  }
+
+  .warning-box {
+    flex-direction: column;
+    gap: var(--spacing-sm);
+    padding: var(--spacing-md);
+  }
+
+  .backup-ready {
+    padding: var(--spacing-lg);
+  }
+
+  .btn-primary,
+  .btn-secondary {
+    padding: var(--spacing-sm) var(--spacing-lg);
+    font-size: var(--font-size-sm);
+  }
+
+  .form-group input,
+  .form-group textarea {
+    padding: var(--spacing-sm);
+    font-size: var(--font-size-sm);
+  }
+}
+
+@media (min-width: 481px) and (max-width: 768px) {
+  .key-backup-modal {
+    max-width: 480px;
+  }
+
+  .modal-header .title {
+    font-size: var(--font-size-xl);
+  }
+
+  .warning-box {
+    padding: var(--spacing-lg);
+  }
 }
