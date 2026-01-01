@@ -41,6 +41,7 @@
   background: var(--bg-elevated);
   color: var(--text-primary);
   transition: var(--transition-base);
+  box-sizing: border-box;
 }
 
 .login-box input:focus {
@@ -51,6 +52,10 @@
 
 .login-box input::placeholder {
   color: var(--text-muted);
+}
+
+.login-box input.display-password::after {
+  color: red;
 }
 
 .login-box button[type="submit"] {

@@ -79,7 +79,6 @@ function Chat ({ username, userId, token, onLogout, onE2EEVerified }) {
     avatarUrl: null
   })
   const [socket, setSocket] = useState(null)
-  const [loading, setLoading] = useState(true)
   const [loadingMore, setLoadingMore] = useState(false)
   const [hasMoreMessages, setHasMoreMessages] = useState(true)
   const [currentRoom, setCurrentRoom] = useState(null)
@@ -105,11 +104,9 @@ function Chat ({ username, userId, token, onLogout, onE2EEVerified }) {
   const [userSearch, setUserSearch] = useState('')
   // Encryption
   const [e2eeReady, setE2eeReady] = useState(false)
-  const [loadingE2EE, setLoadingE2EE] = useState(true)
   const [showKeyBackup, setShowKeyBackup] = useState(false)
   const decryptionCache = useRef(new Map()) // messageId -> decrypted content
   const [showKeyWarning, setShowKeyWarning] = useState(false)
-  const [roomKeysReady, setRoomKeysReady] = useState(false)
   const [showE2EESetup, setShowE2EESetup] = useState(false)
   const [e2eeSetupAttempt, setE2eeSetupAttempt] = useState(0)
 
@@ -179,7 +176,6 @@ function Chat ({ username, userId, token, onLogout, onE2EEVerified }) {
   useEffect(() => {
     const initE2EE = async () => {
       try {
-        setLoadingE2EE(true)
         console.log('🔐 Initializing E2EE...')
 
         // Initialize IndexedDB
@@ -187,9 +183,6 @@ function Chat ({ username, userId, token, onLogout, onE2EEVerified }) {
 
         // Try to load existing private key
         let privateKey = await cryptoService.loadPrivateKey(userId)
-
-        console.log('PRIVATE KEY')
-        console.log(privateKey)
 
         if (!privateKey) {
           // Generate new key pair
@@ -213,14 +206,14 @@ function Chat ({ username, userId, token, onLogout, onE2EEVerified }) {
         // Only call once - check if already verified to prevent infinite loop
         const alreadyVerified = localStorage.getItem('e2ee_verified') === 'true'
         if (onE2EEVerified && !alreadyVerified) {
-          console.log('✅ E2EE verified, persisting credentials to localStorage')
+          console.log(
+            '✅ E2EE verified, persisting credentials to localStorage'
+          )
           onE2EEVerified(userId, username, token)
         }
       } catch (error) {
         console.error('❌ E2EE initialization failed:', error)
         alert('Failed to initialize encryption. Please refresh.')
-      } finally {
-        setLoadingE2EE(false)
       }
     }
 
@@ -230,11 +223,10 @@ function Chat ({ username, userId, token, onLogout, onE2EEVerified }) {
   }, [userId, username, token, onE2EEVerified])
 
   // Load room encryption keys when room changes
-  const loadRoomKeys = async () => {
+  const loadRoomKeys = useCallback(async () => {
     if (!currentRoom || !e2eeReady) return
 
     console.log('🔑 Loading keys for room:', currentRoom)
-    console.log('   Room data:', currentRoomData)
 
     if (cryptoService.groupKeys[currentRoom]) {
       console.log('✅ Room key already in memory')
@@ -258,7 +250,7 @@ function Chat ({ username, userId, token, onLogout, onE2EEVerified }) {
         const maxAttempts = 3
         for (let attempt = 0; attempt < maxAttempts; attempt++) {
           setE2eeSetupAttempt(attempt)
-          await new Promise(resolve => setTimeout(resolve, 1000))
+          await new Promise(resolve => setTimeout(resolve, 500))
           response = await getRoomKeys(currentRoom)
           if (response.data.encrypted_key) {
             console.log('✅ Keys now available after retry')
@@ -342,7 +334,7 @@ function Chat ({ username, userId, token, onLogout, onE2EEVerified }) {
       console.error('   Error details:', error.message)
       throw error
     }
-  }
+  }, [currentRoom, currentRoomData, e2eeReady])
 
   useEffect(() => {
     if (!socket) return
@@ -368,20 +360,10 @@ function Chat ({ username, userId, token, onLogout, onE2EEVerified }) {
         const roomData = freshRooms.find(r => r.name === data.room_name)
         const isOwner = roomData?.created_by === userId
 
-        console.log('🔍 Rotation Debug:')
-        console.log('   Room:', data.room_name)
-        console.log('   My userId:', userId)
-        console.log('   Room created_by:', roomData?.created_by)
-        console.log('   Am I owner?', isOwner)
-
         // Check if we've already loaded keys for this room
         const hasLoadedKeys =
           cryptoService.groupKeys[data.room_name] ||
           cryptoService.groupKeyHistory[data.room_name]?.length > 0
-
-        console.log('###############')
-        console.log(isOwner)
-        console.log('###############')
 
         // Non-owners can skip rotation if they haven't loaded keys yet
         // They'll fetch the new key when they open the room
@@ -975,6 +957,19 @@ function Chat ({ username, userId, token, onLogout, onE2EEVerified }) {
           }
         })
       }
+
+      // If it's not the current user and the rooms is a DM,
+      // update the avatar (DM's avatar is the other user's avatar)
+      if (data.user_id !== userId) {
+        setRooms(prev =>
+          prev.map(room =>
+            room.room_type === 'dm' &&
+            room.members.some(member => member.id === userId)
+              ? { ...room, avatar_url: data.avatar_url }
+              : room
+          )
+        )
+      }
     })
 
     newSocket.on('user_typing', data => {
@@ -1206,6 +1201,7 @@ function Chat ({ username, userId, token, onLogout, onE2EEVerified }) {
         readerUserId: data.user_id
       })
 
+      let validMessageIds = []
       // Update messages where current user is the SENDER
       setMessages(prev => {
         const messageIdsSet = new Set(data.message_ids)
@@ -1218,12 +1214,18 @@ function Chat ({ username, userId, token, onLogout, onE2EEVerified }) {
             msg.sender_id === userId &&
             msg.status !== 'read'
           ) {
-            console.log('  📖 Marking message', msg.id, 'as read')
+            validMessageIds.push(msg.id)
             hasChanges = true
             return { ...msg, status: 'read' }
           }
           return msg
         })
+
+        if (hasChanges) {
+          console.log(
+            `📖 Marking', ${validMessageIds.length}, 'messages as read (messages_read event)`
+          )
+        }
 
         // Only return new array if something actually changed
         return hasChanges ? updated : prev
@@ -1308,23 +1310,19 @@ function Chat ({ username, userId, token, onLogout, onE2EEVerified }) {
     if (!currentRoom || !e2eeReady) return
 
     const setupRoom = async () => {
-      setRoomKeysReady(false)
       setMessages([])
       setHasMoreMessages(true)
 
       // First, load room keys
-      await loadRoomKeys(currentRoom)
+      await loadRoomKeys()
 
-      // Then mark as ready
-      setRoomKeysReady(true)
-
-      // Finally, load messages
+      // Then load messages
       isInitialLoadRef.current = true
       await loadMessages(currentRoom, null, true)
     }
 
     setupRoom()
-  }, [currentRoom, e2eeReady])
+  }, [currentRoom, e2eeReady, loadRoomKeys])
 
   // Auto-scroll to bottom for new messages
   useLayoutEffect(() => {
@@ -1527,12 +1525,6 @@ function Chat ({ username, userId, token, onLogout, onE2EEVerified }) {
     return displayName.includes(roomSearch.toLowerCase())
   })
 
-  // Filter users based on search
-  const filteredUsers = allUsers.filter(user => {
-    if (user.id === userId) return false // Exclude current user
-    return user.username.toLowerCase().includes(userSearch.toLowerCase())
-  })
-
   const handleStartDM = async otherUserId => {
     try {
       const response = await createDM(otherUserId)
@@ -1566,59 +1558,48 @@ function Chat ({ username, userId, token, onLogout, onE2EEVerified }) {
     }
   }
 
-  const loadMessages = async (
-    room,
-    beforeMessageId = null,
-    isInitial = false
-  ) => {
-    try {
-      if (isInitial) {
-        setLoading(true)
-      }
+  const loadMessages = useCallback(
+    async (room, beforeMessageId = null, isInitial = false) => {
+      try {
+        const response = await getMessages(
+          room,
+          MESSAGES_CHUNK_SIZE,
+          beforeMessageId
+        )
 
-      const response = await getMessages(
-        room,
-        MESSAGES_CHUNK_SIZE,
-        beforeMessageId
-      )
+        // Batch decrypt all messages
+        const decryptedMessages = await batchDecryptMessages(
+          response.data.messages,
+          currentRoomData.room_type,
+          room
+        )
 
-      console.log(response.data.messages, currentRoomData.room_type, room)
+        if (isInitial) {
+          setMessages(decryptedMessages)
+        } else {
+          setMessages(prev => [...decryptedMessages, ...prev])
+        }
 
-      // Batch decrypt all messages
-      const decryptedMessages = await batchDecryptMessages(
-        response.data.messages,
-        currentRoomData.room_type,
-        room
-      )
+        setLastReadMessageId(response.data.last_read_message_id)
+        setHasMoreMessages(decryptedMessages.length === MESSAGES_CHUNK_SIZE)
 
-      if (isInitial) {
-        setMessages(decryptedMessages)
-      } else {
-        setMessages(prev => [...decryptedMessages, ...prev])
-      }
-
-      setLastReadMessageId(response.data.last_read_message_id)
-      setHasMoreMessages(decryptedMessages.length === MESSAGES_CHUNK_SIZE)
-
-      if (isInitial) {
-        await markRoomAsRead(room)
-        if (roomListRef.current) {
-          roomListRef.current.loadRooms()
+        if (isInitial) {
+          await markRoomAsRead(room)
+          if (roomListRef.current) {
+            roomListRef.current.loadRooms()
+          }
+        }
+      } catch (err) {
+        console.error('Failed to load messages:', err)
+        if (err.response?.status === 401) {
+          alert('Session expired. Please login again.')
+          localStorage.clear()
+          window.location.reload()
         }
       }
-    } catch (err) {
-      console.error('Failed to load messages:', err)
-      if (err.response?.status === 401) {
-        alert('Session expired. Please login again.')
-        localStorage.clear()
-        window.location.reload()
-      }
-    } finally {
-      if (isInitial) {
-        setLoading(false)
-      }
-    }
-  }
+    },
+    [currentRoomData]
+  )
 
   const loadMoreMessages = useCallback(
     async beforeMessageId => {
@@ -1774,7 +1755,7 @@ function Chat ({ username, userId, token, onLogout, onE2EEVerified }) {
   }
 
   const sendTypingIndicator = useCallback(
-    debounce(isTyping => {
+    debounce((isTyping, socket, currentRoom, username, userId) => {
       if (socket && currentRoom) {
         socket.emit('typing', {
           room: currentRoom,
@@ -1784,7 +1765,7 @@ function Chat ({ username, userId, token, onLogout, onE2EEVerified }) {
         })
       }
     }, 500),
-    [socket, currentRoom, username, userId]
+    []
   )
 
   const handleSendMedia = async file => {
@@ -1829,6 +1810,9 @@ function Chat ({ username, userId, token, onLogout, onE2EEVerified }) {
     if (typingTimeoutRef.current) {
       clearTimeout(typingTimeoutRef.current)
     }
+
+    sendTypingIndicator(false, socket, currentRoom, username, userId)
+
     socket.emit('typing', {
       room: currentRoom,
       username: username,
@@ -1904,10 +1888,7 @@ function Chat ({ username, userId, token, onLogout, onE2EEVerified }) {
 
       console.log('✅ Message encrypted for room:', currentRoom)
 
-      const { text, mentionedUserIds } = parseMentions(
-        plaintextMessage,
-        allUsers
-      )
+      const { mentionedUserIds } = parseMentions(plaintextMessage, allUsers)
 
       socket.emit('send_message', {
         message: encryptedContent,
@@ -2005,20 +1986,20 @@ function Chat ({ username, userId, token, onLogout, onE2EEVerified }) {
 
       // Send typing indicator (debounced)
       if (value.trim()) {
-        sendTypingIndicator(true)
+        sendTypingIndicator(true, socket, currentRoom, username, userId)
 
         if (typingTimeoutRef.current) {
           clearTimeout(typingTimeoutRef.current)
         }
 
         typingTimeoutRef.current = setTimeout(() => {
-          sendTypingIndicator(false)
+          sendTypingIndicator(false, socket, currentRoom, username, userId)
         }, 3000)
       } else {
-        sendTypingIndicator(false)
+        sendTypingIndicator(false, socket, currentRoom, username, userId)
       }
     },
-    [currentRoom, sendTypingIndicator]
+    [currentRoom, sendTypingIndicator, socket, username, userId]
   )
 
   const handleCallUser = targetUsername => {
@@ -2133,7 +2114,7 @@ function Chat ({ username, userId, token, onLogout, onE2EEVerified }) {
               ref={roomListRef}
               currentRoom={currentRoom}
               onRoomChange={handleRoomChangeMobile}
-              username={username}
+              userId={userId}
               onRoomsLoaded={setRooms}
               rooms={filteredRooms}
             />
@@ -2307,15 +2288,18 @@ function Chat ({ username, userId, token, onLogout, onE2EEVerified }) {
                       />
                       <span>{currentRoomData.display_name}</span>
                     </div>
-                    {currentRoomTyping.length > 0 && (
-                      <div className='typing-indicator-header'>
-                        {currentRoomTyping.length === 1
-                          ? `${currentRoomTyping[0]} is typing...`
-                          : currentRoomTyping.length === 2
-                          ? `${currentRoomTyping[0]} and ${currentRoomTyping[1]} are typing...`
-                          : `${currentRoomTyping.length} people are typing...`}
-                      </div>
-                    )}
+                    {currentRoomTyping.length > 0 &&
+                      (currentRoomData.room_type === 'dm' ? (
+                        'is typing...'
+                      ) : (
+                        <div className='typing-indicator-header'>
+                          {currentRoomTyping.length === 1
+                            ? `${currentRoomTyping[0]} is typing...`
+                            : currentRoomTyping.length === 2
+                            ? `${currentRoomTyping[0]} and ${currentRoomTyping[1]} are typing...`
+                            : `${currentRoomTyping.length} people are typing...`}
+                        </div>
+                      ))}
                   </div>
                 </div>
                 <div className='chat-header-actions-container'>
@@ -2457,31 +2441,7 @@ function Chat ({ username, userId, token, onLogout, onE2EEVerified }) {
           }}
         />
       )}
-      <button
-        onClick={() => {
-          console.log('=== E2EE Debug Info ===')
-          console.log('E2EE Ready:', e2eeReady)
-          console.log('Current Room:', currentRoom)
-          console.log('Room Type:', currentRoomData?.room_type)
-          console.log('Has Private Key:', !!cryptoService.keyPair?.privateKey)
-          console.log(
-            'Loaded Group Keys:',
-            Object.keys(cryptoService.groupKeys)
-          )
-          console.log(
-            'Group Key for Current Room:',
-            !!cryptoService.groupKeys[currentRoom]
-          )
-        }}
-        style={{
-          position: 'fixed',
-          bottom: '10px',
-          right: '10px',
-          zIndex: 9999
-        }}
-      >
-        🔍 Debug E2EE
-      </button>
+
       {toast && (
         <Toast
           message={toast.message}

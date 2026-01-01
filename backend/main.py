@@ -5,20 +5,14 @@ import uuid
 
 from pathlib import Path
 from datetime import datetime, timedelta, timezone
-from typing import Dict, List, Optional
+from typing import Dict, List
 import pyotp
-import io as io_module
-import base64
 
 from dotenv import load_dotenv
 
 load_dotenv()
 
-from encryption import (
-    decrypt_file,
-    encrypt_file,
-    is_encryption_enabled,
-)
+from encryption import is_encryption_enabled
 from logger import logger
 
 import socketio
@@ -26,12 +20,25 @@ import aiofiles
 
 from PIL import Image
 
-from fastapi import FastAPI, APIRouter, Depends, HTTPException, status, File, UploadFile
+from fastapi import (
+    FastAPI,
+    APIRouter,
+    Depends,
+    HTTPException,
+    status,
+    File,
+    UploadFile,
+    Request,
+)
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.middleware.trustedhost import TrustedHostMiddleware
 from fastapi.responses import FileResponse
 from fastapi.security import OAuth2PasswordRequestForm
 from fastapi.staticfiles import StaticFiles
+
+from slowapi import Limiter, _rate_limit_exceeded_handler
+from slowapi.util import get_remote_address
+from slowapi.errors import RateLimitExceeded
 
 from pydantic import BaseModel
 from sqlalchemy import select, and_, or_, func, delete
@@ -75,6 +82,7 @@ ALLOWED_HOSTS = os.getenv("ALLOWED_HOSTS").split(",")
 LOG_LEVEL = os.getenv("LOG_LEVEL", "INFO")
 VERBOSE_LOGGING = os.getenv("VERBOSE_LOGGING", "false").lower() == "true"
 
+
 # Initialize FastAPI
 api = APIRouter(prefix="/api")
 app = FastAPI(title="Chat App API")
@@ -89,9 +97,13 @@ app.add_middleware(
     CORSMiddleware,
     allow_origins=ALLOWED_ORIGINS,
     allow_credentials=True,
-    allow_methods=["*"],
-    allow_headers=["*"],
+    allow_methods=["GET", "POST", "PUT", "DELETE"],
+    allow_headers=["Authorization", "Content-Type"],
 )
+
+limiter = Limiter(key_func=get_remote_address)
+app.state.limiter = limiter
+app.add_exception_handler(RateLimitExceeded, _rate_limit_exceeded_handler)
 
 # Socket.IO setup
 sio = socketio.AsyncServer(
@@ -233,7 +245,12 @@ class TOTPEnableRequest(BaseModel):
 
 # Authentication endpoints (keeping existing ones)
 @api.post("/register", response_model=Token)
-async def register(user_data: UserCreate, session: AsyncSession = Depends(get_session)):
+@limiter.limit("3/minute")  # Limit registration attempts to prevent spam
+async def register(
+    request: Request,
+    user_data: UserCreate,
+    session: AsyncSession = Depends(get_session),
+):
     try:
         result = await session.execute(
             select(User).where(
@@ -313,7 +330,9 @@ async def register(user_data: UserCreate, session: AsyncSession = Depends(get_se
 
 
 @api.post("/token", response_model=Token)
+@limiter.limit("5/minute")
 async def login(
+    request: Request,
     form_data: OAuth2PasswordRequestForm = Depends(),
     session: AsyncSession = Depends(get_session),
 ):
@@ -418,7 +437,11 @@ async def get_encrypted_private_key(
         "has_backup": True,
         "encrypted_private_key": current_user.encrypted_private_key,
         "key_version": current_user.key_version,
-        "key_created_at": current_user.key_created_at.isoformat() if current_user.key_created_at else None,
+        "key_created_at": (
+            current_user.key_created_at.isoformat()
+            if current_user.key_created_at
+            else None
+        ),
     }
 
 
@@ -434,8 +457,7 @@ async def setup_totp(
 
     # Create TOTP URI for QR code
     totp_uri = pyotp.totp.TOTP(secret).provisioning_uri(
-        name=current_user.email,
-        issuer_name="Chat App E2EE"
+        name=current_user.email, issuer_name="Chat App E2EE"
     )
 
     # Store secret (but don't enable yet - user must verify first)
@@ -447,19 +469,23 @@ async def setup_totp(
     return {
         "secret": secret,
         "qr_uri": totp_uri,
-        "message": "Scan QR code with authenticator app and verify"
+        "message": "Scan QR code with authenticator app and verify",
     }
 
 
 @api.post("/users/me/totp/enable")
+@limiter.limit("5/minute")  # Limit TOTP enable attempts
 async def enable_totp(
+    request: Request,
     data: TOTPEnableRequest,
     current_user: User = Depends(get_current_user),
     session: AsyncSession = Depends(get_session),
 ):
     """Verify TOTP token and enable 2FA"""
     if not current_user.totp_secret:
-        raise HTTPException(status_code=400, detail="TOTP not set up. Call /totp/setup first")
+        raise HTTPException(
+            status_code=400, detail="TOTP not set up. Call /totp/setup first"
+        )
 
     # Verify token
     totp = pyotp.TOTP(current_user.totp_secret)
@@ -476,7 +502,9 @@ async def enable_totp(
 
 
 @api.post("/users/me/totp/verify")
+@limiter.limit("3/minute")
 async def verify_totp(
+    request: Request,
     data: TOTPVerifyRequest,
     current_user: User = Depends(get_current_user),
 ):
@@ -498,7 +526,7 @@ async def get_totp_status(
     """Check if user has 2FA enabled"""
     return {
         "totp_enabled": current_user.totp_enabled,
-        "has_totp_secret": bool(current_user.totp_secret)
+        "has_totp_secret": bool(current_user.totp_secret),
     }
 
 
@@ -705,7 +733,10 @@ async def get_rooms(
                     "time": (
                         last_message.timestamp.isoformat() if last_message else None
                     ),
-                    "sender": last_message.sender.username if last_message else None,
+                    "sender_id": last_message.sender.id if last_message else None,
+                    "sender_username": (
+                        last_message.sender.username if last_message else None
+                    ),
                     "status": (
                         get_message_status(last_message, current_user.id)
                         if last_message
@@ -1341,16 +1372,55 @@ async def create_dm(
 
     # Create new DM room
     dm_name = f"dm_{min(current_user.id, target_user.id)}_{max(current_user.id, target_user.id)}"
-    new_room = Room(name=dm_name, room_type="dm", created_by=current_user.id)
+    new_room = Room(
+        name=dm_name,
+        display_name=target_user.username,
+        room_type="dm",
+        created_by=current_user.id,
+    )
     session.add(new_room)
     await session.flush()
 
-    # Add both users as members
+    # Add current user as member
     session.add(RoomMember(room_id=new_room.id, user_id=current_user.id))
-    session.add(RoomMember(room_id=new_room.id, user_id=target_user.id))
-
     await session.commit()
     await session.refresh(new_room)
+
+    # Add target user as member (this will emit the necessary signals)
+    try:
+        # Add the other user to the room
+        other_member = RoomMember(room_id=new_room.id, user_id=target_user.id)
+        session.add(other_member)
+        await session.commit()
+
+        logger.info(
+            f"💬 DM created between {current_user.username} and {target_user.username}"
+        )
+
+        # Emit room key rotation signal for E2EE setup
+        await sio.emit(
+            "room_key_rotation_needed",
+            {
+                "room_name": new_room.name,
+                "new_member_id": target_user.id,
+                "new_member_username": target_user.username,
+            },
+        )
+
+        # Emit room membership changed signal
+        await sio.emit(
+            "room_membership_changed",
+            {
+                "action": "added",
+                "room_name": new_room.name,
+                "username": target_user.username,
+                "added_by": current_user.username,
+            },
+        )
+
+    except Exception as e:
+        logger.error(f"❌ Failed to add target user to DM: {e}")
+        raise HTTPException(status_code=500, detail=f"Failed to create DM: {str(e)}")
 
     return {
         "id": new_room.id,

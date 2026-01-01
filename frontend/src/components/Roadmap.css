@@ -215,3 +215,11 @@ tr:hover {
     padding: 0;
   }
 }
+
+/* Tablet adjustments */
+@media (max-width: 1024px) and (min-width: 769px) {
+  .roadmap-button {
+    padding: var(--spacing-xs);
+    font-size: var(--font-size-xs);
+  }
+}

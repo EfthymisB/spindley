@@ -5,15 +5,15 @@ import React, {
   useRef,
   useState
 } from 'react'
+
 import { getRooms, getUsers, createRoom } from '../services/api'
 import {
   AudioLines,
   BellOff,
   Check,
   Image as ImageIcon,
-  Plus,
+  PlusSquare,
   Trash2,
-  User,
   Video,
   X
 } from 'lucide-react'
@@ -24,13 +24,7 @@ import Utils from './Utils'
 
 const RoomList = forwardRef(
   (
-    {
-      currentRoom,
-      onRoomChange,
-      username,
-      onRoomsLoaded,
-      rooms: externalRooms
-    },
+    { currentRoom, onRoomChange, userId, onRoomsLoaded, rooms: externalRooms },
     ref
   ) => {
     const [rooms, setRooms] = useState([])
@@ -47,20 +41,14 @@ const RoomList = forwardRef(
     useEffect(() => {
       loadRooms()
       loadUsers()
-    }, [username])
+    }, [userId])
 
     const decryptMessagePreview = async (message, room) => {
       try {
-        let decrypted
-        if (room.room_type === 'dm') {
-          decrypted = await cryptoService.decryptMessage(message.content)
-        } else {
-          decrypted = await cryptoService.decryptGroupMessage(
-            message.content,
-            room.name
-          )
-        }
-        return decrypted
+        return await cryptoService.decryptGroupMessage(
+          message.content,
+          room.name
+        )
       } catch (error) {
         console.error('Failed to decrypt preview:', error)
         return '[Encrypted]'
@@ -111,7 +99,7 @@ const RoomList = forwardRef(
           onRoomsLoaded(response.data.rooms)
         }
 
-        // await decryptAllPreviews(roomsList)
+        await decryptAllPreviews(roomsList)
       } catch (err) {
         console.error('Failed to load rooms:', err)
         setLoading(false)
@@ -166,16 +154,6 @@ const RoomList = forwardRef(
 
     const displayRooms = externalRooms || rooms
 
-    const sortedRooms = [...displayRooms].sort((a, b) => {
-      const aTime = a.last_message_timestamp
-        ? new Date(a.last_message_timestamp)
-        : new Date(0)
-      const bTime = b.last_message_timestamp
-        ? new Date(b.last_message_timestamp)
-        : new Date(0)
-      return bTime - aTime
-    })
-
     // Expose loadRooms AND rooms data to parent
     useImperativeHandle(ref, () => ({
       updateRoomPreview,
@@ -225,167 +203,201 @@ const RoomList = forwardRef(
       return <div className='room-list-loading'>Loading chats...</div>
     }
 
+    const sortedRooms = [...displayRooms].sort((a, b) => {
+      const aTime = a.last_message_timestamp
+        ? new Date(a.last_message_timestamp)
+        : new Date(0)
+      const bTime = b.last_message_timestamp
+        ? new Date(b.last_message_timestamp)
+        : new Date(0)
+      return bTime - aTime
+    })
+
+    const sortedUsers = [...users]
+      .filter(user => user.id !== userId)
+      .sort((a, b) => {
+        // sort by online status then username
+        return b.is_online - a.is_online || a.username.localeCompare(b.username)
+      })
+
     return (
-      <div className='room-list' ref={roomsContainerRef}>
-        <div className='room-list-header'>
-          <h3>Chats</h3>
-          <div className='room-actions'>
-            <button
-              className='new-group-btn'
-              onClick={() => setShowNewGroup(!showNewGroup)}
-              title='New Group'
-            >
-              {/* <Users size={24} /> */}
-            </button>
+      <>
+        <div className='room-list' ref={roomsContainerRef}>
+          <div className='room-list-header'>
+            <h3>Chats</h3>
+            <div className='room-actions'>
+              <button
+                className='new-group-btn'
+                onClick={() => setShowNewGroup(!showNewGroup)}
+                title='Create a Room'
+              >
+                <PlusSquare size={24} />
+              </button>
+            </div>
+          </div>
+
+          <div className='rooms' ref={roomsContainerRef}>
+            {sortedRooms.length === 0 ? (
+              <div className='no-rooms'>
+                <p>No chats yet</p>
+                <p className='no-rooms-hint'>
+                  Start a conversation using the buttons above
+                </p>
+              </div>
+            ) : (
+              sortedRooms.map(room => (
+                <div
+                  key={room.id}
+                  className={`room-item ${
+                    currentRoom === room.name ? 'active' : ''
+                  } ${room.notifications_muted ? 'muted' : ''}`}
+                  onClick={() => onRoomChange(room)}
+                >
+                  <div className='room-icon-wrapper'>
+                    <div className='room-avatar'>
+                      <Avatar
+                        avatarUrl={room.avatar_url}
+                        username={room.display_name || room.name}
+                        size='medium'
+                      />
+                    </div>
+                    {room.has_online_members && (
+                      <div
+                        className='online-indicator'
+                        title='Members online'
+                      ></div>
+                    )}
+                  </div>
+
+                  <div className='room-content'>
+                    <div className='room-header'>
+                      <span className='room-name'>{room.display_name}</span>
+                      {room.last_message.time && (
+                        <span className='room-timestamp'>
+                          {Utils.formatTimestamp(room.last_message.time)}
+                        </span>
+                      )}
+                    </div>
+
+                    <div className='room-preview'>
+                      {room.last_message.content ? (
+                        <span className='preview-text'>
+                          {room.last_message.type === 'deleted'
+                            ? 'Deleted message'
+                            : room.room_type === 'group'
+                            ? `${
+                                room.last_message.sender_id === userId
+                                  ? 'You'
+                                  : room.last_message.sender_username
+                              }: ${
+                                decryptedPreviews[room.name] ||
+                                room.last_message?.preview ||
+                                ''
+                              }`
+                            : decryptedPreviews[room.name] ||
+                              room.last_message?.preview ||
+                              ''}
+                          {room.last_message.type === 'deleted' ? (
+                            <Trash2 size={18} />
+                          ) : room.last_message.type === 'voice_memo' ? (
+                            <AudioLines size={18} />
+                          ) : room.last_message.type === 'image' ? (
+                            <ImageIcon size={18} />
+                          ) : room.last_message.type === 'video' ? (
+                            <Video size={18} />
+                          ) : null}
+                        </span>
+                      ) : (
+                        <span className='preview-text empty'>
+                          No messages yet
+                        </span>
+                      )}
+                      {room.notifications_muted ? (
+                        <BellOff
+                          size={16}
+                          className='mute-indicator'
+                          style={{ verticalAlign: 'middle' }}
+                        />
+                      ) : room.unread_count > 0 ? (
+                        <span className='unread-badge'>
+                          {room.unread_count}
+                        </span>
+                      ) : (
+                        room.last_message.sender_id === userId &&
+                        Utils.getMessageReceiptIcon(room.last_message)
+                      )}
+                    </div>
+                  </div>
+                </div>
+              ))
+            )}
           </div>
         </div>
 
         {showNewGroup && (
-          <div className='new-group-panel'>
-            <div className='panel-header'>
-              <h4>New Group Chat</h4>
-              <button
-                onClick={() => setShowNewGroup(false)}
-                className='close-panel-btn'
-              >
-                <X size={16} />
-              </button>
-            </div>
-            <input
-              type='text'
-              placeholder='Group name'
-              value={groupName}
-              onChange={e => setGroupName(e.target.value)}
-              className='group-name-input'
-            />
-            <div className='user-list'>
-              {console.log(users)}
-              {users.map(user => (
-                <div
-                  key={user.id}
-                  className={`user-item-selectable ${
-                    selectedUsers.includes(user.id) ? 'selected' : ''
-                  }`}
-                  onClick={() => toggleUserSelection(user.id)}
+          <div
+            className='new-group-overlay'
+            onClick={() => setShowNewGroup(false)}
+          >
+            <div className='new-group-modal' onClick={e => e.stopPropagation()}>
+              <div className='new-group-header'>
+                <h2>New Group Chat</h2>
+                <button
+                  onClick={() => setShowNewGroup(false)}
+                  className='close-panel-btn'
                 >
-                  <User size={20} />
-                  {user.username}
-                  {selectedUsers.includes(user.id) && (
-                    <Check size={16} className='checkmark' />
-                  )}
-                </div>
-              ))}
-            </div>
-            <div className='group-actions'>
-              <button onClick={handleCreateGroup} className='create-btn'>
-                <Plus size={16} />
-                Create Group
-              </button>
-              <button
-                onClick={() => setShowNewGroup(false)}
-                className='cancel-btn'
-              >
-                Cancel
-              </button>
+                  <X size={24} />
+                </button>
+              </div>
+              <input
+                type='text'
+                placeholder='Group name'
+                value={groupName}
+                onChange={e => setGroupName(e.target.value)}
+                className='group-name-input'
+              />
+              <div className='user-list'>
+                {console.log(users)}
+                {sortedUsers.map(user => (
+                  <div
+                    key={user.id}
+                    className={`user-item-selectable ${
+                      selectedUsers.includes(user.id) ? 'selected' : ''
+                    }`}
+                    onClick={() => toggleUserSelection(user.id)}
+                  >
+                    <div className='user-avatar-wrapper'>
+                      <Avatar avatarUrl={user.avatar_url} size='medium' />
+                      {console.log(user)}
+                      {user.is_online && (
+                        <div
+                          className='online-indicator'
+                          title='User is online'
+                        ></div>
+                      )}
+                    </div>
+                    <div>{user.username}</div>
+                    {selectedUsers.includes(user.id) && (
+                      <Check size={20} className='checkmark' />
+                    )}
+                  </div>
+                ))}
+              </div>
+              <div className='group-actions'>
+                <button onClick={handleCreateGroup} className='create-btn'>
+                  Create Group
+                </button>
+                <button
+                  onClick={() => setShowNewGroup(false)}
+                  className='cancel-btn'
+                >
+                  Cancel
+                </button>
+              </div>
             </div>
           </div>
         )}
-
-        <div className='rooms' ref={roomsContainerRef}>
-          {sortedRooms.length === 0 ? (
-            <div className='no-rooms'>
-              <p>No chats yet</p>
-              <p className='no-rooms-hint'>
-                Start a conversation using the buttons above
-              </p>
-            </div>
-          ) : (
-            sortedRooms.map(room => (
-              <div
-                key={room.id}
-                className={`room-item ${
-                  currentRoom === room.name ? 'active' : ''
-                } ${room.notifications_muted ? 'muted' : ''}`}
-                onClick={() => onRoomChange(room)}
-              >
-                <div className='room-icon-wrapper'>
-                  <div className='room-avatar'>
-                    <Avatar
-                      avatarUrl={room.avatar_url}
-                      username={room.display_name || room.name}
-                      size='medium'
-                    />
-                  </div>
-                  {room.has_online_members && (
-                    <div
-                      className='online-indicator'
-                      title='Members online'
-                    ></div>
-                  )}
-                </div>
-
-                <div className='room-content'>
-                  <div className='room-header'>
-                    <span className='room-name'>{room.display_name}</span>
-                    {room.last_message.time && (
-                      <span className='room-timestamp'>
-                        {Utils.formatTimestamp(room.last_message.time)}
-                      </span>
-                    )}
-                  </div>
-
-                  <div className='room-preview'>
-                    {room.last_message.content ? (
-                      <span className='preview-text'>
-                        {room.last_message.type === 'deleted'
-                          ? 'Deleted message'
-                          : room.room_type === 'group'
-                          ? `${
-                              room.last_message.sender === username
-                                ? 'You'
-                                : room.last_message.sender
-                            }: ${
-                              decryptedPreviews[room.name] ||
-                              room.last_message?.preview ||
-                              ''
-                            }`
-                          : decryptedPreviews[room.name] ||
-                            room.last_message?.preview ||
-                            ''}
-                        {room.last_message.type === 'deleted' ? (
-                          <Trash2 size={18} />
-                        ) : room.last_message.type === 'voice_memo' ? (
-                          <AudioLines size={18} />
-                        ) : room.last_message.type === 'image' ? (
-                          <ImageIcon size={18} />
-                        ) : room.last_message.type === 'video' ? (
-                          <Video size={18} />
-                        ) : null}
-                      </span>
-                    ) : (
-                      <span className='preview-text empty'>
-                        No messages yet
-                      </span>
-                    )}
-                    {room.notifications_muted ? (
-                      <BellOff
-                        size={16}
-                        className='mute-indicator'
-                        style={{ verticalAlign: 'middle' }}
-                      />
-                    ) : room.unread_count > 0 ? (
-                      <span className='unread-badge'>{room.unread_count}</span>
-                    ) : (
-                      room.last_message.sender === username &&
-                      Utils.getMessageReceiptIcon(room.last_message)
-                    )}
-                  </div>
-                </div>
-              </div>
-            ))
-          )}
-        </div>
-      </div>
+      </>
     )
   }
 )

@@ -82,7 +82,7 @@ const ChatMessages = React.memo(
         {messages.length === 0 ? (
           <div className='no-messages'>
             <MessageCircleOff size={20} />
-            No messages yet. Start the conversation!
+            <div> No messages yet. Start the conversation!</div>
           </div>
         ) : (
           messages.map((msg, i) => (

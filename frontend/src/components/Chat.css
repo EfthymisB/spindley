@@ -35,7 +35,7 @@
 .sidebar {
   display: flex;
   flex-direction: column;
-  width: 350px;
+  width: 300px;
   background: var(--bg-sidebar);
   padding: 0.5rem;
   overflow-y: auto;
@@ -461,10 +461,14 @@
 }
 
 .no-messages {
+  display: flex;
+  flex-direction: row;
+  justify-content: center;
   text-align: center;
   color: var(--text-muted);
   padding: 2rem;
   font-style: italic;
+  gap: var(--spacing-sm);
 }
 
 /* New messages divider */
@@ -614,12 +618,16 @@
   display: flex;
   align-items: center;
   gap: 0.5rem;
-  padding: 0.5rem;
   width: fit-content;
-  margin: 0.5rem 1rem;
-  background: var(--bg-elevated);
   border-radius: 8px;
   animation: fadeIn 0.5s ease-in-out;
+  margin-top: auto;
+}
+
+.typing-indicator-header {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
 }
 
 .typing-dots {
@@ -1010,6 +1018,11 @@
 
   .message {
     max-width: 75%;
+  }
+
+  .key-backup-button {
+    padding: var(--spacing-xs);
+    font-size: var(--font-size-xs);
   }
 }
 
