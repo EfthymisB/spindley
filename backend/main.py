@@ -3,9 +3,11 @@ import mimetypes
 import os
 import uuid
 
-from pathlib import Path
+from collections import defaultdict
 from datetime import datetime, timedelta, timezone
+from pathlib import Path
 from typing import Dict, List
+
 import pyotp
 
 from dotenv import load_dotenv
@@ -46,7 +48,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
 from database import init_db, get_session
-from models import User, Message, MessageReceipt, Room, RoomMember
+from models import User, Message, MessageReceipt, Room, RoomMember, MessageReaction
 from auth import (
     get_password_hash,
     verify_password,
@@ -116,7 +118,6 @@ socket_app = socketio.ASGIApp(sio, app)
 
 # In-memory storage
 active_users: Dict[str, dict] = {}  # sid -> {username, user_id}
-online_users: set = set()
 active_calls = {}  # { roomName: { userId: { username, stream_type } } }
 user_last_message_time = {}
 
@@ -144,6 +145,13 @@ def get_message_status(msg, current_user_id):
         if receipt:
             return receipt.status
         return "delivered"
+
+
+def group_message_reactions(message_reactions):
+    grouped_reactions = defaultdict(list)
+    for reaction in message_reactions:
+        grouped_reactions[reaction.reaction_type].append(reaction.user_id)
+    return dict(grouped_reactions)
 
 
 @app.on_event("startup")
@@ -347,6 +355,10 @@ async def login(
             detail="Incorrect username or password",
             headers={"WWW-Authenticate": "Bearer"},
         )
+
+    # Update last login time
+    user.last_login = datetime.now(timezone.utc)
+    await session.commit()
 
     access_token_expires = timedelta(minutes=ACCESS_TOKEN_EXPIRE_MINUTES)
     access_token = create_access_token(
@@ -1132,6 +1144,201 @@ async def remove_user_from_room(
         raise HTTPException(status_code=500, detail=str(e))
 
 
+@api.post("/rooms/{room_name}/leave")
+async def leave_room(
+    room_name: str,
+    current_user: User = Depends(get_current_user),
+    session: AsyncSession = Depends(get_session),
+):
+    """Leave a room (any member can leave, except DM rooms)"""
+    try:
+        # Get room
+        room_result = await session.execute(select(Room).where(Room.name == room_name))
+        room = room_result.scalar_one_or_none()
+
+        if not room:
+            raise HTTPException(status_code=404, detail="Room not found")
+
+        # Check if DM room
+        if room.room_type == "dm":
+            raise HTTPException(status_code=400, detail="Cannot leave DM rooms")
+
+        # Check if user is the owner
+        if room.created_by == current_user.id:
+            raise HTTPException(
+                status_code=400,
+                detail="Room owner cannot leave. Transfer ownership or delete the room instead.",
+            )
+
+        # Remove user from room
+        result = await session.execute(
+            delete(RoomMember).where(
+                and_(
+                    RoomMember.room_id == room.id,
+                    RoomMember.user_id == current_user.id,
+                )
+            )
+        )
+
+        if result.rowcount == 0:
+            raise HTTPException(
+                status_code=400, detail="You are not a member of this room"
+            )
+
+        # Create system message
+        system_message = Message(
+            content=f"{current_user.username} left the room",
+            sender_id=current_user.id,
+            room=room_name,
+            message_type="system.member_left",
+        )
+        session.add(system_message)
+        await session.commit()
+        await session.refresh(system_message)
+        await session.refresh(system_message, ["sender"])
+
+        # Update room's last message
+        room.last_message_id = system_message.id
+        await session.commit()
+
+        logger.info(f"👋 {current_user.username} left {room_name}")
+
+        # Emit key rotation event (security)
+        await sio.emit(
+            "room_key_rotation_needed",
+            {
+                "room_name": room_name,
+                "removed_member_id": current_user.id,
+                "removed_member_username": current_user.username,
+            },
+        )
+
+        # Broadcast system message
+        await sio.emit(
+            "new_message",
+            {
+                "id": system_message.id,
+                "username": current_user.username,
+                "sender_username": current_user.username,
+                "message": system_message.content,
+                "content": system_message.content,
+                "timestamp": system_message.timestamp.isoformat(),
+                "sender_id": current_user.id,
+                "room": room_name,
+                "message_type": "system.member_left",
+                "is_edited": False,
+                "edited_at": None,
+            },
+        )
+
+        # Notify room membership changed
+        await sio.emit(
+            "room_membership_changed",
+            {
+                "action": "left",
+                "room_name": room_name,
+                "username": current_user.username,
+            },
+        )
+
+        return {"message": f"You left {room_name}"}
+
+    except HTTPException:
+        raise
+    except Exception as e:
+        logger.error(f"❌ Failed to leave room: {e}")
+        raise HTTPException(status_code=500, detail=str(e))
+
+
+@api.delete("/rooms/{room_name}")
+async def delete_room(
+    room_name: str,
+    current_user: User = Depends(get_current_user),
+    session: AsyncSession = Depends(get_session),
+):
+    """Delete a room (owner only) - removes all members and messages"""
+    try:
+        # Get room
+        room_result = await session.execute(select(Room).where(Room.name == room_name))
+        room = room_result.scalar_one_or_none()
+
+        if not room:
+            raise HTTPException(status_code=404, detail="Room not found")
+
+        # Check if DM room
+        if room.room_type == "dm":
+            raise HTTPException(status_code=400, detail="Cannot delete DM rooms")
+
+        # Check if user is the owner
+        if room.created_by != current_user.id:
+            raise HTTPException(
+                status_code=403, detail="Only room owner can delete the room"
+            )
+
+        # Get all members before deletion to notify them
+        members_result = await session.execute(
+            select(RoomMember).where(RoomMember.room_id == room.id)
+        )
+        members = members_result.scalars().all()
+
+        # Delete all message reactions for messages in this room
+        await session.execute(
+            delete(MessageReaction).where(
+                MessageReaction.message_id.in_(
+                    select(Message.id).where(Message.room == room_name)
+                )
+            )
+        )
+
+        # Delete all read receipts for messages in this room
+        await session.execute(
+            delete(ReadReceipt).where(
+                ReadReceipt.message_id.in_(
+                    select(Message.id).where(Message.room == room_name)
+                )
+            )
+        )
+
+        # Delete all message receipts for messages in this room
+        await session.execute(
+            delete(MessageReceipt).where(
+                MessageReceipt.message_id.in_(
+                    select(Message.id).where(Message.room == room_name)
+                )
+            )
+        )
+
+        # Delete all messages in the room
+        await session.execute(delete(Message).where(Message.room == room_name))
+
+        # Delete all room members
+        await session.execute(delete(RoomMember).where(RoomMember.room_id == room.id))
+
+        # Delete the room
+        await session.execute(delete(Room).where(Room.id == room.id))
+
+        await session.commit()
+
+        logger.info(f"🗑️  {current_user.username} deleted room {room_name}")
+
+        # Notify all members that room was deleted
+        await sio.emit(
+            "room_deleted",
+            {
+                "room_name": room_name,
+                "deleted_by": current_user.username,
+            },
+        )
+
+        return {"message": f"Room {room_name} has been deleted"}
+
+    except HTTPException:
+        raise
+    except Exception as e:
+        logger.error(f"❌ Failed to delete room: {e}")
+        raise HTTPException(status_code=500, detail=str(e))
+
+
 @api.get("/rooms/{room_name}/members")
 async def get_room_members(
     room_name: str,
@@ -1708,16 +1915,13 @@ async def get_activity_stats(
         )
         messages_sent_today = messages_sent_result.scalar() or 0
 
-        # Get online users count
-        online_users = len(active_users)
-
         stats = {
             "unread_messages": unread_messages,
             "unread_mentions": unread_mentions,
             "missed_calls": missed_calls,
             "active_rooms": active_rooms,
             "messages_sent_today": messages_sent_today,
-            "online_users": online_users,
+            "online_users": len(active_users),
             "total_call_time": 0,  # TODO: Implement call time tracking
         }
 
@@ -1791,50 +1995,27 @@ async def get_voice_memo(filename: str):
         raise HTTPException(status_code=500, detail="Failed to load voice memo")
 
 
-@api.get("/users")
-async def get_users(
-    current_user: User = Depends(get_current_user),
-    session: AsyncSession = Depends(get_session),
-):
-    """Get all users"""
-    try:
-        result = await session.execute(select(User))
-        users = result.scalars().all()
-
-        # Get list of online user IDs
-        online_user_ids = set(u["user_id"] for u in active_users.values())
-
-        return {
-            "users": [
-                {
-                    "id": user.id,
-                    "username": user.username,
-                    "avatar_url": user.avatar_url,
-                    "is_online": user.id in online_user_ids,  # NEW
-                }
-                for user in users
-            ]
-        }
-    except Exception as e:
-        logger.error(f"❌ Failed to get users: {e}")
-        raise HTTPException(status_code=500, detail="Failed to get users")
-
-
 @api.get("/all-users-status")
 async def get_all_users_status(
     current_user: User = Depends(get_current_user),
     session: AsyncSession = Depends(get_session),
 ):
     """Get all users with their online status"""
-    result = await session.execute(select(User))
-    all_users = result.scalars().all()
+    try:
+        result = await session.execute(select(User))
+        all_users = result.scalars().all()
+    except Exception as e:
+        logger.error(f"❌ Failed to get users: {e}")
+        raise HTTPException(status_code=500, detail="Failed to get users")
 
+    online_user_ids = set(u["user_id"] for u in active_users.values())
     return [
         {
             "id": user.id,
             "username": user.username,
-            "is_online": user.username in online_users,
+            "is_online": user.id in online_user_ids,
             "avatar_url": user.avatar_url,
+            "last_login": user.last_login.isoformat(),
         }
         for user in all_users
     ]
@@ -1854,6 +2035,7 @@ async def get_messages(
             selectinload(Message.sender),
             selectinload(Message.reply_to).selectinload(Message.sender),
             selectinload(Message.receipts),
+            selectinload(Message.reactions),
         )
         .where(Message.room == room)
         .order_by(Message.timestamp.desc())
@@ -1937,6 +2119,7 @@ async def get_messages(
                 "delivered_to": len(
                     [r for r in msg.receipts if r.status == "delivered"]
                 ),
+                "reactions": group_message_reactions(msg.reactions or []),
             }
             for msg in reversed(messages)
         ],
@@ -2090,6 +2273,167 @@ async def get_message_receipts(
     except Exception as e:
         logger.error(f"❌ Failed to get receipts: {e}")
         raise HTTPException(status_code=500, detail="Failed to get receipts")
+
+
+# ==================== MESSAGE REACTIONS ====================
+
+ALLOWED_REACTIONS = ["thumbs_up", "love", "laugh", "cry", "thumbs_down", "curious"]
+
+
+@api.post("/messages/{message_id}/reactions/{reaction_type}")
+async def add_reaction(
+    message_id: int,
+    reaction_type: str,
+    current_user: User = Depends(get_current_user),
+    session: AsyncSession = Depends(get_session),
+):
+    """Add a reaction to a message"""
+    try:
+        # Validate reaction type
+        if reaction_type not in ALLOWED_REACTIONS:
+            raise HTTPException(
+                status_code=400,
+                detail=f"Invalid reaction type. Allowed: {', '.join(ALLOWED_REACTIONS)}",
+            )
+
+        # Check if message exists
+        msg_result = await session.execute(
+            select(Message).where(Message.id == message_id)
+        )
+        msg = msg_result.scalar_one_or_none()
+
+        if not msg:
+            raise HTTPException(status_code=404, detail="Message not found")
+
+        # Check if user already reacted with this type
+        existing_reaction = await session.execute(
+            select(MessageReaction).where(
+                and_(
+                    MessageReaction.message_id == message_id,
+                    MessageReaction.user_id == current_user.id,
+                    MessageReaction.reaction_type == reaction_type,
+                )
+            )
+        )
+
+        if existing_reaction.scalar_one_or_none():
+            # Already reacted - remove the reaction (toggle behavior)
+            await session.execute(
+                delete(MessageReaction).where(
+                    and_(
+                        MessageReaction.message_id == message_id,
+                        MessageReaction.user_id == current_user.id,
+                        MessageReaction.reaction_type == reaction_type,
+                    )
+                )
+            )
+            await session.commit()
+
+            logger.info(
+                f"➖ {current_user.username} removed {reaction_type} from message {message_id}"
+            )
+
+            # Emit reaction removed event
+            await sio.emit(
+                # "reaction_removed",
+                "reaction_changed",
+                {
+                    "message_id": message_id,
+                    "user_id": current_user.id,
+                    "username": current_user.username,
+                    "reaction_type": reaction_type,
+                    "room": msg.room,
+                },
+            )
+
+            return {"action": "removed", "reaction_type": reaction_type}
+
+        # Add new reaction
+        new_reaction = MessageReaction(
+            message_id=message_id,
+            user_id=current_user.id,
+            reaction_type=reaction_type,
+        )
+        session.add(new_reaction)
+        await session.commit()
+
+        logger.info(
+            f"➕ {current_user.username} reacted {reaction_type} to message {message_id}"
+        )
+
+        # Emit reaction added event
+        await sio.emit(
+            # "reaction_added",
+            "reaction_changed",
+            {
+                "message_id": message_id,
+                "user_id": current_user.id,
+                "username": current_user.username,
+                "reaction_type": reaction_type,
+                "room": msg.room,
+            },
+        )
+
+        return {"action": "added", "reaction_type": reaction_type}
+
+    except HTTPException:
+        raise
+    except Exception as e:
+        logger.error(f"❌ Failed to add reaction: {e}")
+        raise HTTPException(status_code=500, detail=str(e))
+
+
+@api.get("/messages/{message_id}/reactions")
+async def get_reactions(
+    message_id: int,
+    current_user: User = Depends(get_current_user),
+    session: AsyncSession = Depends(get_session),
+):
+    """Get all reactions for a message"""
+    try:
+        # Check if message exists
+        msg_result = await session.execute(
+            select(Message).where(Message.id == message_id)
+        )
+        msg = msg_result.scalar_one_or_none()
+
+        if not msg:
+            raise HTTPException(status_code=404, detail="Message not found")
+
+        # Get all reactions with user info
+        reactions_result = await session.execute(
+            select(MessageReaction, User)
+            .join(User, User.id == MessageReaction.user_id)
+            .where(MessageReaction.message_id == message_id)
+            .order_by(MessageReaction.created_at.asc())
+        )
+        reactions = reactions_result.all()
+
+        # Group reactions by type
+        reactions_by_type = {}
+        for reaction, user in reactions:
+            if reaction.reaction_type not in reactions_by_type:
+                reactions_by_type[reaction.reaction_type] = []
+
+            reactions_by_type[reaction.reaction_type].append(
+                {
+                    "user_id": user.id,
+                    "username": user.username,
+                    "avatar_url": user.avatar_url,
+                    "created_at": reaction.created_at.isoformat(),
+                }
+            )
+
+        return {
+            "message_id": message_id,
+            "reactions": reactions_by_type,
+        }
+
+    except HTTPException:
+        raise
+    except Exception as e:
+        logger.error(f"❌ Failed to get reactions: {e}")
+        raise HTTPException(status_code=500, detail=str(e))
 
 
 @api.put("/messages/{message_id}")
@@ -2356,32 +2700,20 @@ async def disconnect(sid):
     user_data = active_users.pop(sid, None)
     if user_data:
         username = user_data["username"]
-        online_users.discard(username)
 
         from database import async_session_maker
 
         async with async_session_maker() as session:
-            result = await session.execute(select(User))
-            all_users = result.scalars().all()
-
-            all_users_list = [
-                {
-                    "id": user.id,
-                    "username": user.username,
-                    "is_online": user.username in online_users,
-                    "avatar_url": user.avatar_url,
-                }
-                for user in all_users
-            ]
+            all_users_list = await get_all_users_status(session=session)
 
         await sio.emit("users_updated", {"users": all_users_list})
-        logger.info(f"👋 {username} went offline ({len(online_users)} users online)")
+        logger.info(f"👋 {username} went offline ({len(active_users)} users online)")
     else:
         logger.debug(f"🔌 Client disconnected: {sid} (no user data)")
 
 
 @sio.event
-async def join_room(sid, data):
+async def user_connected(sid, data):
     username = data.get("username")
     user_id = data.get("user_id")
 
@@ -2389,33 +2721,14 @@ async def join_room(sid, data):
 
     active_users[sid] = {"username": username, "user_id": user_id}
 
-    # Check if this user is already online (reconnecting or switching rooms)
-    # Only broadcast if user wasn't already online
-    if username in online_users:
-        logger.debug(f"   ℹ️  {username} already online (switching rooms)")
-        return
-
-    online_users.add(username)
-
     # Get all users from database
     from database import async_session_maker
 
     async with async_session_maker() as session:
-        result = await session.execute(select(User))
-        all_users = result.scalars().all()
-
-        all_users_list = [
-            {
-                "id": user.id,
-                "username": user.username,
-                "is_online": user.username in online_users,
-                "avatar_url": user.avatar_url,
-            }
-            for user in all_users
-        ]
+        all_users_list = await get_all_users_status(session=session)
 
     await sio.emit("users_updated", {"users": all_users_list})
-    logger.info(f"✅ {username} came online ({len(online_users)} users online)")
+    logger.info(f"✅ {username} came online ({len(active_users)} users online)")
 
 
 @sio.event

@@ -1,6 +1,17 @@
 import React from 'react'
 import { Send, Check, CheckCheck } from 'lucide-react'
 
+// Reactions need to match the ones in the backend
+// TODO: define them ine one place that is easier to update
+const reactions = {
+  thumbs_up: '👍',
+  thumbs_down: '👎',
+  love: '❤️',
+  laugh: '😂',
+  cry: '😢',
+  curious: '🤔'
+}
+
 function formatDate (date) {
   const now = new Date()
   const isToday = date.toDateString() === now.toDateString()
@@ -95,7 +106,8 @@ const Utils = {
   formatDate,
   formatTimestamp,
   isSystemMessage,
-  getMessageReceiptIcon
+  getMessageReceiptIcon,
+  reactions
 }
 
 export default Utils

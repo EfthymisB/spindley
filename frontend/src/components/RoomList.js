@@ -6,7 +6,7 @@ import React, {
   useState
 } from 'react'
 
-import { getRooms, getUsers, createRoom } from '../services/api'
+import { getRooms, createRoom, getAllUsersStatus } from '../services/api'
 import {
   AudioLines,
   BellOff,
@@ -24,11 +24,18 @@ import Utils from './Utils'
 
 const RoomList = forwardRef(
   (
-    { currentRoom, onRoomChange, userId, onRoomsLoaded, rooms: externalRooms },
+    {
+      currentRoom,
+      onRoomChange,
+      userId,
+      onRoomsLoaded,
+      rooms: externalRooms,
+      users
+    },
     ref
   ) => {
     const [rooms, setRooms] = useState([])
-    const [users, setUsers] = useState([])
+    // const [users, setUsers] = useState([])
     const [showNewGroup, setShowNewGroup] = useState(false)
     const [selectedUsers, setSelectedUsers] = useState([])
     const [groupName, setGroupName] = useState('')
@@ -40,8 +47,7 @@ const RoomList = forwardRef(
 
     useEffect(() => {
       loadRooms()
-      loadUsers()
-    }, [userId])
+    }, [])
 
     const decryptMessagePreview = async (message, room) => {
       try {
@@ -60,7 +66,6 @@ const RoomList = forwardRef(
 
       await Promise.all(
         roomsList.map(async room => {
-          console.log(room.last_message.content)
           if (room.last_message.type === 'text') {
             try {
               decrypted[room.name] = await decryptMessagePreview(
@@ -162,15 +167,6 @@ const RoomList = forwardRef(
       getRooms: () => rooms,
       refreshRooms: loadRooms
     }))
-
-    const loadUsers = async () => {
-      try {
-        const response = await getUsers()
-        setUsers(response.data.users)
-      } catch (err) {
-        console.error('Failed to load users:', err)
-      }
-    }
 
     const handleCreateGroup = async () => {
       if (!groupName.trim() || selectedUsers.length === 0) {
@@ -357,7 +353,6 @@ const RoomList = forwardRef(
                 className='group-name-input'
               />
               <div className='user-list'>
-                {console.log(users)}
                 {sortedUsers.map(user => (
                   <div
                     key={user.id}
@@ -368,7 +363,6 @@ const RoomList = forwardRef(
                   >
                     <div className='user-avatar-wrapper'>
                       <Avatar avatarUrl={user.avatar_url} size='medium' />
-                      {console.log(user)}
                       {user.is_online && (
                         <div
                           className='online-indicator'

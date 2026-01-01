@@ -1,8 +1,8 @@
-@import './theme.css';
+@import "./theme.css";
 
 .message-actions {
   position: relative;
-  opacity: 0;
+  opacity: 1;
   transition: var(--transition-base);
 }
 
@@ -11,7 +11,17 @@
   opacity: 1;
 }
 
-.message-actions-toggle {
+.message-toggles {
+  display: flex;
+  flex-direction: row;
+}
+
+.message-actions.own-message .message-toggles {
+  flex-direction: row-reverse;
+}
+
+.message-actions-toggle,
+.message-reaction-toggle {
   background: transparent;
   border: none;
   border-radius: var(--radius-full);
@@ -23,13 +33,16 @@
   color: var(--text-secondary);
 }
 
-.message-actions-toggle:hover {
-  background: var(--bg-elevated);
+.message-actions-toggle:hover,
+.message-reaction-toggle:hover {
+  color: var(--text-primary);
+  background: none;
 }
 
-.message-actions-menu {
+.message-actions-menu,
+.message-reaction-menu {
   position: absolute;
-  bottom: 100%;
+  bottom: calc(100% + var(--spacing-sm));
   right: 50%;
   transform: translateX(100%);
   align-items: center;
@@ -42,14 +55,15 @@
   margin-top: var(--spacing-xs);
 }
 
-.message-actions-menu.own-message {
-  flex-direction: row-reverse;
+.message-actions-menu.own-message,
+.message-reaction-menu.own-message {
   right: unset;
   left: 50%;
   transform: translateX(-100%);
 }
 
-.message-actions-menu button {
+.message-actions-menu button,
+.message-reaction-menu button {
   display: flex;
   align-items: center;
   gap: var(--spacing-sm);
@@ -74,6 +88,21 @@
 
 .message-actions-menu button:last-child {
   border-radius: 0 0 var(--radius-lg) var(--radius-lg);
+}
+
+/* reactions menu */
+
+.message-reactions-container {
+  display: flex;
+  align-items: center;
+}
+
+.message-reaction-menu button {
+  font-size: var(--font-size-lg);
+}
+
+.message-reaction-menu button:hover {
+  scale: 1.2;
 }
 
 /* Reply preview in input area */

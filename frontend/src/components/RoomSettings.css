@@ -672,3 +672,53 @@ input:checked + .toggle-slider:before {
     flex: 1;
   }
 }
+
+/* Room Actions Section */
+.room-actions-section {
+  margin-top: var(--spacing-xl);
+  padding-top: var(--spacing-xl);
+  border-top: 1px solid var(--border-default);
+}
+
+.room-actions-section h3 {
+  font-size: var(--font-size-base);
+  font-weight: var(--font-weight-semibold);
+  color: var(--text-primary);
+  margin: 0 0 var(--spacing-md) 0;
+}
+
+.leave-room-btn,
+.delete-room-btn {
+  display: flex;
+  align-items: center;
+  gap: var(--spacing-sm);
+  padding: var(--spacing-md) var(--spacing-lg);
+  border: none;
+  border-radius: var(--radius-md);
+  cursor: pointer;
+  font-weight: var(--font-weight-semibold);
+  font-size: var(--font-size-sm);
+  transition: var(--transition-base);
+  width: 100%;
+  justify-content: center;
+}
+
+.leave-room-btn {
+  background: var(--warning);
+  color: var(--text-light-primary);
+}
+
+.leave-room-btn:hover {
+  background: var(--warning-hover, #f59e0b);
+  transform: translateY(-1px);
+}
+
+.delete-room-btn {
+  background: var(--danger);
+  color: white;
+}
+
+.delete-room-btn:hover {
+  background: var(--danger-hover, #c53030);
+  transform: translateY(-1px);
+}

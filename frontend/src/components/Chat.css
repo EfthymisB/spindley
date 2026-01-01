@@ -90,7 +90,7 @@
   background: var(--text-secondary);
 }
 
-.user-item {
+.online-users .user-item {
   display: flex;
   /* justify-content: space-between; */
   align-items: center;
@@ -217,6 +217,10 @@
   color: var(--text-primary);
 }
 
+.message.with-reactions {
+  margin-bottom: var(--spacing-md);
+}
+
 .message-container:hover {
   background: var(--bg-sidebar);
 }
@@ -333,10 +337,12 @@
   max-width: 100%;
   font-size: 0.9rem;
   padding: 0.25rem 0.5rem;
+  position: relative;
 }
 
 .message-content {
   word-wrap: break-word;
+  position: relative;
 }
 
 .system-message-content {
@@ -363,6 +369,46 @@
 
 .system-message-content.name_changed {
   color: hsl(194, 46%, 65%);
+}
+
+/* Reactions */
+
+.message-reactions {
+  display: flex;
+  /* flex-wrap: wrap; */
+  gap: var(--spacing-xs);
+  position: absolute;
+  bottom: calc(-1 * var(--spacing-xl));
+  z-index: 1;
+  right: calc(-1 * var(--spacing-lg));
+  align-items: center;
+  cursor: pointer;
+}
+
+.message-reactions.own-message {
+  left: -20px;
+}
+
+.message-reactions .reaction {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--spacing-xs);
+  background: var(--bg-accent);
+  border: 1px solid var(--border-light-strong);
+  border-radius: 12px;
+  padding: 2px 6px;
+  font-size: 13px;
+  white-space: nowrap;
+  transition: all var(--transition-base);
+}
+
+.message-reactions .reaction.reacted {
+  border-color: var(--border-accent);
+}
+
+.message-reactions .reaction:hover {
+  border-color: var(--border-accent);
+  scale: 1.1;
 }
 
 .system-message-call {

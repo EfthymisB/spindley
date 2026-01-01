@@ -52,6 +52,7 @@ class User(Base):
     created_at = Column(
         DateTime(timezone=True), default=lambda: datetime.now(timezone.utc)
     )
+    last_login = Column(DateTime(timezone=True), nullable=True)
     avatar_url = Column(String(255), nullable=True)
     is_admin = Column(Boolean, default=False)
     reset_token = Column(String(100), nullable=True)
@@ -60,8 +61,8 @@ class User(Base):
     read_receipts = relationship("ReadReceipt", back_populates="user")
     public_key = Column(Text, nullable=True)
 
-    # E2EE Key Recovery
-    encrypted_private_key = Column(Text, nullable=True)  # Private key encrypted with master key
+    # E2EE Key Recovery (Private key encrypted with master key)
+    encrypted_private_key = Column(Text, nullable=True)
     key_version = Column(Integer, default=1)  # For future key rotation
     key_created_at = Column(DateTime(timezone=True), nullable=True)
 
@@ -81,7 +82,7 @@ class Message(Base):
     )
     # 'text', 'voice_memo', 'image', 'video'
     message_type = Column(String(50), default="text")
-    encryption_version = Column(Integer, default=1)  # ← NEW: 1 = E2EE
+    encryption_version = Column(Integer, default=1)
 
     # Media fields
     voice_memo_url = Column(String(255), nullable=True)
@@ -109,6 +110,9 @@ class Message(Base):
     receipts = relationship(
         "MessageReceipt", back_populates="message", cascade="all, delete-orphan"
     )
+    reactions = relationship(
+        "MessageReaction", back_populates="message", cascade="all, delete-orphan"
+    )
 
 
 class ReadReceipt(Base):
@@ -117,7 +121,9 @@ class ReadReceipt(Base):
     __tablename__ = "read_receipts"
     id = Column(Integer, primary_key=True, index=True)
     user_id = Column(Integer, ForeignKey("users.id"), nullable=False)
-    message_id = Column(Integer, ForeignKey("messages.id"), nullable=False)
+    message_id = Column(
+        Integer, ForeignKey("messages.id", ondelete="CASCADE"), nullable=False
+    )
     read_at = Column(
         DateTime(timezone=True), default=lambda: datetime.now(timezone.utc)
     )
@@ -170,3 +176,32 @@ class RoomMember(Base):
 
     room = relationship("Room", back_populates="members")
     user = relationship("User")
+
+
+class MessageReaction(Base):
+    """Track reactions to messages"""
+
+    __tablename__ = "message_reactions"
+    id = Column(Integer, primary_key=True, index=True)
+    message_id = Column(
+        Integer,
+        ForeignKey("messages.id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    )
+    user_id = Column(Integer, ForeignKey("users.id"), nullable=False, index=True)
+    reaction_type = Column(String(50), nullable=False)
+    created_at = Column(
+        DateTime(timezone=True), default=lambda: datetime.now(timezone.utc)
+    )
+
+    # Relationships
+    message = relationship("Message", back_populates="reactions")
+    user = relationship("User")
+
+    # Unique constraint: one reaction type per user per message
+    __table_args__ = (
+        UniqueConstraint(
+            "message_id", "user_id", "reaction_type", name="uix_message_user_reaction"
+        ),
+    )

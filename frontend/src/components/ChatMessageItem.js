@@ -104,18 +104,20 @@ const ChatMessageItem = React.memo(
             </div>
           ) : null}
 
+          {/* <div className='message-and-reactions'> */}
           <div
             className={[
               'message',
               msg.sender_id === userId && 'own-message',
               getMessagePosition(messages, index),
-              msg.message_type === 'deleted' && 'deleted-message'
+              msg.message_type === 'deleted' && 'deleted-message',
+              msg.reactions?.length > 0 ? 'with-reactions' : ''
             ]
               .filter(Boolean)
               .join(' ')}
             id={`message-${msg.id}`}
           >
-            <div className='message-content'>
+            <div className={'message-content'}>
               {/* Message is a reply to another message */}
               {msg.reply_to && msg.message_type !== 'deleted' && (
                 <div
@@ -155,6 +157,7 @@ const ChatMessageItem = React.memo(
                   </div>
                 </div>
               )}
+
               {/* Message content rendering */}
               {msg.message_type === 'deleted' ? (
                 <div className='deleted-message-content'>
@@ -203,6 +206,32 @@ const ChatMessageItem = React.memo(
                     .map(user => user.username)}
                 />
               )}
+              {/* Message reactions */}
+              {console.log(msg)}
+              {msg.message_type !== 'deleted' &&
+                Object.keys(msg.reactions ?? {}).length > 0 && (
+                  <div
+                    className={`message-reactions ${
+                      msg.sender_id === userId ? 'own-message' : ''
+                    }`}
+                  >
+                    {Object.entries(msg.reactions).map(
+                      ([reaction_type, user_ids]) => (
+                        <div
+                          className={`reaction ${
+                            user_ids.includes(userId) ? 'reacted' : ''
+                          }`}
+                          key={reaction_type}
+                          title={reaction_type.replaceAll('_', ' ')}
+                          // onClick={() => onReactionClick(reaction_type)}
+                        >
+                          <span>{Utils.reactions[reaction_type]}</span>
+                          <span>{user_ids.length}</span>
+                        </div>
+                      )
+                    )}
+                  </div>
+                )}
             </div>
           </div>
 

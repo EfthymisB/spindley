@@ -7,7 +7,9 @@ import {
   Camera,
   Clock,
   Edit2,
-  Check
+  Check,
+  LogOut,
+  Trash2
 } from 'lucide-react'
 import {
   addUserToRoom,
@@ -16,7 +18,9 @@ import {
   removeUserFromRoom,
   updateRoomDisplayName,
   updateRoomSettings,
-  uploadRoomAvatar
+  uploadRoomAvatar,
+  leaveRoom,
+  deleteRoom
 } from '../services/api'
 import Avatar from './Avatar'
 import './RoomSettings.css'
@@ -259,6 +263,57 @@ function RoomSettings ({
       handleDisplayNameSave()
     } else if (e.key === 'Escape') {
       handleDisplayNameCancel()
+    }
+  }
+
+  const handleLeaveRoom = async () => {
+    if (!window.confirm(`Are you sure you want to leave ${roomData.display_name || roomData.name}?`)) {
+      return
+    }
+
+    try {
+      await leaveRoom(roomData.name)
+      setToast({
+        message: `Left ${roomData.display_name || roomData.name}`,
+        type: 'success'
+      })
+      onClose()
+      // Refresh will happen via socket event
+    } catch (err) {
+      console.error('Failed to leave room:', err)
+      setToast({
+        message: err.response?.data?.detail || 'Failed to leave room',
+        type: 'error'
+      })
+    }
+  }
+
+  const handleDeleteRoom = async () => {
+    if (!window.confirm(
+      `Are you sure you want to DELETE ${roomData.display_name || roomData.name}? This will remove all messages and members. This action cannot be undone!`
+    )) {
+      return
+    }
+
+    // Double confirmation for delete
+    if (!window.confirm('This is permanent! Are you absolutely sure?')) {
+      return
+    }
+
+    try {
+      await deleteRoom(roomData.name)
+      setToast({
+        message: `Deleted ${roomData.display_name || roomData.name}`,
+        type: 'success'
+      })
+      onClose()
+      // Refresh will happen via socket event
+    } catch (err) {
+      console.error('Failed to delete room:', err)
+      setToast({
+        message: err.response?.data?.detail || 'Failed to delete room',
+        type: 'error'
+      })
     }
   }
 
@@ -565,6 +620,31 @@ function RoomSettings ({
               )}
             </>
           )}
+
+          {/* Leave/Delete Room Actions */}
+          <div className='room-actions-section'>
+            <h3>Room Actions</h3>
+
+            {!isOwner && (
+              <button
+                className='leave-room-btn'
+                onClick={handleLeaveRoom}
+              >
+                <LogOut size={16} />
+                Leave Room
+              </button>
+            )}
+
+            {isOwner && (
+              <button
+                className='delete-room-btn'
+                onClick={handleDeleteRoom}
+              >
+                <Trash2 size={16} />
+                Delete Room
+              </button>
+            )}
+          </div>
         </div>
       </div>
     </div>

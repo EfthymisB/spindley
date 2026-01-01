@@ -12,7 +12,7 @@ const api = axios.create({
 // This allows API calls during E2EE setup without persisting to storage
 let currentSessionToken = null
 
-export const setSessionToken = (token) => {
+export const setSessionToken = token => {
   currentSessionToken = token
 }
 
@@ -219,6 +219,24 @@ export const verifyTOTP = token => {
 
 export const getTOTPStatus = () => {
   return api.get('/users/me/totp/status')
+}
+
+// Room management
+export const leaveRoom = roomName => {
+  return api.post(`/rooms/${roomName}/leave`)
+}
+
+export const deleteRoom = roomName => {
+  return api.delete(`/rooms/${roomName}`)
+}
+
+// Message reactions
+export const addMessageReaction = (messageId, reactionType) => {
+  return api.post(`/messages/${messageId}/reactions/${reactionType}`)
+}
+
+export const getMessageReactions = messageId => {
+  return api.get(`/messages/${messageId}/reactions`)
 }
 
 export default api

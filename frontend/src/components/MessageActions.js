@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useRef } from 'react'
 import {
   Clock,
+  SmilePlus,
   MoreVertical,
   Pencil,
   PencilOff,
@@ -8,9 +9,13 @@ import {
   Trash2
 } from 'lucide-react'
 import './MessageActions.css'
+import Utils from './Utils'
+
+import { addMessageReaction, getMessageReactions } from '../services/api'
 
 function MessageActions ({ message, currentUserId, onEdit, onReply, onDelete }) {
-  const [showMenu, setShowMenu] = useState(false)
+  const [showActionsMenu, setShowActionsMenu] = useState(false)
+  const [showReactionsMenu, setShowReactionsMenu] = useState(false)
   const [canEdit, setCanEdit] = useState(false)
   const [timeRemaining, setTimeRemaining] = useState(null)
   const wrapperRef = useRef(null)
@@ -56,13 +61,15 @@ function MessageActions ({ message, currentUserId, onEdit, onReply, onDelete }) 
   useEffect(() => {
     function handleClickOutside (e) {
       if (wrapperRef.current && !wrapperRef.current.contains(e.target)) {
-        setShowMenu(false)
+        setShowActionsMenu(false)
+        setShowReactionsMenu(false)
       }
     }
 
     function handleKeyDown (e) {
       if (e.key === 'Escape') {
-        setShowMenu(false)
+        setShowActionsMenu(false)
+        setShowReactionsMenu(false)
       }
     }
 
@@ -74,6 +81,29 @@ function MessageActions ({ message, currentUserId, onEdit, onReply, onDelete }) 
     }
   }, [])
 
+  const handleActionsClick = () => {
+    setShowActionsMenu(!showActionsMenu)
+    if (!showActionsMenu) {
+      setShowReactionsMenu(false)
+    }
+  }
+
+  const handleReactionsClick = () => {
+    setShowReactionsMenu(!showReactionsMenu)
+    if (!showReactionsMenu) {
+      setShowActionsMenu(false)
+    }
+  }
+
+  const handleReactToMessage = async emoji_name => {
+    try {
+      await addMessageReaction(message.id, emoji_name)
+    } catch (err) {
+      console.error('Failed to add reaction to message:', err)
+      alert(err.response?.data?.detail || 'Failed to delete message')
+    }
+  }
+
   const isOwnMessage = message.sender_id === currentUserId
   const canDelete =
     isOwnMessage &&
@@ -83,21 +113,35 @@ function MessageActions ({ message, currentUserId, onEdit, onReply, onDelete }) 
   return (
     <div
       ref={wrapperRef}
-      className={`message-actions ${showMenu ? 'menu-open' : ''} ${
+      className={`message-actions ${showActionsMenu ? 'menu-open' : ''} ${
         isOwnMessage ? 'own-message' : ''
       }`}
     >
-      <button
-        className='message-actions-toggle'
-        onClick={e => {
-          e.stopPropagation()
-          setShowMenu(!showMenu)
-        }}
-      >
-        <MoreVertical size={18} />
-      </button>
+      <div className='message-toggles'>
+        <button
+          className='message-actions-toggle'
+          onClick={e => {
+            e.stopPropagation()
+            handleActionsClick()
+          }}
+          title='Message actions'
+        >
+          <MoreVertical size={18} />
+        </button>
 
-      {showMenu && (
+        <button
+          className='message-reaction-toggle'
+          onClick={e => {
+            e.stopPropagation()
+            handleReactionsClick()
+          }}
+          title='React to message'
+        >
+          <SmilePlus size={18} />
+        </button>
+      </div>
+
+      {showActionsMenu && (
         <div
           className={`message-actions-menu ${
             isOwnMessage ? 'own-message' : ''
@@ -106,7 +150,7 @@ function MessageActions ({ message, currentUserId, onEdit, onReply, onDelete }) 
           <button
             onClick={() => {
               onReply(message)
-              setShowMenu(false)
+              setShowActionsMenu(false)
             }}
           >
             <Reply size={14} /> Reply
@@ -115,7 +159,7 @@ function MessageActions ({ message, currentUserId, onEdit, onReply, onDelete }) 
             <button
               onClick={() => {
                 onEdit(message)
-                setShowMenu(false)
+                setShowActionsMenu(false)
               }}
             >
               <Pencil size={14} /> Edit
@@ -136,13 +180,35 @@ function MessageActions ({ message, currentUserId, onEdit, onReply, onDelete }) 
             <button
               onClick={() => {
                 onDelete(message)
-                setShowMenu(false)
+                setShowActionsMenu(false)
               }}
               className='delete-button'
             >
               <Trash2 size={14} /> Delete
             </button>
           )}
+        </div>
+      )}
+
+      {showReactionsMenu && (
+        <div
+          className={`message-reaction-menu ${
+            isOwnMessage ? 'own-message' : ''
+          }`}
+        >
+          <div className='message-reactions-container'>
+            {Object.entries(Utils.reactions).map(([emoji_name, emoji]) => (
+              <button
+                key={emoji_name}
+                onClick={() => {
+                  handleReactToMessage(emoji_name)
+                  setShowReactionsMenu(false)
+                }}
+              >
+                {emoji}
+              </button>
+            ))}
+          </div>
         </div>
       )}
     </div>
