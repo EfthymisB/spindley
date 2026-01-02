@@ -4,8 +4,10 @@ import {
   Camera,
   CameraOff,
   Headset,
+  Maximize2,
   Mic,
   MicOff,
+  Minimize2,
   PhoneOff,
   Settings,
   Users,
@@ -29,15 +31,27 @@ function GroupVideoCall ({ socket, username, userId, roomName }) {
   const [participantCount, setParticipantCount] = useState(0)
   const [showSettings, setShowSettings] = useState(false)
   const [videoQuality, setVideoQuality] = useState('auto')
+  const [pipMode, setPipMode] = useState(false)
+  const [callRoomName, setCallRoomName] = useState(null)
 
   const localStreamRef = useRef(null)
   const localVideoRef = useRef(null)
   const peersRef = useRef({})
+  const pipWindowRef = useRef(null)
+  const dragStateRef = useRef({ isDragging: false, offsetX: 0, offsetY: 0 })
 
   useEffect(() => {
     const optimal = detectOptimalQuality()
     console.log('🎯 Detected optimal quality:', optimal)
   }, [])
+
+  // Auto-switch to PiP mode when room changes while in a call
+  useEffect(() => {
+    if (inCall && callRoomName && roomName !== callRoomName && !pipMode) {
+      console.log('⚠️ Room changed while in call, switching to PiP mode')
+      setPipMode(true)
+    }
+  }, [roomName, callRoomName, inCall, pipMode])
 
   useEffect(() => {
     if (localStreamRef.current && localVideoRef.current) {
@@ -71,42 +85,6 @@ function GroupVideoCall ({ socket, username, userId, roomName }) {
 
       const peer = createPeer(data.userId, null, localStreamRef.current)
 
-      // const peer = new Peer({
-      //   initiator: true,
-      //   trickle: false,
-      //   stream: localStreamRef.current,
-      //   config: {
-      //     iceServers: [
-      //       { urls: 'stun:stun.l.google.com:19302' },
-      //       { urls: 'stun:stun1.l.google.com:19302' }
-      //     ]
-      //   }
-      // })
-
-      // peer.on('signal', signal => {
-      //   console.log('Sending signal to', data.username)
-      //   socket.emit('send_call_signal', {
-      //     targetUserId: data.userId,
-      //     signal,
-      //     userId
-      //   })
-      // })
-
-      // peer.on('stream', remoteStream => {
-      //   console.log('📺 Received stream from:', data.username)
-
-      //   peersRef.current[data.userId] = {
-      //     peer,
-      //     stream: remoteStream,
-      //     username: data.username
-      //   }
-      //   setPeers({ ...peersRef.current })
-      // })
-
-      // peer.on('error', err => {
-      //   console.error('Peer error with', data.username, err)
-      // })
-
       peersRef.current[data.userId] = {
         peer,
         stream: null,
@@ -134,40 +112,6 @@ function GroupVideoCall ({ socket, username, userId, roomName }) {
         }
 
         const peer = createPeer(fromUserId, signal, localStreamRef.current)
-
-        // const peer = new Peer({
-        //   initiator: false,
-        //   trickle: false,
-        //   stream: localStreamRef.current,
-        //   config: {
-        //     iceServers: [
-        //       { urls: 'stun:stun.l.google.com:19302' },
-        //       { urls: 'stun:stun1.l.google.com:19302' }
-        //     ]
-        //   }
-        // })
-
-        // peer.on('signal', returnSignal => {
-        //   console.log('Sending return signal to', fromUserId)
-        //   socket.emit('send_call_signal', {
-        //     targetUserId: fromUserId,
-        //     signal: returnSignal,
-        //     userId
-        //   })
-        // })
-
-        // peer.on('stream', remoteStream => {
-        //   console.log('📺 Received stream from userId:', fromUserId)
-
-        //   peersRef.current[fromUserId].stream = remoteStream
-        //   setPeers({ ...peersRef.current })
-        // })
-
-        // peer.on('error', err => {
-        //   console.error('Peer error:', err)
-        // })
-
-        // peer.signal(signal)
 
         peersRef.current[fromUserId] = {
           peer,
@@ -281,6 +225,7 @@ function GroupVideoCall ({ socket, username, userId, roomName }) {
 
       localStreamRef.current = stream
       setInCall(true)
+      setCallRoomName(roomName)
 
       console.log('📡 Emitting join_call')
       socket.emit('join_call', {
@@ -325,9 +270,11 @@ function GroupVideoCall ({ socket, username, userId, roomName }) {
     peersRef.current = {}
     setPeers({})
     setInCall(false)
+    setPipMode(false)
 
-    // Notify server
-    socket.emit('leave_call', { roomName, userId })
+    // Notify server using the room where the call was started
+    socket.emit('leave_call', { roomName: callRoomName || roomName, userId })
+    setCallRoomName(null)
   }
 
   const toggleAudio = () => {
@@ -351,6 +298,99 @@ function GroupVideoCall ({ socket, username, userId, roomName }) {
       }
     }
   }
+
+  const togglePipMode = () => {
+    const newPipMode = !pipMode
+    setPipMode(newPipMode)
+
+    // When exiting PiP mode, reset position to fullscreen
+    if (!newPipMode && pipWindowRef.current) {
+      pipWindowRef.current.style.top = '0'
+      pipWindowRef.current.style.left = '0'
+      pipWindowRef.current.style.right = '0'
+      pipWindowRef.current.style.bottom = '0'
+      pipWindowRef.current.style.transform = 'none'
+    }
+  }
+
+  // Drag functionality for PiP mode
+  const handleMouseDown = e => {
+    if (!pipMode) return
+
+    // Don't drag if clicking on buttons or interactive elements
+    if (
+      e.target.closest(
+        '.pip-toggle-btn, .control-btn, .end-call-btn, .quality-control-in-call, button, video'
+      )
+    ) {
+      return
+    }
+
+    // Don't drag if clicking on the resize handle area (bottom-right 15px)
+    const rect = pipWindowRef.current.getBoundingClientRect()
+    const clickX = e.clientX - rect.left
+    const clickY = e.clientY - rect.top
+    const isResizeArea = clickX > rect.width - 15 && clickY > rect.height - 15
+
+    if (isResizeArea) {
+      return
+    }
+
+    dragStateRef.current = {
+      isDragging: true,
+      offsetX: e.clientX - rect.left,
+      offsetY: e.clientY - rect.top
+    }
+
+    e.preventDefault()
+  }
+
+  useEffect(() => {
+    let rafId = null
+
+    const handleMouseMove = e => {
+      if (!dragStateRef.current.isDragging || !pipMode) return
+
+      // Cancel any pending animation frame
+      if (rafId) {
+        cancelAnimationFrame(rafId)
+      }
+
+      // Use requestAnimationFrame for smoother updates
+      rafId = requestAnimationFrame(() => {
+        const x = e.clientX - dragStateRef.current.offsetX
+        const y = e.clientY - dragStateRef.current.offsetY
+
+        if (pipWindowRef.current) {
+          // Remove right/bottom auto positioning
+          pipWindowRef.current.style.right = 'auto'
+          pipWindowRef.current.style.bottom = 'auto'
+          pipWindowRef.current.style.left = `${x}px`
+          pipWindowRef.current.style.top = `${y}px`
+        }
+      })
+    }
+
+    const handleMouseUp = () => {
+      dragStateRef.current.isDragging = false
+      if (rafId) {
+        cancelAnimationFrame(rafId)
+      }
+    }
+
+    if (pipMode) {
+      document.addEventListener('mousemove', handleMouseMove)
+      document.addEventListener('mouseup', handleMouseUp)
+
+      return () => {
+        document.removeEventListener('mousemove', handleMouseMove)
+        document.removeEventListener('mouseup', handleMouseUp)
+        if (rafId) {
+          cancelAnimationFrame(rafId)
+        }
+      }
+    }
+  }, [pipMode])
 
   const changeVideoQuality = async newQuality => {
     setVideoQuality(newQuality)
@@ -466,7 +506,20 @@ function GroupVideoCall ({ socket, username, userId, roomName }) {
           </div>
         </div>
       ) : (
-        <div className='call-interface'>
+        <div
+          ref={pipWindowRef}
+          className={`call-interface ${pipMode ? 'pip-mode' : ''}`}
+          onMouseDown={handleMouseDown}
+        >
+          {/* PiP Toggle Button */}
+          <button
+            className='pip-toggle-btn'
+            onClick={togglePipMode}
+            title={pipMode ? 'Expand call' : 'Minimize to corner'}
+          >
+            {pipMode ? <Maximize2 size={20} /> : <Minimize2 size={20} />}
+          </button>
+
           <div className='video-grid'>
             {/* Local video */}
             <div className='video-container local'>
@@ -557,6 +610,7 @@ function GroupVideoCall ({ socket, username, userId, roomName }) {
           <div className='call-info'>
             <Users size={16} />
             {Object.keys(peers).length + 1} in call
+            {roomName !== callRoomName && <span> • in {callRoomName}</span>}
             <span className='quality-indicator'>
               • {VIDEO_QUALITY_PRESETS[videoQuality].label.split(' - ')[0]}
             </span>

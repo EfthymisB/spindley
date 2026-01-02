@@ -1,15 +1,19 @@
-import React, { useState, useRef } from 'react'
+import React, { useState, useRef, useEffect } from 'react'
 import { Play, Pause, AudioLines } from 'lucide-react'
 import './VoiceMemoRecorder.css'
+import cryptoService from '../services/crypto'
 
 function VoiceMemoPlayer ({
   voiceMemoUrl,
   duration,
   isOwnMessage,
-  isReply = false
+  isReply = false,
+  roomName
 }) {
   const [isPlaying, setIsPlaying] = useState(false)
   const [currentTime, setCurrentTime] = useState(0)
+  const [decryptedUrl, setDecryptedUrl] = useState(null)
+  const [isDecrypting, setIsDecrypting] = useState(false)
   const audioRef = useRef(null)
 
   const togglePlayback = () => {
@@ -40,10 +44,53 @@ function VoiceMemoPlayer ({
     return `${mins}:${secs.toString().padStart(2, '0')}`
   }
 
-  // Determine API URL based on environment
+  // Decrypt voice memo on mount
+  useEffect(() => {
+    const decryptAudio = async () => {
+      if (!voiceMemoUrl || !roomName || isReply) return
+
+      setIsDecrypting(true)
+      try {
+        // Determine API URL based on environment
+        const isDevelopment = window.location.hostname === 'localhost'
+        const apiBaseUrl = isDevelopment ? 'http://localhost:8000' : ''
+        const fullAudioUrl = `${apiBaseUrl}${voiceMemoUrl}`
+
+        // Fetch encrypted audio
+        const response = await fetch(fullAudioUrl)
+        const encryptedBlob = await response.blob()
+
+        // Decrypt using room key
+        const decryptedBlob = await cryptoService.decryptBlob(
+          encryptedBlob,
+          roomName,
+          'audio/webm'
+        )
+
+        // Create object URL for decrypted audio
+        const url = URL.createObjectURL(decryptedBlob)
+        setDecryptedUrl(url)
+      } catch (error) {
+        console.error('Failed to decrypt voice memo:', error)
+      } finally {
+        setIsDecrypting(false)
+      }
+    }
+
+    decryptAudio()
+
+    // Cleanup object URL on unmount
+    return () => {
+      if (decryptedUrl) {
+        URL.revokeObjectURL(decryptedUrl)
+      }
+    }
+  }, [voiceMemoUrl, roomName, isReply])
+
+  // Determine API URL based on environment (for replies only)
   const isDevelopment = window.location.hostname === 'localhost'
   const apiBaseUrl = isDevelopment ? 'http://localhost:8000' : ''
-  const fullAudioUrl = `${apiBaseUrl}${voiceMemoUrl}`
+  const fullAudioUrl = isReply ? `${apiBaseUrl}${voiceMemoUrl}` : decryptedUrl
 
   return (
     <div className={`voice-memo-message ${isOwnMessage ? 'own-message' : ''}`}>

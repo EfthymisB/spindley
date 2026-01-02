@@ -2,7 +2,7 @@ import React, { useRef } from 'react'
 import { Camera } from 'lucide-react'
 import './AvatarUpload.css'
 
-function AvatarUpload ({ currentAvatarUrl, username, onUpload }) {
+function AvatarUpload ({ currentAvatarUrl, username, onUpload, setToast }) {
   const fileInputRef = useRef(null)
 
   const handleFileSelect = async e => {
@@ -11,13 +11,21 @@ function AvatarUpload ({ currentAvatarUrl, username, onUpload }) {
 
     // Validate file type
     if (!file.type.startsWith('image/')) {
-      alert('Please select an image file')
+      setToast({
+        message: 'Please select an image file',
+        type: 'warning'
+      })
+
       return
     }
 
     // Validate file size (max 5MB)
     if (file.size > 5 * 1024 * 1024) {
-      alert('Image must be less than 5MB')
+      setToast({
+        message: 'Image must be less than 5MB',
+        type: 'warning'
+      })
+
       return
     }
 
@@ -25,7 +33,11 @@ function AvatarUpload ({ currentAvatarUrl, username, onUpload }) {
       await onUpload(file)
     } catch (err) {
       console.error('Failed to upload avatar:', err)
-      alert('Failed to upload avatar')
+
+      setToast({
+        message: 'Failed to upload avatar',
+        type: 'error'
+      })
     }
 
     // Reset input

@@ -232,9 +232,39 @@ roadmap:
         fixed: true
         time: "02:18"
 
+  - date: "Dec 31 2025"
+    items:
+      - feature: "Added E2EE Setup Modal with progress bar when initializing room encryption"
+        completed: true
+        time: "12:48"
+      - feature: "**24-Word Recovery Phrase System** - BIP39-based recovery for E2EE private keys"
+        completed: true
+        time: "12:48"
+      - feature: "**Cloud Key Backup** - Encrypted private keys stored on server (encrypted with recovery phrase)"
+        completed: true
+        time: "12:48"
+      - feature: "**TOTP 2FA** - Time-based One-Time Password two-factor authentication with QR code setup"
+        completed: true
+        time: "12:48"
+      - feature: "**Automated Recovery Setup** - Mandatory recovery phrase and optional 2FA during registration"
+        completed: true
+        time: "12:48"
+      - feature: "**Cross-Device Key Recovery** - Login from new device automatically recovers keys with phrase"
+        completed: true
+        time: "12:48"
+    bugfixes:
+      - bug: "Key rotation failed when owner hadn't loaded room keys yet - now owner always handles rotation"
+        fixed:
+        time: "12:32"
+      - bug: "Group keys not extractable for backup export - fixed all importKey calls to set extractable: true"
+        fixed: true
+        time: "12:32"
+      - bug: "Key backup export/import failed due to salt mismatch - salt now generated before deriving password key"
+        fixed: true
+        time: "12:32"
+
 wishlist:
   - "Only **Invited emails** can register"
-  - "Add **Account 2FA** support"
   - "Fix **CSS for SmartPhones**"
 
 bugs:

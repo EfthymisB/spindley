@@ -1,0 +1,114 @@
+/* Import unified theme */
+@import './theme.css';
+
+.key-warning-banner {
+  background: var(--warning-bg);
+  border: 1px solid var(--warning-dark);
+  border-radius: var(--radius-lg);
+  padding: var(--spacing-sm);
+  margin: var(--spacing-sm);
+  box-shadow: var(--shadow-md);
+}
+
+.key-warning-content {
+  display: flex;
+  gap: var(--spacing-lg);
+  align-items: flex-start;
+}
+
+.key-warning-content > div {
+  flex: 1;
+}
+
+.key-warning-content strong {
+  display: block;
+  color: var(--warning);
+  margin-bottom: var(--spacing-sm);
+  font-size: var(--font-size-lg);
+  font-weight: var(--font-weight-semibold);
+}
+
+.key-warning-content p {
+  color: var(--text-secondary);
+  font-size: var(--font-size-sm);
+  margin: 0;
+  line-height: var(--line-height-base);
+}
+
+.key-warning-actions {
+  display: flex;
+  gap: var(--spacing-md);
+  justify-content: flex-end;
+  align-items: center;
+}
+
+.btn-backup,
+.btn-dismiss {
+  padding: var(--spacing-sm) var(--spacing-lg);
+  border: none;
+  border-radius: var(--radius-md);
+  font-weight: var(--font-weight-medium);
+  font-size: var(--font-size-sm);
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  gap: var(--spacing-sm);
+  transition: var(--transition-base);
+}
+
+.btn-backup {
+  background: var(--warning);
+  color: var(--text-light-primary);
+}
+
+.btn-backup:hover {
+  background: var(--warning-dark);
+  transform: translateY(-1px);
+  box-shadow: var(--shadow-md);
+}
+
+.btn-dismiss {
+  background: var(--bg-surface);
+  color: var(--text-secondary);
+  border: 1px solid var(--border-strong);
+}
+
+.btn-dismiss:hover {
+  background: var(--bg-accent);
+  color: var(--text-primary);
+  border-color: var(--border-accent);
+}
+
+/* Mobile responsiveness */
+@media (max-width: 480px) {
+  .key-warning-content {
+    flex-direction: column;
+    gap: var(--spacing-sm);
+  }
+
+  .key-warning-content strong {
+    font-size: var(--font-size-base);
+  }
+
+  .key-warning-actions {
+    flex-direction: column;
+    gap: var(--spacing-sm);
+    width: 100%;
+  }
+
+  .btn-backup,
+  .btn-dismiss {
+    width: 100%;
+    justify-content: center;
+  }
+}
+
+@media (min-width: 481px) and (max-width: 768px) {
+  .key-warning-content {
+    gap: var(--spacing-md);
+  }
+
+  .key-warning-actions {
+    gap: var(--spacing-sm);
+  }
+}

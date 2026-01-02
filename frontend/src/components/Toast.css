@@ -26,12 +26,14 @@
   }
 }
 
-.toast-added {
-  border-left: 4px solid var(--green);
+.toast-added,
+.toast-success {
+  border-left: 4px solid var(--success);
 }
 
-.toast-removed {
-  border-left: 4px solid var(--red);
+.toast-removed,
+.toast-error {
+  border-left: 4px solid var(--error);
 }
 
 .toast-info {

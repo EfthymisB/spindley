@@ -1,6 +1,13 @@
-import React, { useState, useEffect, useRef } from 'react'
+import React, {
+  useState,
+  useEffect,
+  useRef,
+  useImperativeHandle,
+  forwardRef
+} from 'react'
 import {
   Clock,
+  SmilePlus,
   MoreVertical,
   Pencil,
   PencilOff,
@@ -8,145 +15,269 @@ import {
   Trash2
 } from 'lucide-react'
 import './MessageActions.css'
+import Utils from './Utils'
 
-function MessageActions ({ message, currentUserId, onEdit, onReply, onDelete }) {
-  const [showMenu, setShowMenu] = useState(false)
-  const [canEdit, setCanEdit] = useState(false)
-  const [timeRemaining, setTimeRemaining] = useState(null)
-  const wrapperRef = useRef(null)
+import { addMessageReaction, getMessageReactions } from '../services/api'
 
-  useEffect(() => {
-    const checkEditWindow = () => {
-      // Parse the UTC timestamp from the backend
-      const messageTime = new Date(message.timestamp)
-      const now = new Date()
+const MessageActions = forwardRef(
+  ({ message, currentUserId, onEdit, onReply, onDelete }, ref) => {
+    const [showActionsMenu, setShowActionsMenu] = useState(false)
+    const [showReactionsMenu, setShowReactionsMenu] = useState(false)
+    const [canEdit, setCanEdit] = useState(false)
+    const [timeRemaining, setTimeRemaining] = useState(null)
+    const wrapperRef = useRef(null)
+    const hoverTimeoutRef = useRef(null)
 
-      // Calculate difference in milliseconds
-      const diffMs = now - messageTime
-      const diffMinutes = diffMs / 1000 / 60
+    useEffect(() => {
+      const checkEditWindow = () => {
+        // Parse the UTC timestamp from the backend
+        const messageTime = new Date(message.timestamp)
+        const now = new Date()
 
-      const canStillEdit =
-        message.sender_id === currentUserId &&
-        message.message_type === 'text' &&
-        diffMinutes < 15
+        // Calculate difference in milliseconds
+        const diffMs = now - messageTime
+        const diffMinutes = diffMs / 1000 / 60
 
-      setCanEdit(canStillEdit)
+        const canStillEdit =
+          message.sender_id === currentUserId &&
+          message.message_type === 'text' &&
+          diffMinutes < 15
 
-      if (canStillEdit) {
-        const remainingMs = 15 * 60 * 1000 - diffMs
-        const remainingMinutes = Math.floor(remainingMs / 1000 / 60)
-        const remainingSeconds = Math.floor((remainingMs % (1000 * 60)) / 1000)
-        setTimeRemaining(
-          `${remainingMinutes}:${remainingSeconds.toString().padStart(2, '0')}`
-        )
-      } else {
-        setTimeRemaining(null)
+        setCanEdit(canStillEdit)
+
+        if (canStillEdit) {
+          const remainingMs = 15 * 60 * 1000 - diffMs
+          const remainingMinutes = Math.floor(remainingMs / 1000 / 60)
+          const remainingSeconds = Math.floor(
+            (remainingMs % (1000 * 60)) / 1000
+          )
+          setTimeRemaining(
+            `${remainingMinutes}:${remainingSeconds
+              .toString()
+              .padStart(2, '0')}`
+          )
+        } else {
+          setTimeRemaining(null)
+        }
+      }
+
+      // Check immediately
+      checkEditWindow()
+
+      // Update every second if in edit window
+      const interval = setInterval(checkEditWindow, 1000)
+
+      return () => clearInterval(interval)
+    }, [message, currentUserId])
+
+    useEffect(() => {
+      function handleClickOutside (e) {
+        if (wrapperRef.current && !wrapperRef.current.contains(e.target)) {
+          setShowActionsMenu(false)
+          setShowReactionsMenu(false)
+        }
+      }
+
+      function handleKeyDown (e) {
+        if (e.key === 'Escape') {
+          setShowActionsMenu(false)
+          setShowReactionsMenu(false)
+        }
+      }
+
+      document.addEventListener('mousedown', handleClickOutside)
+      document.addEventListener('keydown', handleKeyDown)
+      return () => {
+        document.removeEventListener('mousedown', handleClickOutside)
+        document.removeEventListener('keydown', handleKeyDown)
+      }
+    }, [])
+
+    const handleActionsClick = () => {
+      setShowActionsMenu(!showActionsMenu)
+      if (!showActionsMenu) {
+        setShowReactionsMenu(false)
       }
     }
 
-    // Check immediately
-    checkEditWindow()
+    const handleReactionsClick = () => {
+      // Clear any pending hover timeout
+      if (hoverTimeoutRef.current) {
+        clearTimeout(hoverTimeoutRef.current)
+        hoverTimeoutRef.current = null
+      }
 
-    // Update every second if in edit window
-    const interval = setInterval(checkEditWindow, 1000)
-
-    return () => clearInterval(interval)
-  }, [message, currentUserId])
-
-  useEffect(() => {
-    function handleClickOutside (e) {
-      if (wrapperRef.current && !wrapperRef.current.contains(e.target)) {
-        setShowMenu(false)
+      setShowReactionsMenu(!showReactionsMenu)
+      if (!showReactionsMenu) {
+        setShowActionsMenu(false)
       }
     }
 
-    function handleKeyDown (e) {
-      if (e.key === 'Escape') {
-        setShowMenu(false)
+    const handleReactionsMouseEnter = () => {
+      // Don't start hover timeout if menu is already open
+      if (showReactionsMenu) return
+
+      // Start a timeout to show the menu after 1.5 seconds
+      hoverTimeoutRef.current = setTimeout(() => {
+        setShowReactionsMenu(true)
+        setShowActionsMenu(false)
+      }, 500)
+    }
+
+    const handleReactionsMouseLeave = () => {
+      // Clear the timeout if user moves mouse away before it triggers
+      if (hoverTimeoutRef.current) {
+        clearTimeout(hoverTimeoutRef.current)
+        hoverTimeoutRef.current = null
       }
     }
 
-    document.addEventListener('mousedown', handleClickOutside)
-    document.addEventListener('keydown', handleKeyDown)
-    return () => {
-      document.removeEventListener('mousedown', handleClickOutside)
-      document.removeEventListener('keydown', handleKeyDown)
+    // Expose closeMenus method to parent via ref
+    useImperativeHandle(ref, () => ({
+      closeMenus: () => {
+        setShowActionsMenu(false)
+        setShowReactionsMenu(false)
+        if (hoverTimeoutRef.current) {
+          clearTimeout(hoverTimeoutRef.current)
+          hoverTimeoutRef.current = null
+        }
+      }
+    }))
+
+    // Cleanup timeout on unmount
+    useEffect(() => {
+      return () => {
+        if (hoverTimeoutRef.current) {
+          clearTimeout(hoverTimeoutRef.current)
+        }
+      }
+    }, [])
+
+    const handleReactToMessage = async emoji_name => {
+      try {
+        await addMessageReaction(message.id, emoji_name)
+      } catch (err) {
+        console.error('Failed to add reaction to message:', err)
+        alert(err.response?.data?.detail || 'Failed to delete message')
+      }
     }
-  }, [])
 
-  const isOwnMessage = message.sender_id === currentUserId
-  const canDelete =
-    isOwnMessage &&
-    message.message_type !== 'deleted' &&
-    message.message_type !== 'system'
+    const isOwnMessage = message.sender_id === currentUserId
+    const canDelete =
+      isOwnMessage &&
+      message.message_type !== 'deleted' &&
+      message.message_type !== 'system'
 
-  return (
-    <div
-      ref={wrapperRef}
-      className={`message-actions ${showMenu ? 'menu-open' : ''} ${
-        isOwnMessage ? 'own-message' : ''
-      }`}
-    >
-      <button
-        className='message-actions-toggle'
-        onClick={e => {
-          e.stopPropagation()
-          setShowMenu(!showMenu)
-        }}
+    return (
+      <div
+        ref={wrapperRef}
+        className={`message-actions ${showActionsMenu ? 'menu-open' : ''} ${
+          isOwnMessage ? 'own-message' : ''
+        }`}
       >
-        <MoreVertical size={18} />
-      </button>
-
-      {showMenu && (
-        <div
-          className={`message-actions-menu ${
-            isOwnMessage ? 'own-message' : ''
-          }`}
-        >
+        <div className='message-toggles'>
           <button
-            onClick={() => {
-              onReply(message)
-              setShowMenu(false)
+            className='message-actions-toggle'
+            onClick={e => {
+              e.stopPropagation()
+              handleActionsClick()
             }}
+            title='Message actions'
           >
-            <Reply size={14} /> Reply
+            <MoreVertical size={18} />
           </button>
-          {canEdit && (
-            <button
-              onClick={() => {
-                onEdit(message)
-                setShowMenu(false)
-              }}
-            >
-              <Pencil size={14} /> Edit
-              {timeRemaining && (
-                <span className='edit-timer'>
-                  <Clock size={12} /> {timeRemaining}
-                </span>
-              )}
-            </button>
-          )}
-          {!canEdit && isOwnMessage && message.message_type === 'text' && (
-            <button disabled className='edit-expired'>
-              <PencilOff size={14} /> Edit expired
-            </button>
-          )}
 
-          {canDelete && (
+          <button
+            className='message-reaction-toggle'
+            onClick={e => {
+              e.stopPropagation()
+              handleReactionsClick()
+            }}
+            onMouseEnter={handleReactionsMouseEnter}
+            onMouseLeave={handleReactionsMouseLeave}
+            title='React to message (click or hover)'
+          >
+            <SmilePlus size={18} />
+          </button>
+        </div>
+
+        {showActionsMenu && (
+          <div
+            className={`message-actions-menu ${
+              isOwnMessage ? 'own-message' : ''
+            }`}
+          >
             <button
               onClick={() => {
-                onDelete(message)
-                setShowMenu(false)
+                onReply(message)
+                setShowActionsMenu(false)
               }}
-              className='delete-button'
             >
-              <Trash2 size={14} /> Delete
+              <Reply size={14} /> Reply
             </button>
-          )}
-        </div>
-      )}
-    </div>
-  )
-}
+            {canEdit && (
+              <button
+                onClick={() => {
+                  onEdit(message)
+                  setShowActionsMenu(false)
+                }}
+              >
+                <Pencil size={14} /> Edit
+                {timeRemaining && (
+                  <span className='edit-timer'>
+                    <Clock size={12} /> {timeRemaining}
+                  </span>
+                )}
+              </button>
+            )}
+            {!canEdit && isOwnMessage && message.message_type === 'text' && (
+              <button disabled className='edit-expired'>
+                <PencilOff size={14} /> Edit expired
+              </button>
+            )}
+
+            {canDelete && (
+              <button
+                onClick={() => {
+                  onDelete(message)
+                  setShowActionsMenu(false)
+                }}
+                className='delete-button'
+              >
+                <Trash2 size={14} /> Delete
+              </button>
+            )}
+          </div>
+        )}
+
+        {showReactionsMenu && (
+          <div
+            className={`message-reaction-menu ${
+              isOwnMessage ? 'own-message' : ''
+            }`}
+            onMouseEnter={handleReactionsMouseEnter}
+            onMouseLeave={handleReactionsMouseLeave}
+          >
+            <div className='message-reactions-container'>
+              {Object.entries(Utils.reactions).map(([emoji_name, emoji]) => (
+                <button
+                  key={emoji_name}
+                  onClick={() => {
+                    handleReactToMessage(emoji_name)
+                    setShowReactionsMenu(false)
+                  }}
+                >
+                  {emoji}
+                </button>
+              ))}
+            </div>
+          </div>
+        )}
+      </div>
+    )
+  }
+)
+
+MessageActions.displayName = 'MessageActions'
 
 export default MessageActions

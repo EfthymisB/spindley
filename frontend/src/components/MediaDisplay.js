@@ -1,6 +1,7 @@
-import React, { useState } from 'react'
+import React, { useState, useEffect } from 'react'
 import { X, Download } from 'lucide-react'
 import './MediaUpload.css'
+import cryptoService from '../services/crypto'
 
 function MediaDisplay ({
   mediaUrl,
@@ -9,22 +10,90 @@ function MediaDisplay ({
   width,
   height,
   filename,
-  isReply = false
+  isReply = false,
+  roomName
 }) {
   const [lightboxOpen, setLightboxOpen] = useState(false)
+  const [decryptedMediaUrl, setDecryptedMediaUrl] = useState(null)
+  const [decryptedThumbnailUrl, setDecryptedThumbnailUrl] = useState(null)
+  const [isDecrypting, setIsDecrypting] = useState(false)
 
   const isExternalUrl =
     mediaUrl?.startsWith('http://') || mediaUrl?.startsWith('https://')
 
+  // Decrypt media on mount
+  useEffect(() => {
+    const decryptMedia = async () => {
+      // Skip if external URL (GIFs from Giphy) or reply preview
+      if (isExternalUrl || isReply || !roomName) return
+
+      setIsDecrypting(true)
+      try {
+        const isDevelopment = window.location.hostname === 'localhost'
+        const apiBaseUrl = isDevelopment ? 'http://localhost:8000' : ''
+
+        // Decrypt main media
+        if (mediaUrl) {
+          const fullMediaUrl = `${apiBaseUrl}${mediaUrl}`
+          const response = await fetch(fullMediaUrl)
+          const encryptedBlob = await response.blob()
+
+          const mimeType =
+            mediaType === 'image'
+              ? 'image/jpeg'
+              : mediaType === 'video'
+                ? 'video/mp4'
+                : 'application/octet-stream'
+
+          const decryptedBlob = await cryptoService.decryptBlob(
+            encryptedBlob,
+            roomName,
+            mimeType
+          )
+          const url = URL.createObjectURL(decryptedBlob)
+          setDecryptedMediaUrl(url)
+        }
+
+        // Decrypt thumbnail if exists
+        if (thumbnailUrl && !thumbnailUrl.startsWith('http')) {
+          const fullThumbnailUrl = `${apiBaseUrl}${thumbnailUrl}`
+          const response = await fetch(fullThumbnailUrl)
+          const encryptedBlob = await response.blob()
+
+          const decryptedBlob = await cryptoService.decryptBlob(
+            encryptedBlob,
+            roomName,
+            'image/jpeg'
+          )
+          const url = URL.createObjectURL(decryptedBlob)
+          setDecryptedThumbnailUrl(url)
+        }
+      } catch (error) {
+        console.error('Failed to decrypt media:', error)
+      } finally {
+        setIsDecrypting(false)
+      }
+    }
+
+    decryptMedia()
+
+    // Cleanup object URLs on unmount
+    return () => {
+      if (decryptedMediaUrl) URL.revokeObjectURL(decryptedMediaUrl)
+      if (decryptedThumbnailUrl) URL.revokeObjectURL(decryptedThumbnailUrl)
+    }
+  }, [mediaUrl, thumbnailUrl, roomName, isExternalUrl, isReply, mediaType])
+
   const isDevelopment = window.location.hostname === 'localhost'
   const apiBaseUrl = isDevelopment ? 'http://localhost:8000' : ''
 
-  const fullMediaUrl = isExternalUrl ? mediaUrl : `${apiBaseUrl}${mediaUrl}`
-  const fullThumbnailUrl = thumbnailUrl
-    ? thumbnailUrl.startsWith('http://') || thumbnailUrl.startsWith('https://')
-      ? thumbnailUrl
-      : `${apiBaseUrl}${thumbnailUrl}`
-    : fullMediaUrl
+  // Use decrypted URLs if available, otherwise fall back to encrypted/external
+  const fullMediaUrl = isExternalUrl
+    ? mediaUrl
+    : decryptedMediaUrl || `${apiBaseUrl}${mediaUrl}`
+  const fullThumbnailUrl = isExternalUrl || !thumbnailUrl
+    ? thumbnailUrl || fullMediaUrl
+    : decryptedThumbnailUrl || `${apiBaseUrl}${thumbnailUrl}`
 
   const handleDownload = () => {
     if (!isExternalUrl) {

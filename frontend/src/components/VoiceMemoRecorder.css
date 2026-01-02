@@ -1,3 +1,5 @@
+@import './theme.css';
+
 .voice-memo-container {
   position: relative;
   display: flex;
@@ -7,14 +9,14 @@
 .voice-memo-button,
 .voice-memo-recording button,
 .voice-memo-preview button {
-  padding: 0.5rem;
+  padding: var(--spacing-sm);
   background: var(--accent-primary);
   color: var(--text-primary);
   border: none;
-  border-radius: 5px;
+  border-radius: var(--radius-md);
   cursor: pointer;
-  font-size: 1.2rem;
-  transition: background 0.3s;
+  font-size: var(--font-size-xl);
+  transition: var(--transition-slow);
   display: flex;
   align-items: center;
   justify-content: center;
@@ -22,7 +24,7 @@
 
 .play-button,
 .voice-memo-play-button {
-  border-radius: 50%;
+  border-radius: var(--radius-full);
   background: transparent;
   color: var(--text-primary);
   border: none;
@@ -53,26 +55,26 @@ button:hover {
 .voice-memo-recording {
   display: flex;
   align-items: center;
-  gap: 0.5rem;
-  border-radius: 5px;
-  animation: fadeIn 0.3s;
+  gap: var(--spacing-sm);
+  border-radius: var(--radius-md);
+  animation: fadeIn var(--transition-slow);
   background: var(--bg-surface);
 }
 
 .recording-indicator {
   display: flex;
   align-items: center;
-  gap: 0.5rem;
+  gap: var(--spacing-sm);
   color: var(--text-primary);
-  font-weight: 500;
-  padding: 0.5rem;
+  font-weight: var(--font-weight-medium);
+  padding: var(--spacing-sm);
 }
 
 .recording-dot {
   width: 12px;
   height: 12px;
   background: var(--error);
-  border-radius: 50%;
+  border-radius: var(--radius-full);
   animation: pulse 1.5s infinite;
 }
 
@@ -89,7 +91,7 @@ button:hover {
 .recording-time {
   min-width: 50px;
   font-family: monospace;
-  font-size: 1.1rem;
+  font-size: var(--font-size-lg);
 }
 
 .voice-memo-preview {
@@ -97,15 +99,15 @@ button:hover {
   bottom: 0;
   display: flex;
   align-items: center;
-  gap: 0.5rem;
+  gap: var(--spacing-sm);
   background: var(--bg-surface);
-  border-radius: 5px;
-  animation: fadeIn 0.3s;
+  border-radius: var(--radius-md);
+  animation: fadeIn var(--transition-slow);
 }
 
 .duration {
   color: var(--text-primary);
-  font-weight: 500;
+  font-weight: var(--font-weight-medium);
   font-family: monospace;
   min-width: 50px;
   text-align: center;
@@ -115,15 +117,80 @@ button:hover {
 .voice-memo-message {
   display: flex;
   align-items: center;
-  gap: 1rem;
+  gap: var(--spacing-lg);
   background: var(--voice-message-bg);
-  border-radius: 8px;
+  border-radius: var(--radius-lg);
   color: var(--text-primary);
   justify-content: space-evenly;
-  padding: 0.5rem;
+  padding: var(--spacing-sm);
 }
 
 .voice-memo-duration {
-  font-size: 1rem;
+  font-size: var(--font-size-base);
   font-family: monospace;
+}
+
+/* Mobile responsiveness */
+@media (max-width: 480px) {
+  .voice-memo-button,
+  .voice-memo-recording button,
+  .voice-memo-preview button {
+    padding: var(--spacing-xs);
+    font-size: var(--font-size-lg);
+  }
+
+  .recording-indicator {
+    padding: var(--spacing-xs);
+    gap: var(--spacing-xs);
+  }
+
+  .recording-dot {
+    width: 10px;
+    height: 10px;
+  }
+
+  .recording-time {
+    min-width: 40px;
+    font-size: var(--font-size-base);
+  }
+
+  .duration {
+    min-width: 40px;
+    font-size: var(--font-size-sm);
+  }
+
+  .voice-memo-message {
+    gap: var(--spacing-sm);
+    padding: var(--spacing-xs);
+  }
+
+  .voice-memo-duration {
+    font-size: var(--font-size-sm);
+  }
+
+  .play-button,
+  .voice-memo-play-button {
+    font-size: var(--font-size-lg);
+  }
+}
+
+@media (min-width: 481px) and (max-width: 768px) {
+  .voice-memo-button,
+  .voice-memo-recording button,
+  .voice-memo-preview button {
+    padding: var(--spacing-sm);
+    font-size: var(--font-size-lg);
+  }
+
+  .recording-time {
+    font-size: var(--font-size-base);
+  }
+
+  .duration {
+    font-size: var(--font-size-base);
+  }
+
+  .voice-memo-message {
+    gap: var(--spacing-md);
+  }
 }

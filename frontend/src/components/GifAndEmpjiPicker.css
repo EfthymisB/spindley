@@ -1,28 +1,30 @@
+@import "./theme.css";
+
 .gif-picker-container {
   position: absolute;
   display: flex;
   align-items: center;
-  gap: 0.5rem;
+  gap: var(--spacing-sm);
 }
 
 .gif-picker-toggle,
 .emoji-picker-toggle {
   align-items: center;
   border: none;
-  padding: 0.5rem;
+  padding: var(--spacing-sm);
   display: flex;
   cursor: pointer;
-  transition: background 0.2s;
-  border-radius: 5px;
+  transition: background var(--transition-base);
+  border-radius: var(--radius-md);
   border: none;
 }
 
 .gif-picker-toggle {
-  background-color: #4491ad;
+  background-color: var(--button-gif);
 }
 
 .emoji-picker-toggle {
-  background-color: #44ad70;
+  background-color: var(--button-emoji);
   color: var(--text-primary);
 }
 
@@ -36,40 +38,45 @@
 }
 
 .gif-picker-toggle:hover {
-  background: #4fa5c4;
+  background: var(--button-gif-hover);
+}
+
+.emoji-picker-toggle:hover {
+  background: var(--button-emoji-hover);
 }
 
 .gif-picker-popup {
   position: absolute;
-  bottom: calc(100% + 0.75rem);
-  /* right: 0; */
+  bottom: calc(100% + var(--spacing-md));
   background: var(--bg-elevated);
-  border-radius: 12px;
-  /* box-shadow: 0 8px 24px rgba(0, 0, 0, 0.15); */
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-xl);
+  box-shadow: var(--shadow-lg);
   width: 320px;
   max-height: 450px;
   display: flex;
   flex-direction: column;
-  z-index: 1000;
+  z-index: var(--z-dropdown);
 }
 
 .emoji-picker-popup {
   position: absolute;
-  bottom: calc(100% + 0.75rem);
+  bottom: calc(100% + var(--spacing-md));
 }
 
 .gif-picker-header {
-  padding: 0.5rem;
+  padding: var(--spacing-sm);
   border-bottom: 2px solid var(--border-strong);
 }
 
 .gif-search {
   display: flex;
   align-items: center;
-  gap: 0.5rem;
-  background: var(--bg-elevated);
-  padding: 0.5rem;
-  border-radius: 8px;
+  gap: var(--spacing-sm);
+  background: var(--bg-surface);
+  padding: var(--spacing-sm);
+  border-radius: var(--radius-lg);
+  border: 1px solid var(--border-subtle);
 }
 
 .gif-search input {
@@ -77,26 +84,46 @@
   background: none;
   outline: none;
   flex: 1;
-  font-size: 0.9rem;
-  color: var(--text-secondary);
+  font-size: var(--font-size-sm);
+  color: var(--text-primary);
+}
+
+.gif-search input::placeholder {
+  color: var(--text-muted);
 }
 
 .gif-grid {
   display: grid;
   grid-template-columns: repeat(3, 1fr);
-  gap: 8px;
-  padding: 0.75rem;
+  gap: var(--spacing-sm);
+  padding: var(--spacing-md);
   overflow-y: auto;
   max-height: 350px;
-  scrollbar-width: none; /* Firefox */
-  -ms-overflow-style: none; /* IE/Edge */
+  scrollbar-width: thin;
+  scrollbar-color: var(--border-strong) transparent;
+  width: 100%;
+  height: 100%;
+  box-sizing: border-box;
+}
+
+.gif-grid::-webkit-scrollbar {
+  width: 6px;
+}
+
+.gif-grid::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+.gif-grid::-webkit-scrollbar-thumb {
+  background: var(--border-strong);
+  border-radius: var(--radius-sm);
 }
 
 .gif-item {
   cursor: pointer;
-  border-radius: 8px;
-  /* overflow: hidden; */
-  transition: transform 0.2s;
+  border-radius: var(--radius-lg);
+  overflow: hidden;
+  transition: transform var(--transition-base);
 }
 
 .gif-item:hover {
@@ -113,18 +140,70 @@
 .gif-loading {
   grid-column: 1 / -1;
   text-align: center;
-  padding: 2rem;
-  color: #999;
+  padding: var(--spacing-xxl);
+  color: var(--text-muted);
+  font-size: var(--font-size-sm);
 }
 
 .gif-footer {
-  padding: 0.5rem;
+  padding: var(--spacing-sm);
   text-align: center;
-  font-size: 0.75rem;
+  font-size: var(--font-size-xs);
   color: var(--text-muted);
+  border-top: 1px solid var(--border-subtle);
 }
 
 .gif-footer a {
   color: var(--accent-primary);
   text-decoration: none;
+  transition: color var(--transition-fast);
+}
+
+.gif-footer a:hover {
+  color: var(--accent-hover);
+}
+
+/* Mobile devices (< 480px) */
+@media (max-width: 480px) {
+  .gif-picker-popup {
+    width: 280px;
+    max-height: 400px;
+  }
+
+  .gif-grid {
+    /* grid-template-columns: repeat(2, 1fr); */
+    max-height: 250px;
+    gap: var(--spacing-xs);
+    padding: var(--spacing-sm);
+  }
+
+  .gif-item img {
+    height: 50px;
+  }
+
+  .gif-picker-toggle,
+  .emoji-picker-toggle {
+    padding: var(--spacing-xs);
+  }
+
+  .gif-text {
+    width: 16px;
+    height: 16px;
+  }
+}
+
+/* Tablets (481px - 768px) */
+@media (min-width: 481px) and (max-width: 768px) {
+  .gif-picker-popup {
+    width: 300px;
+    max-height: 420px;
+  }
+
+  .gif-grid {
+    max-height: 320px;
+  }
+
+  .gif-item img {
+    height: 90px;
+  }
 }

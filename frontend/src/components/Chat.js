@@ -19,6 +19,7 @@ import {
   PhoneOutgoing,
   Search,
   Settings,
+  Shield,
   Upload,
   Users,
   X,
@@ -32,11 +33,17 @@ import {
   getAllUsersStatus,
   getCurrentUser,
   getMessages,
+  getRooms,
   markMessagesAsRead,
   markRoomAsRead,
   toggleRoomMute,
   uploadMedia,
-  uploadVoiceMemo
+  uploadVoiceMemo,
+  updatePublicKey,
+  getUserPublicKey,
+  getRoomKeys,
+  updateRoomKeys,
+  getRoomMembers
 } from '../services/api'
 
 import './Chat.css'
@@ -45,19 +52,24 @@ import Avatar from './Avatar'
 import AvatarUpload from './AvatarUpload'
 import ChatInput from './ChatInput'
 import ChatMessages from './ChatMessages'
+import cryptoService from '../services/crypto'
 import { deleteMessage } from '../services/api'
+import E2EESetupModal from './E2EESetupModal'
 import GroupVideoCall from './GroupVideoCall'
+import KeyBackup from './KeyBackup'
+import KeyWarning from './KeyWarning'
 import Roadmap from './Roadmap'
 import RoomList from './RoomList'
 import RoomSettings from './RoomSettings'
 import { parseMentions } from './MentionUtils'
 import Toast from './Toast'
+import Utils from './Utils'
 import VoiceCall from './VoiceCall'
 import WelcomePage from './WelcomePage'
 
 const MESSAGES_CHUNK_SIZE = 50
 
-function Chat ({ username, userId, token, onLogout }) {
+function Chat ({ username, userId, token, onLogout, onE2EEVerified }) {
   console.log('🔴 Chat component rendered')
   const [messages, setMessages] = useState([])
   const [inputMessage, setInputMessage] = useState('')
@@ -68,7 +80,6 @@ function Chat ({ username, userId, token, onLogout }) {
     avatarUrl: null
   })
   const [socket, setSocket] = useState(null)
-  const [loading, setLoading] = useState(true)
   const [loadingMore, setLoadingMore] = useState(false)
   const [hasMoreMessages, setHasMoreMessages] = useState(true)
   const [currentRoom, setCurrentRoom] = useState(null)
@@ -92,6 +103,13 @@ function Chat ({ username, userId, token, onLogout }) {
   const [sidebarTab, setSidebarTab] = useState('rooms')
   const [roomSearch, setRoomSearch] = useState('')
   const [userSearch, setUserSearch] = useState('')
+  // Encryption
+  const [e2eeReady, setE2eeReady] = useState(false)
+  const [showKeyBackup, setShowKeyBackup] = useState(false)
+  const decryptionCache = useRef(new Map()) // messageId -> decrypted content
+  const [showKeyWarning, setShowKeyWarning] = useState(false)
+  const [showE2EESetup, setShowE2EESetup] = useState(false)
+  const [e2eeSetupAttempt, setE2eeSetupAttempt] = useState(0)
 
   // Track when user stops scrolling
   const scrollTimeoutRef = useRef(null)
@@ -110,6 +128,7 @@ function Chat ({ username, userId, token, onLogout }) {
   const chatInputRef = useRef(null)
   const isLoadingUsersRef = useRef(false)
   const inputActionsRef = useRef(null)
+  const previousMessageCountRef = useRef(0)
 
   const minSwipeDistance = 150
   const leftEdgeThreshold = 250
@@ -118,6 +137,8 @@ function Chat ({ username, userId, token, onLogout }) {
     console.log('🔄 Memoizing allUsers')
     return allUsers
   }, [allUsers])
+
+  // const memoizedAllUsers = allUsers
 
   const onTouchStart = e => {
     setTouchEnd(null)
@@ -147,12 +168,430 @@ function Chat ({ username, userId, token, onLogout }) {
 
   // Close sidebar when selecting a room on mobile
   const handleRoomChangeMobile = room => {
-    console.log('👉 Selecting room:', room.roomName)
+    console.log('👉 Selecting room:', room.name)
     handleRoomChange(room)
     // Close sidebar on mobile after selecting room
     if (window.innerWidth <= 768) {
       setSidebarOpen(false)
     }
+  }
+
+  // Initialize E2EE on mount
+  useEffect(() => {
+    const initE2EE = async () => {
+      try {
+        console.log('🔐 Initializing E2EE...')
+
+        // Initialize IndexedDB
+        await cryptoService.initDB()
+
+        // Try to load existing private key
+        let privateKey = await cryptoService.loadPrivateKey(userId)
+
+        if (!privateKey) {
+          // Generate new key pair
+          console.log('🔑 Generating new key pair...')
+          await cryptoService.generateKeyPair()
+
+          // Save private key locally
+          await cryptoService.savePrivateKey(userId)
+
+          // Upload public key to server
+          const publicKeyBase64 = await cryptoService.exportPublicKey()
+          await updatePublicKey(publicKeyBase64)
+          console.log('✅ Keys generated and uploaded')
+        } else {
+          console.log('✅ Existing keys loaded')
+        }
+
+        setE2eeReady(true)
+
+        // Mark E2EE as verified and persist credentials to localStorage
+        // Only call once - check if already verified to prevent infinite loop
+        const alreadyVerified = localStorage.getItem('e2ee_verified') === 'true'
+        if (onE2EEVerified && !alreadyVerified) {
+          console.log(
+            '✅ E2EE verified, persisting credentials to localStorage'
+          )
+          onE2EEVerified(userId, username, token)
+        }
+      } catch (error) {
+        console.error('❌ E2EE initialization failed:', error)
+        alert('Failed to initialize encryption. Please refresh.')
+      }
+    }
+
+    if (userId) {
+      initE2EE()
+    }
+  }, [userId, username, token, onE2EEVerified])
+
+  // Load room encryption keys when room changes
+  const loadRoomKeys = useCallback(async () => {
+    if (!currentRoom || !e2eeReady) return
+
+    console.log('  🔑 Loading keys for room:', currentRoom)
+
+    if (cryptoService.groupKeys[currentRoom]) {
+      console.log('  ✅ Room key already in memory')
+      return
+    }
+
+    try {
+      let response = await getRoomKeys(currentRoom)
+      console.log('  📡 Server response:', response.data)
+
+      // If needs_setup but room already has members, retry a few times
+      // (keys might be uploading from another client during rotation)
+      if (
+        response.data.needs_setup &&
+        response.data.member_public_keys &&
+        Object.keys(response.data.member_public_keys).length > 1
+      ) {
+        console.log('  ⏳ Keys not ready yet, retrying...')
+        setShowE2EESetup(true)
+
+        const maxAttempts = 3
+        for (let attempt = 0; attempt < maxAttempts; attempt++) {
+          setE2eeSetupAttempt(attempt)
+          await new Promise(resolve => setTimeout(resolve, 500))
+          response = await getRoomKeys(currentRoom)
+          if (response.data.encrypted_key) {
+            console.log('  ✅ Keys now available after retry')
+            break
+          }
+          console.log(`   Retry ${attempt + 1}/${maxAttempts}...`)
+        }
+
+        setShowE2EESetup(false)
+        setE2eeSetupAttempt(0)
+      }
+
+      if (response.data.needs_setup) {
+        console.log('  🔑 Setting up room encryption...')
+        console.log('    Room type:', response.data.room_type)
+        console.log('    Members:', response.data.member_public_keys)
+
+        // Generate shared AES key (for BOTH DMs and groups)
+        const groupKey = await cryptoService.generateGroupKey()
+
+        const memberPublicKeys = {}
+        for (const [id, data] of Object.entries(
+          response.data.member_public_keys
+        )) {
+          if (data.public_key) {
+            memberPublicKeys[id] = data.public_key
+            console.log(`    ✓ Got public key for ${data.username}`)
+          } else {
+            console.warn(`    ✗ No public key for user ${id}`)
+          }
+        }
+
+        console.log(
+          '    Encrypting shared key for',
+          Object.keys(memberPublicKeys).length,
+          'members'
+        )
+
+        const encryptedKeys = await cryptoService.encryptGroupKeyForMembers(
+          groupKey,
+          memberPublicKeys
+        )
+
+        console.log('    Uploading encrypted keys to server...')
+        const updateResponse = await updateRoomKeys(currentRoom, encryptedKeys)
+
+        // Check if we lost the race to another client
+        if (updateResponse.data.was_first === false) {
+          console.log(
+            '    ⚠️ Another client initialized keys first, fetching...'
+          )
+          // Retry to get the keys that were set by the other client
+          const retryResponse = await getRoomKeys(currentRoom)
+          if (retryResponse.data.encrypted_key) {
+            const groupKey = await cryptoService.decryptGroupKey(
+              retryResponse.data.encrypted_key
+            )
+            cryptoService.groupKeys[currentRoom] = groupKey
+            await cryptoService.saveGroupKey(currentRoom, groupKey)
+            console.log('    ✅ Room key retrieved after race condition')
+          }
+        } else {
+          // We won the race, use our generated key
+          cryptoService.groupKeys[currentRoom] = groupKey
+          await cryptoService.saveGroupKey(currentRoom, groupKey)
+          console.log('    ✅ Room encryption setup complete')
+        }
+      } else if (response.data.encrypted_key) {
+        console.log('  🔓 Decrypting shared key...')
+
+        const groupKey = await cryptoService.decryptGroupKey(
+          response.data.encrypted_key
+        )
+        cryptoService.groupKeys[currentRoom] = groupKey
+        await cryptoService.saveGroupKey(currentRoom, groupKey)
+
+        console.log('  ✅ Room key loaded and saved')
+      } else {
+        console.warn('  ⚠️ No encrypted key available for room')
+      }
+    } catch (error) {
+      console.error('  ❌ Failed to load room keys:', error)
+      console.error('    Error details:', error.message)
+      throw error
+    }
+  }, [currentRoom, currentRoomData, e2eeReady])
+
+  useEffect(() => {
+    if (!socket) return
+
+    const handleKeyRotation = async data => {
+      console.log('🔄 Room key rotation needed:', data.room_name)
+
+      // Fetch fresh room list to check membership
+      const rooms_data = await getRooms()
+      const freshRooms = rooms_data.data.rooms
+      setRooms(freshRooms)
+
+      // Check if we're a member of this room (using fresh data)
+      const isRoomMember = freshRooms.some(r => r.name === data.room_name)
+
+      if (!isRoomMember) {
+        console.log('⏭️  Ignoring rotation for room we are not a member of')
+        return
+      }
+      try {
+        // Check if current user is the room owner (should rotate keys)
+        // IMPORTANT: Use freshRooms data, NOT currentRoomData (which might be for a different room)
+        const roomData = freshRooms.find(r => r.name === data.room_name)
+        const isOwner = roomData?.created_by === userId
+
+        // Check if we've already loaded keys for this room
+        const hasLoadedKeys =
+          cryptoService.groupKeys[data.room_name] ||
+          cryptoService.groupKeyHistory[data.room_name]?.length > 0
+
+        // Non-owners can skip rotation if they haven't loaded keys yet
+        // They'll fetch the new key when they open the room
+        // BUT owners must ALWAYS handle rotation (they generate the new keys)
+        if (!isOwner && !hasLoadedKeys) {
+          console.log(
+            '⏭️  Skipping rotation - will fetch key when room is opened'
+          )
+          return
+        }
+
+        if (isOwner) {
+          console.log('🔑 I am the owner, generating new key...')
+
+          // If we don't have the old key loaded, load it first to preserve history
+          if (!hasLoadedKeys) {
+            console.log('📥 Loading old key first to preserve history...')
+            try {
+              const response = await getRoomKeys(data.room_name)
+              if (response.data.encrypted_key) {
+                const oldKey = await cryptoService.decryptGroupKey(
+                  response.data.encrypted_key
+                )
+                // Save old key (don't use rotateGroupKey yet - just set it)
+                cryptoService.groupKeys[data.room_name] = oldKey
+                await cryptoService.saveGroupKey(data.room_name, oldKey)
+                console.log('✅ Old key loaded successfully')
+              }
+            } catch (err) {
+              console.warn('Could not load old key, continuing anyway:', err)
+            }
+          }
+
+          // Generate new group key
+          const newGroupKey = await cryptoService.generateGroupKey()
+
+          // Get all member public keys
+          const membersResponse = await getRoomMembers(data.room_name)
+          const memberPublicKeys = {}
+
+          for (const member of membersResponse.data.members) {
+            try {
+              const keyResponse = await getUserPublicKey(member.id)
+              memberPublicKeys[member.id] = keyResponse.data.public_key
+            } catch (err) {
+              console.warn(`Could not get public key for user ${member.id}`)
+            }
+          }
+
+          // Encrypt for all members
+          const encryptedKeys = await cryptoService.encryptGroupKeyForMembers(
+            newGroupKey,
+            memberPublicKeys
+          )
+
+          // Upload to server
+          await updateRoomKeys(data.room_name, encryptedKeys)
+
+          // Update local key (and save old key to history)
+          await cryptoService.rotateGroupKey(data.room_name, newGroupKey)
+
+          console.log('✅ Room keys rotated successfully (owner)')
+        } else {
+          console.log('🔑 Fetching new key from server...')
+
+          // Non-owners: fetch the new key from server
+          // Wait a bit for owner to upload the key
+          await new Promise(resolve => setTimeout(resolve, 1500))
+
+          const response = await getRoomKeys(data.room_name)
+          if (response.data.encrypted_key) {
+            try {
+              const newGroupKey = await cryptoService.decryptGroupKey(
+                response.data.encrypted_key
+              )
+
+              // Rotate (save old key to history, set new as current)
+              await cryptoService.rotateGroupKey(data.room_name, newGroupKey)
+              console.log('✅ New room key fetched and rotated')
+            } catch (decryptError) {
+              console.error('❌ Failed to decrypt new room key:', decryptError)
+              console.error(
+                '   This might happen if private key is not initialized'
+              )
+              throw decryptError
+            }
+          } else {
+            console.warn('⚠️ No encrypted key received from server')
+          }
+        }
+
+        // Note: Old messages remain encrypted with old key (E2EE limitation)
+        // New messages will use the new key
+        // We keep the decryption cache so old messages remain readable
+
+        // Show toast
+        const action = data.new_member_username
+          ? `${data.new_member_username} joined`
+          : `${data.removed_member_username} was removed`
+        setToast({
+          message: `${action}. Encryption keys updated.`,
+          type: 'info'
+        })
+      } catch (error) {
+        console.error('Failed to rotate keys:', error)
+        setToast({
+          message:
+            'Failed to update encryption keys. Some messages may not be readable.',
+          type: 'error'
+        })
+      }
+    }
+
+    socket.on('room_key_rotation_needed', handleKeyRotation)
+
+    return () => {
+      socket.off('room_key_rotation_needed', handleKeyRotation)
+    }
+  }, [socket, userId, currentRoomData, rooms, currentRoom, messages])
+
+  const batchDecryptMessages = async (messages, roomType, roomName) => {
+    // Use group key decryption for BOTH DMs and groups
+    console.log('🔓 Decrypting messages for room:', roomName)
+    const results = await Promise.all(
+      messages.map(async msg => {
+        // Skip if already cached
+        if (decryptionCache.current.has(msg.id)) {
+          const cached = decryptionCache.current.get(msg.id)
+          return { ...msg, content: cached, message: cached }
+        }
+
+        if (msg.message_type !== 'text') {
+          return msg
+        }
+
+        try {
+          // Check if we have the key
+          if (!cryptoService.groupKeys[roomName]) {
+            console.error('❌ Missing key for:', roomName)
+            throw new Error(`No encryption key for room: ${roomName}`)
+          }
+
+          const decrypted = await cryptoService.decryptGroupMessage(
+            msg.content,
+            roomName
+          )
+
+          // Cache result
+          decryptionCache.current.set(msg.id, decrypted)
+
+          return { ...msg, content: decrypted, message: decrypted }
+        } catch (error) {
+          console.error('❌ Decryption failed for message', msg.id)
+          console.error('   Room:', roomName, 'Type:', roomType)
+          console.error('   Sender:', msg.sender_id, 'Me:', userId)
+          console.error('   Error:', error.message)
+          return {
+            ...msg,
+            content: '[Decryption failed]',
+            message: '[Decryption failed]'
+          }
+        }
+      })
+    )
+
+    return results
+  }
+  // Load all saved group keys on startup
+  useEffect(() => {
+    const loadSavedKeys = async () => {
+      if (!e2eeReady) return
+
+      try {
+        console.log('📦 Loading saved group keys from IndexedDB...')
+        const groupKeys = await cryptoService.loadAllGroupKeys()
+        cryptoService.groupKeys = groupKeys
+        console.log(
+          `✅ Loaded ${Object.keys(groupKeys).length} saved group keys:`,
+          Object.keys(groupKeys)
+        )
+      } catch (error) {
+        console.error('Failed to load saved group keys:', error)
+      }
+    }
+
+    loadSavedKeys()
+  }, [e2eeReady])
+
+  // Check if user needs to see warning
+  // useEffect(() => {
+  //   const checkBackupStatus = async () => {
+  //     const hasBackedUp = localStorage.getItem(`keys_backed_up_${userId}`)
+  //     const keyAge = localStorage.getItem(`key_created_${userId}`)
+
+  //     if (
+  //       !hasBackedUp &&
+  //       (!keyAge || Date.now() - parseInt(keyAge) > 86400000)
+  //     ) {
+  //       // Show warning if no backup and keys older than 1 day
+  //       setShowKeyWarning(true)
+  //     }
+  //   }
+
+  //   if (e2eeReady) {
+  //     checkBackupStatus()
+  //   }
+  // }, [e2eeReady, userId])
+
+  // Clear cache when changing rooms
+  useEffect(() => {
+    decryptionCache.current.clear()
+  }, [currentRoom])
+
+  const handleBackupClick = () => {
+    setShowKeyWarning(false)
+    setShowKeyBackup(true)
+  }
+
+  const handleDismissWarning = () => {
+    setShowKeyWarning(false)
+    // Remind again in 7 days
+    localStorage.setItem(`warning_dismissed_${userId}`, Date.now().toString())
   }
 
   // Auto-close sidebar on window resize
@@ -389,7 +828,17 @@ function Chat ({ username, userId, token, onLogout }) {
             handleRoomChange(null)
           }
 
-          // Refresh room list`
+          // Refresh room list
+          if (roomListRef.current) {
+            roomListRef.current.refreshRooms()
+          }
+        } else if (data.action === 'left') {
+          // User left a room
+          setToast({
+            message: `${data.username} left ${data.room_name}`,
+            type: 'info'
+          })
+          // Refresh room list
           if (roomListRef.current) {
             roomListRef.current.refreshRooms()
           }
@@ -402,10 +851,31 @@ function Chat ({ username, userId, token, onLogout }) {
       }
     }
 
+    const handleRoomDeleted = data => {
+      setToast({
+        message: `${data.room_name} was deleted by ${data.deleted_by}`,
+        type: 'warning'
+      })
+
+      // If currently in that room, clear it
+      if (currentRoom === data.room_name) {
+        setCurrentRoom(null)
+        setCurrentRoomData(null)
+        setMessages([])
+      }
+
+      // Refresh room list
+      if (roomListRef.current) {
+        roomListRef.current.refreshRooms()
+      }
+    }
+
     socket.on('room_membership_changed', handleRoomMembershipChanged)
+    socket.on('room_deleted', handleRoomDeleted)
 
     return () => {
       socket.off('room_membership_changed', handleRoomMembershipChanged)
+      socket.off('room_deleted', handleRoomDeleted)
     }
   }, [socket, username, currentRoom])
 
@@ -432,6 +902,7 @@ function Chat ({ username, userId, token, onLogout }) {
           console.log('📥 Loading all users...')
           const response = await getAllUsersStatus()
           setAllUsers(response.data)
+
           console.log('✅ Users loaded:', response.data.length)
         } catch (err) {
           console.error('Failed to load users:', err)
@@ -466,7 +937,7 @@ function Chat ({ username, userId, token, onLogout }) {
 
     newSocket.on('connect', () => {
       console.log('✅ Connected to server')
-      newSocket.emit('join_room', { username, user_id: userId })
+      newSocket.emit('user_connected', { username, user_id: userId })
     })
 
     newSocket.on('new_message', data => {
@@ -522,6 +993,19 @@ function Chat ({ username, userId, token, onLogout }) {
             avatarUrl: data.avatar_url
           }
         })
+      }
+
+      // If it's not the current user and the rooms is a DM,
+      // update the avatar (DM's avatar is the other user's avatar)
+      if (data.user_id !== userId) {
+        setRooms(prev =>
+          prev.map(room =>
+            room.room_type === 'dm' &&
+            room.members.some(member => member.id === userId)
+              ? { ...room, avatar_url: data.avatar_url }
+              : room
+          )
+        )
       }
     })
 
@@ -579,8 +1063,30 @@ function Chat ({ username, userId, token, onLogout }) {
   useEffect(() => {
     if (!socket || !currentRoom) return
 
-    const handleNewMessage = data => {
+    const handleNewMessage = async data => {
       if (data.room === currentRoom) {
+        // Decrypt message before displaying
+        let decryptedContent = data.content
+
+        // Only decrypt if NOT our own message AND it's a text message
+        if (data.sender_id !== userId && data.message_type === 'text') {
+          try {
+            // Use group key decryption for all rooms (DMs and groups)
+            if (cryptoService.groupKeys[currentRoom]) {
+              decryptedContent = await cryptoService.decryptGroupMessage(
+                data.content,
+                currentRoom
+              )
+            } else {
+              console.warn('No encryption key for room, cannot decrypt')
+              decryptedContent = '[Encrypted]'
+            }
+          } catch (error) {
+            console.error('Failed to decrypt message:', error)
+            decryptedContent = '[Encrypted message]'
+          }
+        }
+
         setMessages(prev => {
           // Check if this is an optimistic update being confirmed
           if (data.client_message_id) {
@@ -591,7 +1097,12 @@ function Chat ({ username, userId, token, onLogout }) {
             if (hasTemp) {
               return prev.map(msg =>
                 msg.client_message_id === data.client_message_id
-                  ? { ...data, status: 'sent' } // Update with real ID and status
+                  ? {
+                      ...data,
+                      content: msg.content,
+                      message: msg.message,
+                      status: 'sent'
+                    } // Update with real ID and status
                   : msg
               )
             }
@@ -607,6 +1118,8 @@ function Chat ({ username, userId, token, onLogout }) {
             ...prev,
             {
               ...data,
+              content: decryptedContent,
+              message: decryptedContent,
               status: data.sender_id === userId ? 'sent' : 'delivered'
             }
           ]
@@ -674,6 +1187,73 @@ function Chat ({ username, userId, token, onLogout }) {
     }
   }, [socket, currentRoom, userId, playNotificationSound, currentRoomMuted])
 
+  useEffect(() => {
+    if (!socket) return
+
+    const handleReactionAdded = data => {
+      console.log('➕ Reaction added:', data)
+      setMessages(prev => {
+        return prev.map(msg => {
+          if (msg.id === data.message_id) {
+            const old_reactions = msg.reactions || {}
+            const new_reactions = {
+              ...old_reactions,
+              [data.reaction_type]: old_reactions[data.reaction_type]
+                ? [...old_reactions[data.reaction_type], data.user_id]
+                : [data.user_id]
+            }
+            return {
+              ...msg,
+              reactions: new_reactions
+            }
+          }
+          return msg
+        })
+      })
+    }
+
+    const handleReactionRemoved = data => {
+      console.log('➖ Reaction removed:', data)
+      setMessages(prev => {
+        return prev.map(msg => {
+          if (msg.id === data.message_id) {
+            const old_reactions = msg.reactions || {}
+            const updated_users = (
+              old_reactions[data.reaction_type] || []
+            ).filter(uid => uid !== data.user_id)
+
+            // Create new reactions object without mutation
+            const new_reactions = {}
+            Object.keys(old_reactions).forEach(key => {
+              if (key === data.reaction_type) {
+                // Only include if there are users left
+                if (updated_users.length > 0) {
+                  new_reactions[key] = updated_users
+                }
+              } else {
+                new_reactions[key] = old_reactions[key]
+              }
+            })
+
+            return {
+              ...msg,
+              reactions: new_reactions
+            }
+          }
+          return msg
+        })
+      })
+    }
+
+    socket.on('reaction_added', handleReactionAdded)
+    socket.on('reaction_removed', handleReactionRemoved)
+
+    return () => {
+      socket.off('reaction_added', handleReactionAdded)
+      socket.off('reaction_removed', handleReactionRemoved)
+    }
+  }, [socket])
+
   // Mark messages as read on initial load AND when new messages arrive
   useEffect(() => {
     if (!currentRoom || !messages.length || !document.hasFocus()) return
@@ -725,6 +1305,7 @@ function Chat ({ username, userId, token, onLogout }) {
         readerUserId: data.user_id
       })
 
+      let validMessageIds = []
       // Update messages where current user is the SENDER
       setMessages(prev => {
         const messageIdsSet = new Set(data.message_ids)
@@ -737,12 +1318,18 @@ function Chat ({ username, userId, token, onLogout }) {
             msg.sender_id === userId &&
             msg.status !== 'read'
           ) {
-            console.log('  📖 Marking message', msg.id, 'as read')
+            validMessageIds.push(msg.id)
             hasChanges = true
             return { ...msg, status: 'read' }
           }
           return msg
         })
+
+        if (hasChanges) {
+          console.log(
+            `📖 Marking', ${validMessageIds.length}, 'messages as read (messages_read event)`
+          )
+        }
 
         // Only return new array if something actually changed
         return hasChanges ? updated : prev
@@ -824,24 +1411,56 @@ function Chat ({ username, userId, token, onLogout }) {
 
   // Load messages when room changes
   useEffect(() => {
-    if (!currentRoom) return
-    isInitialLoadRef.current = true
-    setMessages([])
-    setHasMoreMessages(true)
-    loadMessages(currentRoom, null, true)
-  }, [currentRoom])
+    if (!currentRoom || !e2eeReady) return
+
+    const setupRoom = async () => {
+      setMessages([])
+      setHasMoreMessages(true)
+
+      // First, load room keys
+      await loadRoomKeys()
+
+      // Then load messages
+      isInitialLoadRef.current = true
+      await loadMessages(currentRoom, null, true)
+    }
+
+    setupRoom()
+  }, [currentRoom, e2eeReady, loadRoomKeys])
 
   // Auto-scroll to bottom for new messages
   useLayoutEffect(() => {
-    if (isInitialLoadRef.current && messages.length > 0) {
+    const currentCount = messages.length
+    const previousCount = previousMessageCountRef.current
+
+    // Initial load - scroll to bottom instantly
+    if (isInitialLoadRef.current && currentCount > 0) {
       setTimeout(() => {
         messagesEndRef.current?.scrollIntoView({ behavior: 'instant' })
         isInitialLoadRef.current = false
+        previousMessageCountRef.current = currentCount
         const inputArea = document.querySelector('.input-area textarea')
         inputArea?.focus()
       }, 200)
-    } else if (messages.length > 0) {
-      messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' })
+      return
+    }
+
+    // Only scroll if new messages were added (not just updates like reactions/status)
+    if (currentCount > previousCount) {
+      const container = messagesContainerRef.current
+      if (container) {
+        const isNearBottom =
+          container.scrollHeight -
+            container.scrollTop -
+            container.clientHeight <
+          150
+
+        // Only auto-scroll if user is near the bottom
+        if (isNearBottom) {
+          messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' })
+        }
+      }
+      previousMessageCountRef.current = currentCount
     }
   }, [messages])
 
@@ -878,55 +1497,24 @@ function Chat ({ username, userId, token, onLogout }) {
     loadRoomSettings()
   }, [currentRoom])
 
-  // useEffect(() => {
-  //   const container = onlineUsersRef.current
-  //   if (!container) return
-
-  //   const handleScroll = () => {
-  //     const { scrollTop, scrollHeight, clientHeight } = container
-  //     const parent = container.parentElement
-
-  //     // Show top fade if scrolled down
-  //     if (scrollTop > 10) {
-  //       parent.classList.add('show-top-fade')
-  //     } else {
-  //       parent.classList.remove('show-top-fade')
-  //     }
-
-  //     // Show bottom fade if not at bottom
-  //     if (scrollTop + clientHeight < scrollHeight - 10) {
-  //       parent.classList.add('show-bottom-fade')
-  //     } else {
-  //       parent.classList.remove('show-bottom-fade')
-  //     }
-  //   }
-
-  //   // Initial check
-  //   handleScroll()
-
-  //   container.addEventListener('scroll', handleScroll)
-  //   // Re-check when users list changes
-  //   handleScroll()
-
-  //   return () => container.removeEventListener('scroll', handleScroll)
-  // }, [allUsers])
-
   useEffect(() => {
     if (!socket) return
 
-    const handleMessageEdited = data => {
-      console.log('Message edited:', data)
-
+    const handleMessageEdited = async data => {
       // Update message in state if it's in current room
       if (data.room === currentRoom) {
+        let decrypted_content = await cryptoService.decryptGroupMessage(
+          data.new_content,
+          currentRoom
+        )
         setMessages(prev =>
           prev.map(msg => {
             // Update the main message if it's the edited one
             if (msg.id === data.message_id) {
               return {
                 ...msg,
-                content: data.new_content,
-                message: data.new_content,
+                content: decrypted_content,
+                message: decrypted_content,
                 is_edited: true,
                 edited_at: data.edited_at
               }
@@ -938,7 +1526,7 @@ function Chat ({ username, userId, token, onLogout }) {
                 ...msg,
                 reply_to: {
                   ...msg.reply_to,
-                  content: data.new_content
+                  content: decrypted_content
                 }
               }
             }
@@ -1032,12 +1620,6 @@ function Chat ({ username, userId, token, onLogout }) {
     return displayName.includes(roomSearch.toLowerCase())
   })
 
-  // Filter users based on search
-  const filteredUsers = allUsers.filter(user => {
-    if (user.id === userId) return false // Exclude current user
-    return user.username.toLowerCase().includes(userSearch.toLowerCase())
-  })
-
   const handleStartDM = async otherUserId => {
     try {
       const response = await createDM(otherUserId)
@@ -1071,50 +1653,48 @@ function Chat ({ username, userId, token, onLogout }) {
     }
   }
 
-  const loadMessages = async (
-    room,
-    beforeMessageId = null,
-    isInitial = false
-  ) => {
-    try {
-      if (isInitial) {
-        setLoading(true)
-      }
+  const loadMessages = useCallback(
+    async (room, beforeMessageId = null, isInitial = false) => {
+      try {
+        const response = await getMessages(
+          room,
+          MESSAGES_CHUNK_SIZE,
+          beforeMessageId
+        )
 
-      const response = await getMessages(
-        room,
-        MESSAGES_CHUNK_SIZE,
-        beforeMessageId
-      )
+        // Batch decrypt all messages
+        const decryptedMessages = await batchDecryptMessages(
+          response.data.messages,
+          currentRoomData.room_type,
+          room
+        )
 
-      if (isInitial) {
-        setMessages(response.data.messages)
-      } else {
-        setMessages(prev => [...response.data.messages, ...prev])
-      }
+        if (isInitial) {
+          setMessages(decryptedMessages)
+        } else {
+          setMessages(prev => [...decryptedMessages, ...prev])
+        }
 
-      setLastReadMessageId(response.data.last_read_message_id)
-      setHasMoreMessages(response.data.messages.length === MESSAGES_CHUNK_SIZE)
+        setLastReadMessageId(response.data.last_read_message_id)
+        setHasMoreMessages(decryptedMessages.length === MESSAGES_CHUNK_SIZE)
 
-      if (isInitial) {
-        await markRoomAsRead(room)
-        if (roomListRef.current) {
-          roomListRef.current.loadRooms()
+        if (isInitial) {
+          await markRoomAsRead(room)
+          if (roomListRef.current) {
+            roomListRef.current.loadRooms()
+          }
+        }
+      } catch (err) {
+        console.error('Failed to load messages:', err)
+        if (err.response?.status === 401) {
+          alert('Session expired. Please login again.')
+          localStorage.clear()
+          window.location.reload()
         }
       }
-    } catch (err) {
-      console.error('Failed to load messages:', err)
-      if (err.response?.status === 401) {
-        alert('Session expired. Please login again.')
-        localStorage.clear()
-        window.location.reload()
-      }
-    } finally {
-      if (isInitial) {
-        setLoading(false)
-      }
-    }
-  }
+    },
+    [currentRoomData]
+  )
 
   const loadMoreMessages = useCallback(
     async beforeMessageId => {
@@ -1238,7 +1818,14 @@ function Chat ({ username, userId, token, onLogout }) {
 
   const handleSendVoiceMemo = async (audioBlob, duration) => {
     try {
-      const response = await uploadVoiceMemo(currentRoom, audioBlob)
+      // Encrypt voice memo before upload
+      console.log('🔐 Encrypting voice memo...')
+      const encryptedBlob = await cryptoService.encryptBlob(
+        audioBlob,
+        currentRoom
+      )
+
+      const response = await uploadVoiceMemo(currentRoom, encryptedBlob)
 
       if (socket) {
         socket.emit('send_message', {
@@ -1250,6 +1837,7 @@ function Chat ({ username, userId, token, onLogout }) {
           voice_memo_duration: duration
         })
       }
+      console.log('✅ Voice memo encrypted and sent')
     } catch (err) {
       console.error('Failed to send voice memo:', err)
       alert('Failed to send voice memo')
@@ -1262,7 +1850,7 @@ function Chat ({ username, userId, token, onLogout }) {
   }
 
   const sendTypingIndicator = useCallback(
-    debounce(isTyping => {
+    debounce((isTyping, socket, currentRoom, username, userId) => {
       if (socket && currentRoom) {
         socket.emit('typing', {
           room: currentRoom,
@@ -1272,12 +1860,21 @@ function Chat ({ username, userId, token, onLogout }) {
         })
       }
     }, 500),
-    [socket, currentRoom, username, userId]
+    []
   )
 
   const handleSendMedia = async file => {
     try {
-      const response = await uploadMedia(currentRoom, file)
+      // Encrypt media file before upload
+      console.log('🔐 Encrypting media file...')
+      const encryptedBlob = await cryptoService.encryptBlob(file, currentRoom)
+
+      // Create a new File object with encrypted content
+      const encryptedFile = new File([encryptedBlob], file.name, {
+        type: file.type
+      })
+
+      const response = await uploadMedia(currentRoom, encryptedFile)
 
       if (socket) {
         socket.emit('send_message', {
@@ -1295,6 +1892,7 @@ function Chat ({ username, userId, token, onLogout }) {
           media_filename: response.data.filename
         })
       }
+      console.log('✅ Media file encrypted and sent')
     } catch (err) {
       console.error('Failed to send media:', err)
       throw err
@@ -1307,6 +1905,9 @@ function Chat ({ username, userId, token, onLogout }) {
     if (typingTimeoutRef.current) {
       clearTimeout(typingTimeoutRef.current)
     }
+
+    sendTypingIndicator(false, socket, currentRoom, username, userId)
+
     socket.emit('typing', {
       room: currentRoom,
       username: username,
@@ -1316,8 +1917,21 @@ function Chat ({ username, userId, token, onLogout }) {
 
     if (editingMessage) {
       try {
-        await editMessage(editingMessage.id, inputMessage)
-        // The socket will broadcast the edit
+        // Use group encryption for BOTH DMs and groups
+        let encryptedContent
+
+        if (!cryptoService.groupKeys[currentRoom]) {
+          throw new Error(
+            `No encryption key available for room: ${currentRoom}`
+          )
+        }
+
+        encryptedContent = await cryptoService.encryptForGroup(
+          inputMessage,
+          currentRoom
+        )
+
+        await editMessage(editingMessage.id, encryptedContent)
         setEditingMessage(null)
         setInputMessage('')
       } catch (err) {
@@ -1326,26 +1940,29 @@ function Chat ({ username, userId, token, onLogout }) {
       }
       return
     }
+    // Store plaintext for optimistic update
+    const plaintextMessage = inputMessage
 
-    // Optimistic update - add message immediately with "sending" status
+    // Optimistic UI update
     const clientMessageId = uuidv4()
     const optimisticMessage = {
       id: `temp-${clientMessageId}`,
       client_message_id: clientMessageId,
-      content: inputMessage,
-      message: inputMessage,
+      content: plaintextMessage,
+      message: plaintextMessage,
       sender_id: userId,
       sender_username: username,
       sender_avatar_url: userInfo.avatarUrl,
       timestamp: new Date().toISOString(),
       room: currentRoom,
       message_type: 'text',
-      status: 'sending', // Optimistic status
+      status: 'sending',
       mentioned_user_ids: [],
       reply_to_message_id: replyingTo?.id || null,
       reply_to: replyingTo,
       is_edited: false,
-      edited_at: null
+      edited_at: null,
+      is_own: true
     }
     setMessages(prev => [...prev, optimisticMessage])
 
@@ -1353,18 +1970,40 @@ function Chat ({ username, userId, token, onLogout }) {
       messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' })
     }, 0)
 
-    const { _, mentionedUserIds } = parseMentions(inputMessage, allUsers)
+    try {
+      // Use shared key encryption for BOTH DMs and groups
+      if (!cryptoService.groupKeys[currentRoom]) {
+        throw new Error(`No encryption key available for room: ${currentRoom}`)
+      }
 
-    socket.emit('send_message', {
-      message: inputMessage,
-      user_id: userId,
-      room: currentRoom,
-      mentioned_user_ids: mentionedUserIds,
-      reply_to_message_id: replyingTo?.id || null,
-      client_message_id: clientMessageId
-    })
-    setInputMessage('')
-    setReplyingTo(null)
+      const encryptedContent = await cryptoService.encryptForGroup(
+        plaintextMessage,
+        currentRoom
+      )
+
+      console.log('✅ Message encrypted for room:', currentRoom)
+
+      const { mentionedUserIds } = parseMentions(plaintextMessage, allUsers)
+
+      socket.emit('send_message', {
+        message: encryptedContent,
+        user_id: userId,
+        room: currentRoom,
+        mentioned_user_ids: mentionedUserIds,
+        reply_to_message_id: replyingTo?.id || null,
+        client_message_id: clientMessageId
+      })
+
+      setInputMessage('')
+      setReplyingTo(null)
+    } catch (error) {
+      console.error('❌ Encryption failed:', error)
+      alert(`Failed to encrypt message: ${error.message}`)
+      // Remove optimistic message on failure
+      setMessages(prev =>
+        prev.filter(m => m.client_message_id !== clientMessageId)
+      )
+    }
   }
 
   const handleEditMessage = message => {
@@ -1391,7 +2030,6 @@ function Chat ({ username, userId, token, onLogout }) {
   }
 
   const handleReplyToMessage = message => {
-    console.log('handleReplyToMessage', message)
     setReplyingTo(message)
     setTimeout(() => {
       document.querySelector('.input-area textarea')?.focus()
@@ -1442,20 +2080,20 @@ function Chat ({ username, userId, token, onLogout }) {
 
       // Send typing indicator (debounced)
       if (value.trim()) {
-        sendTypingIndicator(true)
+        sendTypingIndicator(true, socket, currentRoom, username, userId)
 
         if (typingTimeoutRef.current) {
           clearTimeout(typingTimeoutRef.current)
         }
 
         typingTimeoutRef.current = setTimeout(() => {
-          sendTypingIndicator(false)
+          sendTypingIndicator(false, socket, currentRoom, username, userId)
         }, 3000)
       } else {
-        sendTypingIndicator(false)
+        sendTypingIndicator(false, socket, currentRoom, username, userId)
       }
     },
-    [currentRoom, sendTypingIndicator]
+    [currentRoom, sendTypingIndicator, socket, username, userId]
   )
 
   const handleCallUser = targetUsername => {
@@ -1464,13 +2102,13 @@ function Chat ({ username, userId, token, onLogout }) {
     }
   }
 
-  if (currentRoom && loading && messages.length === 0) {
-    return (
-      <div className='chat-container'>
-        <div className='loading'>Loading messages...</div>
-      </div>
-    )
-  }
+  // if (currentRoom && loading && messages.length === 0) {
+  //   return (
+  //     <div className='chat-container'>
+  //       <div className='loading'>Loading messages...</div>
+  //     </div>
+  //   )
+  // }
 
   const toggleShowRoomActions = () => {
     setShowRoomActions(!showRoomActions)
@@ -1514,6 +2152,7 @@ function Chat ({ username, userId, token, onLogout }) {
               currentAvatarUrl={userInfo.avatarUrl}
               username={username}
               onUpload={handleAvatarUpload}
+              setToast={setToast}
             />
             <div className='user-details'></div>
             <p>
@@ -1569,9 +2208,10 @@ function Chat ({ username, userId, token, onLogout }) {
               ref={roomListRef}
               currentRoom={currentRoom}
               onRoomChange={handleRoomChangeMobile}
-              username={username}
+              userId={userId}
               onRoomsLoaded={setRooms}
               rooms={filteredRooms}
+              users={allUsers}
             />
           </div>
         ) : null}
@@ -1646,7 +2286,8 @@ function Chat ({ username, userId, token, onLogout }) {
                       >
                         {user.username}
                       </span>
-                      {user.is_online && (
+
+                      {user.is_online ? (
                         <div
                           className='user-call-icon'
                           onClick={e => {
@@ -1657,7 +2298,12 @@ function Chat ({ username, userId, token, onLogout }) {
                         >
                           <PhoneOutgoing size={16} />
                         </div>
-                      )}
+                      ) : user.last_login ? (
+                        <div className='user-last-seen'>
+                          {`Last seen
+                            ${Utils.formatTimestamp(user.last_login)} ago`}
+                        </div>
+                      ) : null}
                     </div>
                   )
                 )}
@@ -1686,11 +2332,24 @@ function Chat ({ username, userId, token, onLogout }) {
           </label>
         </div>
         <div className='sidebar-footer'>
+          <button
+            className='key-backup-button'
+            onClick={() => setShowKeyBackup(true)}
+            title='Backup encryption keys'
+          >
+            <Shield size={20} /> Backup Keys
+          </button>
           <Roadmap />
         </div>
       </div>
 
       <div className='chat-main'>
+        {showKeyWarning && (
+          <KeyWarning
+            onBackupClick={handleBackupClick}
+            onDismiss={handleDismissWarning}
+          />
+        )}
         {!currentRoom ? (
           <WelcomePage
             username={username}
@@ -1730,15 +2389,18 @@ function Chat ({ username, userId, token, onLogout }) {
                       />
                       <span>{currentRoomData.display_name}</span>
                     </div>
-                    {currentRoomTyping.length > 0 && (
-                      <div className='typing-indicator-header'>
-                        {currentRoomTyping.length === 1
-                          ? `${currentRoomTyping[0]} is typing...`
-                          : currentRoomTyping.length === 2
-                          ? `${currentRoomTyping[0]} and ${currentRoomTyping[1]} are typing...`
-                          : `${currentRoomTyping.length} people are typing...`}
-                      </div>
-                    )}
+                    {currentRoomTyping.length > 0 &&
+                      (currentRoomData.room_type === 'dm' ? (
+                        'is typing...'
+                      ) : (
+                        <div className='typing-indicator-header'>
+                          {currentRoomTyping.length === 1
+                            ? `${currentRoomTyping[0]} is typing...`
+                            : currentRoomTyping.length === 2
+                            ? `${currentRoomTyping[0]} and ${currentRoomTyping[1]} are typing...`
+                            : `${currentRoomTyping.length} people are typing...`}
+                        </div>
+                      ))}
                   </div>
                 </div>
                 <div className='chat-header-actions-container'>
@@ -1862,6 +2524,7 @@ function Chat ({ username, userId, token, onLogout }) {
         <RoomSettings
           roomData={currentRoomData}
           allUsers={allUsers}
+          setToast={setToast}
           onClose={() => setShowRoomSettings(false)}
           onAvatarUpdate={(roomName, avatarUrl) => {
             setRooms(prev =>
@@ -1887,6 +2550,14 @@ function Chat ({ username, userId, token, onLogout }) {
           onClose={() => setToast(null)}
         />
       )}
+      {showKeyBackup && (
+        <KeyBackup userId={userId} onClose={() => setShowKeyBackup(false)} />
+      )}
+      <E2EESetupModal
+        isOpen={showE2EESetup}
+        currentAttempt={e2eeSetupAttempt}
+        maxAttempts={3}
+      />
     </div>
   )
 }
