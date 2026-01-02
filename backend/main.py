@@ -43,7 +43,7 @@ from slowapi.util import get_remote_address
 from slowapi.errors import RateLimitExceeded
 
 from pydantic import BaseModel
-from sqlalchemy import select, and_, or_, func, delete
+from sqlalchemy import select, and_, or_, func, delete, update
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
@@ -1311,6 +1311,18 @@ async def delete_room(
         )
         members = members_result.scalars().all()
 
+        # First, set last_message_id to NULL in the room to break the FK constraint
+        room.last_message_id = None
+        await session.flush()
+
+        # Set last_read_message_id to NULL for all room members
+        await session.execute(
+            update(RoomMember)
+            .where(RoomMember.room_id == room.id)
+            .values(last_read_message_id=None)
+        )
+        await session.flush()
+
         # Delete all message reactions for messages in this room
         await session.execute(
             delete(MessageReaction).where(
@@ -1375,23 +1387,46 @@ async def get_room_members(
         if not room:
             raise HTTPException(status_code=404, detail="Room not found")
 
-        # Get members
+        # Get members with joined_at timestamp
         members_result = await session.execute(
-            select(User)
+            select(User, RoomMember.joined_at)
             .join(RoomMember, RoomMember.user_id == User.id)
             .where(RoomMember.room_id == room.id)
         )
-        members = members_result.scalars().all()
+        members_with_data = members_result.all()
 
+        # Get message counts grouped by message_type for all members in this room
+        message_counts_result = await session.execute(
+            select(
+                Message.sender_id,
+                Message.message_type,
+                func.count(Message.id).label("count")
+            )
+            .where(Message.room == room_name)
+            .group_by(Message.sender_id, Message.message_type)
+        )
+        message_counts_raw = message_counts_result.all()
+
+        # Organize message counts by user_id
+        message_counts_by_user = {}
+        for sender_id, msg_type, count in message_counts_raw:
+            if sender_id not in message_counts_by_user:
+                message_counts_by_user[sender_id] = {}
+            message_counts_by_user[sender_id][msg_type] = count
+
+        online_user_ids = set(u["user_id"] for u in active_users.values())
         return {
             "members": [
                 {
-                    "id": member.id,
-                    "username": member.username,
-                    "avatar_url": member.avatar_url,
-                    "is_owner": member.id == room.created_by,
+                    "id": member.User.id,
+                    "username": member.User.username,
+                    "avatar_url": member.User.avatar_url,
+                    "is_online": member.User.id in online_user_ids,
+                    "is_owner": member.User.id == room.created_by,
+                    "message_counts": message_counts_by_user.get(member.User.id, {}),
+                    "joined_at": member.joined_at.isoformat() if member.joined_at else None,
                 }
-                for member in members
+                for member in members_with_data
             ],
             "is_owner": current_user.id == room.created_by,
         }

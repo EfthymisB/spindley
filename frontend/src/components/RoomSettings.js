@@ -9,7 +9,12 @@ import {
   Edit2,
   Check,
   LogOut,
-  Trash2
+  Trash2,
+  CalendarPlus,
+  MessagesSquare,
+  ImageUp,
+  FileVideo,
+  Mic
 } from 'lucide-react'
 import {
   addUserToRoom,
@@ -24,6 +29,7 @@ import {
 } from '../services/api'
 import Avatar from './Avatar'
 import ConfirmModal from './ConfirmModal'
+import Utils from './Utils'
 import './RoomSettings.css'
 
 function RoomSettings ({
@@ -516,31 +522,82 @@ function RoomSettings ({
                 <div className='members-list'>
                   {members.map(member => (
                     <div key={member.id} className='member-item'>
-                      <Avatar
-                        avatarUrl={member.avatar_url}
-                        username={member.username}
-                        size='medium'
-                      />
-                      <span className='member-name'>
-                        {member.username}
-                        {member.is_owner && (
-                          <Crown
-                            size={20}
-                            className='owner-icon'
-                            title='Room Owner'
+                      <div className='member-item-layout'>
+                        <div className='member-avatar'>
+                          <Avatar
+                            avatarUrl={member.avatar_url}
+                            username={member.username}
+                            size='medium'
                           />
-                        )}
-                      </span>
+                          <span
+                            className={`status-dot ${
+                              member.is_online ? 'online' : 'offline'
+                            }`}
+                            title={member.is_online ? 'Online' : 'Offline'}
+                          ></span>
+                        </div>
+                        <span className='member-name'>
+                          {member.username}
+                          {member.is_owner && (
+                            <Crown
+                              size={20}
+                              className='owner-icon'
+                              title='Room Owner'
+                            />
+                          )}
+                        </span>
 
-                      {isOwner && !member.is_owner && (
-                        <button
-                          className='remove-user-btn'
-                          onClick={() => handleRemoveUser(member.username)}
-                          title='Remove user'
+                        {isOwner && !member.is_owner && (
+                          <button
+                            className='remove-user-btn'
+                            onClick={() => handleRemoveUser(member.username)}
+                            title='Remove user'
+                          >
+                            <UserMinus size={20} />
+                          </button>
+                        )}
+                      </div>
+                      <div className='member-room-statistics'>
+                        <span
+                          className='member-room-statistic'
+                          title='Member since'
                         >
-                          <UserMinus size={20} />
-                        </button>
-                      )}
+                          <CalendarPlus size={20} />
+                          {Utils.formatTimestamp(member.joined_at)}
+                        </span>
+
+                        <span
+                          className='member-room-statistic'
+                          title='Messages sent'
+                        >
+                          <MessagesSquare size={20} />
+                          {member.message_counts.text || 0}
+                        </span>
+
+                        <span
+                          className='member-room-statistic'
+                          title='Images sent'
+                        >
+                          <ImageUp size={20} />
+                          {member.message_counts.image || 0}
+                        </span>
+
+                        <span
+                          className='member-room-statistic'
+                          title='Video sent'
+                        >
+                          <FileVideo size={20} />
+                          {member.message_counts.video || 0}
+                        </span>
+
+                        <span
+                          className='member-room-statistic'
+                          title='Voice memo sent'
+                        >
+                          <Mic size={20} />
+                          {member.message_counts.voice_memo || 0}
+                        </span>
+                      </div>
                     </div>
                   ))}
                 </div>
