@@ -1,5 +1,11 @@
 import React, { useRef } from 'react'
-import { UserMinus2, UserPlus2, ImagePlus, Pencil } from 'lucide-react'
+import {
+  UserMinus2,
+  UserPlus2,
+  ImagePlus,
+  Pencil,
+  ShieldCheck
+} from 'lucide-react'
 import Avatar from './Avatar'
 import MessageActions from './MessageActions'
 import ProcessContent from './MentionUtils'
@@ -188,6 +194,8 @@ const ChatMessageItem = React.memo(
                     <ImagePlus size={20} />
                   ) : getSystemMessageSubType(msg) === 'name_changed' ? (
                     <Pencil size={20} />
+                  ) : getSystemMessageSubType(msg) === 'room_keys_rotated' ? (
+                    <ShieldCheck size={20} />
                   ) : null}
                   <em>{msg.message || msg.content}</em>
                 </div>

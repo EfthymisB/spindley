@@ -23,7 +23,8 @@ import {
   Upload,
   Users,
   X,
-  Plus
+  Plus,
+  MessageSquareLock
 } from 'lucide-react'
 
 import {
@@ -2144,8 +2145,13 @@ function Chat ({ username, userId, token, onLogout, onE2EEVerified }) {
           <X size={24} />
         </button>
 
-        <div className='logo' onClick={() => window.location.reload()}>
-          Chat App
+        <div className='sidebar-header'>
+          <div className='logo' onClick={() => window.location.reload()}>
+            Chat App
+          </div>
+          <div className='sidebar-header-e2ee'>
+            <MessageSquareLock size={16} /> Full End-to-End Encryption
+          </div>
         </div>
         <div className='user-info'>
           <div className='user-info-header'>

@@ -236,22 +236,22 @@ roadmap:
     items:
       - feature: "Added E2EE Setup Modal with progress bar when initializing room encryption"
         completed: true
-        time: "12:48"
+        time: "11:48"
       - feature: "**24-Word Recovery Phrase System** - BIP39-based recovery for E2EE private keys"
         completed: true
-        time: "12:48"
+        time: "12:32"
       - feature: "**Cloud Key Backup** - Encrypted private keys stored on server (encrypted with recovery phrase)"
         completed: true
-        time: "12:48"
+        time: "13:48"
       - feature: "**TOTP 2FA** - Time-based One-Time Password two-factor authentication with QR code setup"
         completed: true
-        time: "12:48"
+        time: "14:23"
       - feature: "**Automated Recovery Setup** - Mandatory recovery phrase and optional 2FA during registration"
         completed: true
-        time: "12:48"
+        time: "14:55"
       - feature: "**Cross-Device Key Recovery** - Login from new device automatically recovers keys with phrase"
         completed: true
-        time: "12:48"
+        time: "17:48"
     bugfixes:
       - bug: "Key rotation failed when owner hadn't loaded room keys yet - now owner always handles rotation"
         fixed:
@@ -262,6 +262,24 @@ roadmap:
       - bug: "Key backup export/import failed due to salt mismatch - salt now generated before deriving password key"
         fixed: true
         time: "12:32"
+
+  - date: "Jan 2 2026"
+    items:
+      - feature: "**Hover-to-Show Reactions Menu** - Reactions menu appears after 1.5 second hover on message action button"
+        completed: true
+        time: "14:22"
+      - feature: "**Auto-Close Message Menus** - Actions and reactions menus automatically close when mouse leaves message container"
+        completed: true
+        time: "14:35"
+      - feature: "**Custom Confirmation Modal** - Replaced browser's window.confirm with styled ConfirmModal component"
+        completed: true
+        time: "15:18"
+      - feature: "**Two-Step Room Delete Confirmation** - Custom modal with two confirmations for permanent room deletion"
+        completed: true
+        time: "15:18"
+      - feature: "**Privacy & Security FAQ Modal** - Comprehensive FAQ explaining E2EE, recovery phrase importance, and admin limitations"
+        completed: true
+        time: "16:05"
 
 wishlist:
   - "Only **Invited emails** can register"

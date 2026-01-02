@@ -578,8 +578,38 @@ async def update_room_keys(
     existing_keys.update(data.encrypted_keys)
     room.encrypted_keys = json.dumps(existing_keys)
 
+    system_message = Message(
+        room=room_name,
+        sender_id=current_user.id,
+        content="Room keys rotated",
+        message_type="system.room_keys_rotated",
+    )
+    session.add(system_message)
     await session.commit()
+    await session.refresh(system_message)
+    await session.refresh(system_message, ["sender"])
+
+    room.last_message_id = system_message.id
+    await session.commit()
+
     logger.info(f"🔐 Room keys updated for {room_name}")
+
+    await sio.emit(
+        "new_message",
+        {
+            "id": system_message.id,
+            "username": current_user.username,
+            "sender_username": current_user.username,
+            "message": system_message.content,
+            "content": system_message.content,
+            "timestamp": system_message.timestamp.isoformat(),
+            "sender_id": current_user.id,
+            "room": room_name,
+            "message_type": "system.room_keys_rotated",
+            "is_edited": False,
+            "edited_at": None,
+        },
+    )
 
     return {"message": "Room keys updated", "was_first": True}
 
