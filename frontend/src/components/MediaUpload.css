@@ -203,7 +203,7 @@
   justify-content: center;
   z-index: var(--z-toast);
   cursor: pointer;
-  backdrop-filter: blur(4px);
+  backdrop-filter: blur(2px);
 }
 
 .lightbox-content {

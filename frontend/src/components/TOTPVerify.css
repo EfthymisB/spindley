@@ -1,5 +1,5 @@
 /* Import unified theme */
-@import './theme.css';
+@import "./theme.css";
 
 .totp-verify-overlay {
   position: fixed;
@@ -12,7 +12,7 @@
   align-items: center;
   justify-content: center;
   z-index: var(--z-modal);
-  backdrop-filter: blur(4px);
+  backdrop-filter: blur(2px);
 }
 
 .totp-verify-modal {
@@ -58,7 +58,7 @@
   border: 2px solid var(--border-strong);
   border-radius: var(--radius-lg);
   font-size: var(--font-size-2xl);
-  font-family: 'Courier New', monospace;
+  font-family: "Courier New", monospace;
   text-align: center;
   letter-spacing: 8px;
   color: var(--text-primary);

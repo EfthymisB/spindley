@@ -59,6 +59,7 @@ import GroupVideoCall from './GroupVideoCall'
 import KeyBackup from './KeyBackup'
 import KeyWarning from './KeyWarning'
 import Roadmap from './Roadmap'
+import FAQ from './FAQ'
 import RoomList from './RoomList'
 import RoomSettings from './RoomSettings'
 import { parseMentions } from './MentionUtils'
@@ -2337,9 +2338,10 @@ function Chat ({ username, userId, token, onLogout, onE2EEVerified }) {
             onClick={() => setShowKeyBackup(true)}
             title='Backup encryption keys'
           >
-            <Shield size={20} /> Backup Keys
+            <Shield size={24} />
           </button>
           <Roadmap />
+          <FAQ />
         </div>
       </div>
 
