@@ -245,7 +245,7 @@
 .not-owner-message {
   padding: var(--spacing-lg);
   border: 1px solid var(--border-strong);
-  border-left: 6px solid var(--warning);
+  border-left: var(--radius-md) solid var(--warning);
   border-radius: var(--radius-md);
   color: var(--text-muted);
   font-size: var(--font-size-sm);
