@@ -3,7 +3,7 @@ import { createPortal } from 'react-dom'
 import { Image, X, Upload } from 'lucide-react'
 import './MediaUpload.css'
 
-const MediaUpload = forwardRef(({ onSend, disabled }, ref) => {
+const MediaUpload = forwardRef(({ onPreview, onSend, disabled }, ref) => {
   const [preview, setPreview] = useState(null)
   const [file, setFile] = useState(null)
   const [uploading, setUploading] = useState(false)
@@ -12,7 +12,9 @@ const MediaUpload = forwardRef(({ onSend, disabled }, ref) => {
   useImperativeHandle(ref, () => ({
     showPreview: selectedFile => {
       handleFilePreview(selectedFile)
-    }
+    },
+    handleSend,
+    preview
   }))
 
   const handleFilePreview = selectedFile => {
@@ -44,6 +46,7 @@ const MediaUpload = forwardRef(({ onSend, disabled }, ref) => {
         name: selectedFile.name,
         size: selectedFile.size
       })
+      onPreview()
     }
     reader.readAsDataURL(selectedFile)
   }

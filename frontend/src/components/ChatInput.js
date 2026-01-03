@@ -38,6 +38,12 @@ const ChatInput = React.memo(
       }
     }
 
+    const handlePreviewMedia = () => {
+      if (mentionInputRef.current) {
+        mentionInputRef.current.focusInput()
+      }
+    }
+
     useImperativeHandle(ref, () => ({
       mediaUploadRef
     }))
@@ -106,6 +112,7 @@ const ChatInput = React.memo(
             />
             <MediaUpload
               ref={mediaUploadRef}
+              onPreview={handlePreviewMedia}
               onSend={handleSendMedia}
               disabled={!socket}
             />

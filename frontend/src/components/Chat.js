@@ -1823,7 +1823,19 @@ function Chat ({ username, userId, token, onLogout, onE2EEVerified }) {
   }
 
   const sendMessage = async () => {
-    if (!inputMessage.trim() || !socket) return
+    if (!socket) return
+
+    const mediaUploadRef = chatInputRef.current?.mediaUploadRef
+    if (
+      mediaUploadRef &&
+      mediaUploadRef.current &&
+      mediaUploadRef.current.preview
+    ) {
+      await chatInputRef.current.mediaUploadRef.current.handleSend()
+      return
+    }
+
+    if (!inputMessage.trim()) return
 
     if (typingTimeoutRef.current) {
       clearTimeout(typingTimeoutRef.current)
