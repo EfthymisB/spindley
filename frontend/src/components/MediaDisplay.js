@@ -25,7 +25,7 @@ function MediaDisplay ({
   useEffect(() => {
     const decryptMedia = async () => {
       // Skip if external URL (GIFs from Giphy) or reply preview
-      if (isExternalUrl || isReply || !roomName) return
+      if (isExternalUrl || !roomName) return
 
       setIsDecrypting(true)
       try {
@@ -42,8 +42,8 @@ function MediaDisplay ({
             mediaType === 'image'
               ? 'image/jpeg'
               : mediaType === 'video'
-                ? 'video/mp4'
-                : 'application/octet-stream'
+              ? 'video/mp4'
+              : 'application/octet-stream'
 
           const decryptedBlob = await cryptoService.decryptBlob(
             encryptedBlob,
@@ -91,9 +91,10 @@ function MediaDisplay ({
   const fullMediaUrl = isExternalUrl
     ? mediaUrl
     : decryptedMediaUrl || `${apiBaseUrl}${mediaUrl}`
-  const fullThumbnailUrl = isExternalUrl || !thumbnailUrl
-    ? thumbnailUrl || fullMediaUrl
-    : decryptedThumbnailUrl || `${apiBaseUrl}${thumbnailUrl}`
+  const fullThumbnailUrl =
+    isExternalUrl || !thumbnailUrl
+      ? thumbnailUrl || fullMediaUrl
+      : decryptedThumbnailUrl || `${apiBaseUrl}${thumbnailUrl}`
 
   const handleDownload = () => {
     if (!isExternalUrl) {

@@ -142,7 +142,7 @@ const ChatMessageItem = React.memo(
                   onClick={() => onRepliedMesssageClick(msg.reply_to.id)}
                 >
                   <div className='message-reply-to-header'>
-                    Replying to {msg.reply_to.sender_username}
+                    {msg.reply_to.sender_username}
                   </div>
                   <div className='message-reply-to-content'>
                     {msg.reply_to.message_type === 'voice_memo' ? (
@@ -197,7 +197,7 @@ const ChatMessageItem = React.memo(
                   ) : getSystemMessageSubType(msg) === 'room_keys_rotated' ? (
                     <ShieldCheck size={20} />
                   ) : null}
-                  <em>{msg.message || msg.content}</em>
+                  <em>{msg.content}</em>
                 </div>
               ) : msg.message_type === 'voice_memo' ? (
                 <VoiceMemoPlayer
@@ -218,7 +218,7 @@ const ChatMessageItem = React.memo(
                 />
               ) : (
                 <ProcessContent
-                  content={msg.message || msg.content}
+                  content={msg.content}
                   currentUser={username}
                   mentionedUsers={allUsers
                     .filter(user => msg.mentioned_user_ids.includes(user.id))

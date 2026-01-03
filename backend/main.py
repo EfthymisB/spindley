@@ -600,7 +600,6 @@ async def update_room_keys(
             "id": system_message.id,
             "username": current_user.username,
             "sender_username": current_user.username,
-            "message": system_message.content,
             "content": system_message.content,
             "timestamp": system_message.timestamp.isoformat(),
             "sender_id": current_user.id,
@@ -770,7 +769,10 @@ async def get_rooms(
                     for member in room.members
                 ],
                 "last_message": {
+                    "id": last_message.id if last_message else None,
                     "content": last_message.content if last_message else None,
+                    "room": last_message.room if last_message else None,
+                    "message_type": last_message.message_type if last_message else None,
                     "type": last_message.message_type if last_message else None,
                     "time": (
                         last_message.timestamp.isoformat() if last_message else None
@@ -1012,7 +1014,6 @@ async def add_user_to_room(
                 "id": system_message.id,
                 "username": current_user.username,
                 "sender_username": current_user.username,
-                "message": system_message.content,
                 "content": system_message.content,
                 "timestamp": system_message.timestamp.isoformat(),
                 "sender_id": current_user.id,
@@ -1139,7 +1140,6 @@ async def remove_user_from_room(
                 "id": system_message.id,
                 "username": current_user.username,
                 "sender_username": current_user.username,
-                "message": system_message.content,
                 "content": system_message.content,
                 "timestamp": system_message.timestamp.isoformat(),
                 "sender_id": current_user.id,
@@ -1250,7 +1250,6 @@ async def leave_room(
                 "id": system_message.id,
                 "username": current_user.username,
                 "sender_username": current_user.username,
-                "message": system_message.content,
                 "content": system_message.content,
                 "timestamp": system_message.timestamp.isoformat(),
                 "sender_id": current_user.id,
@@ -1400,7 +1399,7 @@ async def get_room_members(
             select(
                 Message.sender_id,
                 Message.message_type,
-                func.count(Message.id).label("count")
+                func.count(Message.id).label("count"),
             )
             .where(Message.room == room_name)
             .group_by(Message.sender_id, Message.message_type)
@@ -1424,7 +1423,9 @@ async def get_room_members(
                     "is_online": member.User.id in online_user_ids,
                     "is_owner": member.User.id == room.created_by,
                     "message_counts": message_counts_by_user.get(member.User.id, {}),
-                    "joined_at": member.joined_at.isoformat() if member.joined_at else None,
+                    "joined_at": (
+                        member.joined_at.isoformat() if member.joined_at else None
+                    ),
                 }
                 for member in members_with_data
             ],
@@ -2156,12 +2157,14 @@ async def get_messages(
                     {
                         "id": msg.reply_to.id,
                         "content": msg.reply_to.content,
+                        "room": msg.reply_to.room,
                         "sender_id": msg.reply_to.sender_id,
                         "sender_username": msg.reply_to.sender.username,
                         "sender_avatar_url": msg.reply_to.sender.avatar_url,
                         "message_type": msg.reply_to.message_type,
                         "voice_memo_url": msg.reply_to.voice_memo_url,
                         "voice_memo_duration": msg.reply_to.voice_memo_duration,
+                        "media_url": msg.reply_to.media_url,
                         "media_thumbnail_url": msg.reply_to.media_thumbnail_url,
                         "media_height": msg.reply_to.media_height,
                         "media_size": msg.reply_to.media_size,
@@ -2541,15 +2544,16 @@ async def edit_message(
         await session.refresh(message)
         await session.refresh(message, ["sender"])
 
-        logger.info(f"✏️  {current_user.username} edited message {message_id}")
+        logger.info(f"✏️  {current_user.username} edited message {message.id}")
 
         # Broadcast edit via Socket.IO
         await sio.emit(
             "message_edited",
             {
-                "message_id": message_id,
+                "id": message.id,
+                "message_type": message.message_type,
                 "room": message.room,
-                "new_content": edit.new_content,
+                "content": edit.new_content,
                 "edited_at": message.edited_at.isoformat(),
                 "is_edited": True,
             },
@@ -2557,6 +2561,7 @@ async def edit_message(
 
         return {
             "id": message.id,
+            "message_type": message.message_type,
             "content": edit.new_content,
             "edited_at": message.edited_at.isoformat(),
             "is_edited": True,
@@ -2830,7 +2835,7 @@ async def send_message(sid, data):
                 # Update last message time
                 user_last_message_time[user_room_key] = datetime.now(timezone.utc)
 
-    message_content = data.get("message", "")
+    message_content = data.get("content", "")
     message_type = data.get("message_type", "text")
     voice_memo_url = data.get("voice_memo_url")
     voice_memo_duration = data.get("voice_memo_duration")
@@ -2847,7 +2852,6 @@ async def send_message(sid, data):
 
     # Messages arrive ALREADY ENCRYPTED from client (E2EE)
     # no server-side encryption/decryption needed
-    encrypted_content = message_content
 
     async with async_session_maker() as session:
 
@@ -2868,7 +2872,7 @@ async def send_message(sid, data):
                 }
 
         msg = Message(
-            content=encrypted_content,
+            content=message_content,
             sender_id=user_data["user_id"],
             room=room_name,
             message_type=message_type,
@@ -2938,8 +2942,7 @@ async def send_message(sid, data):
                 "username": user_data["username"],
                 "sender_username": user_data["username"],
                 "sender_avatar_url": msg.sender.avatar_url,
-                "message": encrypted_content,
-                "content": encrypted_content,
+                "content": message_content,
                 "timestamp": msg.timestamp.isoformat(),
                 "sender_id": user_data["user_id"],
                 "room": msg.room,
@@ -2961,6 +2964,7 @@ async def send_message(sid, data):
                         "sender_username": reply_msg.sender.username,
                         "sender_avatar_url": reply_msg.sender.avatar_url,
                         "message_type": reply_msg.message_type,
+                        "room": reply_msg.room,
                     }
                     if reply_to_data
                     else None
@@ -3206,7 +3210,6 @@ async def call_missed(sid, data):
                 "id": missed_call_msg.id,
                 "username": from_username,
                 "sender_username": from_username,
-                "message": missed_call_msg.content,
                 "content": missed_call_msg.content,
                 "timestamp": missed_call_msg.timestamp.isoformat(),
                 "sender_id": from_user.id,

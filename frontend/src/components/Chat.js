@@ -487,53 +487,6 @@ function Chat ({ username, userId, token, onLogout, onE2EEVerified }) {
     }
   }, [socket, userId, currentRoomData, rooms, currentRoom, messages])
 
-  const batchDecryptMessages = async (messages, roomType, roomName) => {
-    // Use group key decryption for BOTH DMs and groups
-    console.debug('🔓 Decrypting messages for room:', roomName)
-    const results = await Promise.all(
-      messages.map(async msg => {
-        // Skip if already cached
-        if (decryptionCache.current.has(msg.id)) {
-          const cached = decryptionCache.current.get(msg.id)
-          return { ...msg, content: cached, message: cached }
-        }
-
-        if (msg.message_type !== 'text') {
-          return msg
-        }
-
-        try {
-          // Check if we have the key
-          if (!cryptoService.groupKeys[roomName]) {
-            console.error('❌ Missing key for:', roomName)
-            throw new Error(`No encryption key for room: ${roomName}`)
-          }
-
-          const decrypted = await cryptoService.decryptGroupMessage(
-            msg.content,
-            roomName
-          )
-
-          // Cache result
-          decryptionCache.current.set(msg.id, decrypted)
-
-          return { ...msg, content: decrypted, message: decrypted }
-        } catch (error) {
-          console.error('❌ Decryption failed for message', msg.id)
-          console.error('   Room:', roomName, 'Type:', roomType)
-          console.error('   Sender:', msg.sender_id, 'Me:', userId)
-          console.error('   Error:', error.message)
-          return {
-            ...msg,
-            content: '[Decryption failed]',
-            message: '[Decryption failed]'
-          }
-        }
-      })
-    )
-
-    return results
-  }
   // Load all saved group keys on startup
   useEffect(() => {
     const loadSavedKeys = async () => {
@@ -1024,12 +977,14 @@ function Chat ({ username, userId, token, onLogout, onE2EEVerified }) {
 
     newSocket.on('disconnect', reason => {
       console.debug('🔌 Disconnected:', reason)
+      cryptoService.clearMessageCache()
     })
 
     setSocket(newSocket)
 
     return () => {
       console.debug('🧹 Cleaning up socket connection')
+      cryptoService.clearMessageCache()
       newSocket.off('connect')
       newSocket.off('users_updated')
       newSocket.off('avatar_updated')
@@ -1054,25 +1009,14 @@ function Chat ({ username, userId, token, onLogout, onE2EEVerified }) {
       console.debug('📨 New message')
       if (data.room === currentRoom) {
         // Decrypt message before displaying
-        let decryptedContent = data.content
+
+        let possiblyDecryptedMessage = { ...data }
 
         // Only decrypt if NOT our own message AND it's a text message
         if (data.sender_id !== userId && data.message_type === 'text') {
-          try {
-            // Use group key decryption for all rooms (DMs and groups)
-            if (cryptoService.groupKeys[currentRoom]) {
-              decryptedContent = await cryptoService.decryptGroupMessage(
-                data.content,
-                currentRoom
-              )
-            } else {
-              console.warn('No encryption key for room, cannot decrypt')
-              decryptedContent = '[Encrypted]'
-            }
-          } catch (error) {
-            console.error('Failed to decrypt message:', error)
-            decryptedContent = '[Encrypted message]'
-          }
+          possiblyDecryptedMessage = await cryptoService.decryptGroupMessage(
+            data
+          )
         }
 
         setMessages(prev => {
@@ -1083,16 +1027,17 @@ function Chat ({ username, userId, token, onLogout, onE2EEVerified }) {
               msg => msg.client_message_id === data.client_message_id
             )
             if (hasTemp) {
-              return prev.map(msg =>
-                msg.client_message_id === data.client_message_id
-                  ? {
-                      ...data,
-                      content: msg.content,
-                      message: msg.message,
-                      status: 'sent'
-                    } // Update with real ID and status
-                  : msg
-              )
+              return prev.map(msg => {
+                if (msg.client_message_id !== data.client_message_id) {
+                  return msg
+                }
+                return {
+                  ...data,
+                  content: msg.content,
+                  reply_to: msg.reply_to,
+                  status: 'sent'
+                }
+              })
             }
           }
 
@@ -1105,9 +1050,7 @@ function Chat ({ username, userId, token, onLogout, onE2EEVerified }) {
           return [
             ...prev,
             {
-              ...data,
-              content: decryptedContent,
-              message: decryptedContent,
+              ...possiblyDecryptedMessage,
               status: data.sender_id === userId ? 'sent' : 'delivered'
             }
           ]
@@ -1287,6 +1230,7 @@ function Chat ({ username, userId, token, onLogout, onE2EEVerified }) {
     if (!socket) return
 
     const handleMessagesRead = data => {
+      console.debug('📖 Marking messages as read (messages_read event)')
       let validMessageIds = []
       // Update messages where current user is the SENDER
       setMessages(prev => {
@@ -1316,9 +1260,9 @@ function Chat ({ username, userId, token, onLogout, onE2EEVerified }) {
         // Only return new array if something actually changed
         return hasChanges ? updated : prev
       })
+      roomListRef.current.refreshRooms()
     }
 
-    socket.off('messages_read', handleMessagesRead)
     socket.on('messages_read', handleMessagesRead)
 
     return () => {
@@ -1351,30 +1295,6 @@ function Chat ({ username, userId, token, onLogout, onE2EEVerified }) {
       socket.off('message_delivered', handleMessageDelivered)
     }
   }, [socket, userId])
-
-  // // Mark messages as read when viewing room
-  // useEffect(() => {
-  //   if (!currentRoom || !messages.length) return
-
-  //   const unreadMessages = messages
-  //     .filter(msg => msg.sender_id !== userId && msg.status !== 'read')
-  //     .map(msg => msg.id)
-  //     .filter(id => !id.toString().startsWith('temp-'))
-
-  //   if (unreadMessages.length > 0 && document.hasFocus()) {
-  //     // Mark as read after 2 seconds of viewing
-  //     const timer = setTimeout(() => {
-  //       console.log(
-  //         '📖 Marking',
-  //         unreadMessages.length,
-  //         'messages as read (initial load)'
-  //       )
-  //       markMessagesAsRead(unreadMessages)
-  //     }, 2000)
-
-  //     return () => clearTimeout(timer)
-  //   }
-  // }, [messages, currentRoom, userId])
 
   const handleAvatarUpload = async file => {
     try {
@@ -1486,30 +1406,30 @@ function Chat ({ username, userId, token, onLogout, onE2EEVerified }) {
     const handleMessageEdited = async data => {
       // Update message in state if it's in current room
       if (data.room === currentRoom) {
-        let decrypted_content = await cryptoService.decryptGroupMessage(
-          data.new_content,
-          currentRoom
-        )
+        let decrypted_message = await cryptoService.decryptGroupMessage(data, {
+          ignoreCache: true
+        })
+
         setMessages(prev =>
           prev.map(msg => {
             // Update the main message if it's the edited one
-            if (msg.id === data.message_id) {
+            if (msg.id === data.id) {
               return {
                 ...msg,
-                content: decrypted_content,
-                message: decrypted_content,
+                content: decrypted_message.content,
+                // message: decrypted_content,
                 is_edited: true,
                 edited_at: data.edited_at
               }
             }
 
             // Update reply_to data if this message replies to the edited message
-            if (msg.reply_to && msg.reply_to.id === data.message_id) {
+            if (msg.reply_to && msg.reply_to.id === data.id) {
               return {
                 ...msg,
                 reply_to: {
                   ...msg.reply_to,
-                  content: decrypted_content
+                  content: decrypted_message.content
                 }
               }
             }
@@ -1518,6 +1438,7 @@ function Chat ({ username, userId, token, onLogout, onE2EEVerified }) {
           })
         )
       }
+
       if (roomListRef.current) {
         roomListRef.current.refreshRooms()
       }
@@ -1528,7 +1449,7 @@ function Chat ({ username, userId, token, onLogout, onE2EEVerified }) {
     return () => {
       socket.off('message_edited', handleMessageEdited)
     }
-  }, [socket, currentRoom])
+  }, [socket, currentRoom, messages])
 
   useEffect(() => {
     if (!socket) return
@@ -1645,11 +1566,9 @@ function Chat ({ username, userId, token, onLogout, onE2EEVerified }) {
           beforeMessageId
         )
 
-        // Batch decrypt all messages
-        const decryptedMessages = await batchDecryptMessages(
-          response.data.messages,
-          currentRoomData.room_type,
-          room
+        console.debug('🔓 Decrypting messages for room:', room)
+        const decryptedMessages = await cryptoService.decryptGroupMessages(
+          response.data.messages
         )
 
         if (isInitial) {
@@ -1673,6 +1592,7 @@ function Chat ({ username, userId, token, onLogout, onE2EEVerified }) {
           alert('Session expired. Please login again.')
           localStorage.clear()
           window.location.reload()
+          cryptoService.clearMessageCache()
         }
       }
     },
@@ -1812,7 +1732,7 @@ function Chat ({ username, userId, token, onLogout, onE2EEVerified }) {
 
       if (socket) {
         socket.emit('send_message', {
-          message: `[Voice Memo ${duration}s]`,
+          content: `[Voice Memo ${duration}s]`,
           user_id: userId,
           room: currentRoom,
           message_type: 'voice_memo',
@@ -1861,7 +1781,7 @@ function Chat ({ username, userId, token, onLogout, onE2EEVerified }) {
 
       if (socket) {
         socket.emit('send_message', {
-          message: `${
+          content: `${
             response.data.media_type === 'image' ? 'Image' : 'Video'
           }`,
           user_id: userId,
@@ -1932,7 +1852,7 @@ function Chat ({ username, userId, token, onLogout, onE2EEVerified }) {
       id: `temp-${clientMessageId}`,
       client_message_id: clientMessageId,
       content: plaintextMessage,
-      message: plaintextMessage,
+
       sender_id: userId,
       sender_username: username,
       sender_avatar_url: userInfo.avatarUrl,
@@ -1969,7 +1889,7 @@ function Chat ({ username, userId, token, onLogout, onE2EEVerified }) {
       const { mentionedUserIds } = parseMentions(plaintextMessage, allUsers)
 
       socket.emit('send_message', {
-        message: encryptedContent,
+        content: encryptedContent,
         user_id: userId,
         room: currentRoom,
         mentioned_user_ids: mentionedUserIds,
@@ -2032,7 +1952,7 @@ function Chat ({ username, userId, token, onLogout, onE2EEVerified }) {
   const handleGifSelect = gifUrl => {
     if (socket) {
       socket.emit('send_message', {
-        message: '[GIF]',
+        content: '[GIF]',
         user_id: userId,
         room: currentRoom,
         message_type: 'gif', // Change to 'gif' instead of 'image'

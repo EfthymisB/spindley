@@ -174,12 +174,11 @@
 }
 
 .message-reply-to-content {
-  color: var(--text-muted);
+  color: var(--text-secondary);
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
   display: flex;
-  justify-content: center;
 }
 
 /* Edited indicator */

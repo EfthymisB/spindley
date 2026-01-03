@@ -4,7 +4,7 @@
 /* Responsive border radius adjustments */
 @media (min-width: 1024px) {
   :root {
-    --message-border-radius-strong: 25px;
+    --message-border-radius-strong: 15px;
     --message-border-radius-soft: 5px;
   }
 }
@@ -241,7 +241,7 @@
 
 /* Messages */
 .message {
-  padding: var(--spacing-md);
+  padding: var(--spacing-sm);
   background: var(--bg-surface);
   border-radius: 5px 25px 25px 5px;
   border-radius: var(--message-border-radius-soft)

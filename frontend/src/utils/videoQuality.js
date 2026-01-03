@@ -1,10 +1,28 @@
 export const VIDEO_QUALITY_PRESETS = {
-  low: {
-    label: 'Low (360p) - Best for mobile',
+  low_5fps: {
+    label: 'Low (360p 5fps) - Best for mobile',
+    constraints: {
+      width: { ideal: 640 },
+      height: { ideal: 360 },
+      frameRate: { ideal: 5, max: 5 }
+    },
+    maxBitrate: 100000 // 100 kbps
+  },
+  low_15fps: {
+    label: 'Low (360p 15fps) - Best for mobile',
     constraints: {
       width: { ideal: 640 },
       height: { ideal: 360 },
       frameRate: { ideal: 15, max: 15 }
+    },
+    maxBitrate: 175000 // 250 kbps
+  },
+  low_24fps: {
+    label: 'Low (360p 24fps) - Best for mobile',
+    constraints: {
+      width: { ideal: 640 },
+      height: { ideal: 360 },
+      frameRate: { ideal: 24, max: 24 }
     },
     maxBitrate: 250000 // 250 kbps
   },
@@ -17,8 +35,17 @@ export const VIDEO_QUALITY_PRESETS = {
     },
     maxBitrate: 500000 // 500 kbps
   },
-  high: {
-    label: 'High (720p) - Desktop only',
+  high_15fps: {
+    label: 'High (720p 15fps) - Desktop only',
+    constraints: {
+      width: { ideal: 1280 },
+      height: { ideal: 720 },
+      frameRate: { ideal: 15, max: 15 }
+    },
+    maxBitrate: 750000 // 750 Kbps
+  },
+  high_30fps: {
+    label: 'High (720p 30fps) - Desktop only',
     constraints: {
       width: { ideal: 1280 },
       height: { ideal: 720 },
@@ -39,7 +66,7 @@ export const detectOptimalQuality = () => {
     navigator.connection?.effectiveType === '2g'
 
   if (isMobile || isSlowConnection) {
-    return 'low'
+    return 'low_15fps'
   }
 
   // Check CPU cores
@@ -48,7 +75,7 @@ export const detectOptimalQuality = () => {
     return 'medium'
   }
 
-  return 'high'
+  return 'high_15fps'
 }
 
 export const getVideoConstraints = (quality, facingMode = 'user') => {

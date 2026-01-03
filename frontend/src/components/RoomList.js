@@ -51,10 +51,9 @@ const RoomList = forwardRef(
 
     const decryptMessagePreview = async (message, room) => {
       try {
-        return await cryptoService.decryptGroupMessage(
-          message.content,
-          room.name
-        )
+        // await cryptoService.ensureDB()
+        let decryptedMessage = await cryptoService.decryptGroupMessage(message)
+        return decryptedMessage.content
       } catch (error) {
         console.error('Failed to decrypt preview:', error)
         return '[Encrypted]'

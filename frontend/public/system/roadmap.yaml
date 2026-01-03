@@ -280,10 +280,48 @@ roadmap:
       - feature: "**Privacy & Security FAQ Modal** - Comprehensive FAQ explaining E2EE, recovery phrase importance, and admin limitations"
         completed: true
         time: "16:05"
+      - feature: "Added more **Video Stream** quality options"
+        completed: true
+        time: "16:22"
+      - feature: "Introduced Cache mechanism for Decrypted messages."
+        completed: true
+        time: "21:22"
+
+  - date: "Jan 3 2026"
+    items:
+    bugfixes:
+      - bug: "Message preview status would not update live."
+        fixed:
+        time: "01:12"
+      - bug: "Replied message preview text was not decrypted."
+        fixed:
+        time: "01:41"
+      - bug: "Media preview on replied messages was not broken."
+        fixed:
+        time: "02:18"
 
 wishlist:
   - "Only **Invited emails** can register"
-  - "Fix **CSS for SmartPhones**"
+  - "See-once media messages"
+  - "Room settings: **commit all changes at once**"
+  - "New avatar upload: **position image**"
+  - "Archive / remove rooms (**DMs too**)"
+  - "Pin rooms"
+  - "Favourite users"
+  - "Navigate to **previous/next image** within the room"
+  - "Allow upload of files (**pdf, csv, etc.**)"
+  - "Room sidebar for **images / videos / voice memos / links**"
+  - "Tag **@all** within a room"
+  - "When tagging in a muted room, show a **new count indicator for mentions**"
+  - "When there is an active attachment (media/audio), **send it when pressing Enter**"
+  - "Hyperlinks should open in a **new tab**"
+  - "Send **system message on call end**"
+  - "Add **safety mechanism for API requests** per user per minute/hour"
+  - "Add **system welcome message**"
+  - "Option to keep rooms that the user left, up to the **last message they were part of** (read-only)"
 
 bugs:
   - "When switching rooms, the user disconnects from an existing voice/videocall but others can still listen/watch them"
+  - "Incorrect **RoomMember joined-at time**"
+  - "Fix preview of messages that **failed to decrypt**"
+  - "Fix **general channel**"

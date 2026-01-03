@@ -128,11 +128,16 @@
 
 /* Avatar in messages */
 .message-avatar {
-  width: 40px;
-  height: 40px;
+  width: 35px;
+  height: 32px;
   border-radius: var(--radius-full);
   object-fit: cover;
   flex-shrink: 0;
+}
+
+.message-avatar img {
+  width: 28px;
+  height: 28px;
 }
 
 /* Mobile responsiveness */

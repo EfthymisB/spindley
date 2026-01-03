@@ -137,7 +137,7 @@
 
 table,
 td {
-  border-bottom: 2px solid var(--bg-elevated);
+  border-bottom: 2px solid var(--border-strong);
   /* padding-top: 0.25rem; */
   border-collapse: collapse;
   color: var(--text-primary);

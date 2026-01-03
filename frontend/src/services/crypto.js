@@ -18,12 +18,104 @@ const DB_NAME = 'ChatAppE2EE'
 const DB_VERSION = 1
 const STORE_NAME = 'keys'
 
+export class DecryptedMessageCache {
+  constructor ({
+    maxChats = 5,
+    maxMessagesPerChat = 200,
+    maxBytes = 15 * 1024 * 1024 // 15 MB
+  } = {}) {
+    this.maxChats = maxChats
+    this.maxMessagesPerChat = maxMessagesPerChat
+    this.maxBytes = maxBytes
+
+    this.totalBytes = 0
+    this.cache = new Map() // chatId -> Map(messageId -> { text, size })
+  }
+
+  estimateSize (decryptedContent) {
+    return decryptedContent.length * 2 // UTF-16 estimate
+  }
+
+  set (message, decryptedContent) {
+    const size = this.estimateSize(decryptedContent)
+
+    if (!this.cache.has(message.room)) {
+      this.cache.set(message.room, new Map())
+    }
+
+    const chatCache = this.cache.get(message.room)
+
+    // If overwriting, adjust size
+    if (chatCache.has(message.id)) {
+      this.totalBytes -= chatCache.get(message.id).size
+    }
+
+    chatCache.set(message.id, { decryptedContent, size })
+    this.totalBytes += size
+
+    // Per-chat eviction
+    while (chatCache.size > this.maxMessagesPerChat) {
+      const oldestKey = chatCache.keys().next().value
+      const entry = chatCache.get(oldestKey)
+      this.totalBytes -= entry.size
+      chatCache.delete(oldestKey)
+    }
+
+    // Global eviction
+    while (this.totalBytes > this.maxBytes) {
+      const oldestChatId = this.cache.keys().next().value
+      const oldestChat = this.cache.get(oldestChatId)
+
+      const oldestMsgId = oldestChat.keys().next().value
+      const entry = oldestChat.get(oldestMsgId)
+
+      this.totalBytes -= entry.size
+      oldestChat.delete(oldestMsgId)
+
+      if (oldestChat.size === 0) {
+        this.cache.delete(oldestChatId)
+      }
+    }
+  }
+
+  get (message) {
+    const chatCache = this.cache.get(message.room)
+    if (!chatCache) return null
+
+    const entry = chatCache.get(message.id)
+    if (!entry) return null
+
+    // Refresh LRU
+    chatCache.delete(message.id)
+    chatCache.set(message.id, entry)
+
+    return entry.decryptedContent
+  }
+
+  invalidateMessage (message) {
+    const chatCache = this.cache.get(message.room)
+    if (!chatCache) return
+
+    const entry = chatCache.get(message.id)
+    if (!entry) return
+
+    this.totalBytes -= entry.size
+    chatCache.delete(message.id)
+  }
+
+  clear () {
+    this.cache.clear()
+    this.totalBytes = 0
+  }
+}
+
 class CryptoService {
   constructor () {
     this.db = null
     this.keyPair = null
     this.groupKeys = {} // {roomName: CryptoKey} - current key
     this.groupKeyHistory = {} // {roomName: [CryptoKey]} - history of old keys
+    this.messageCache = new DecryptedMessageCache() // Decrypted message cache
   }
 
   // Initialize IndexedDB
@@ -225,75 +317,6 @@ class CryptoService {
     return btoa(String.fromCharCode(...result))
   }
 
-  // Decrypt message (1-on-1)
-  async decryptMessage (encryptedBase64) {
-    if (!this.keyPair?.privateKey) {
-      throw new Error('Private key not loaded')
-    }
-
-    const binaryString = atob(encryptedBase64)
-    const bytes = new Uint8Array(binaryString.length)
-    for (let i = 0; i < binaryString.length; i++) {
-      bytes[i] = binaryString.charCodeAt(i)
-    }
-
-    // Check if hybrid encryption (length > 256 indicates hybrid)
-    if (bytes.length > 300) {
-      return await this.hybridDecrypt(bytes)
-    }
-
-    // Direct RSA decryption
-    try {
-      const decrypted = await window.crypto.subtle.decrypt(
-        { name: 'RSA-OAEP' },
-        this.keyPair.privateKey,
-        bytes
-      )
-
-      const decoder = new TextDecoder()
-      return decoder.decode(decrypted)
-    } catch (error) {
-      console.error('Decryption failed:', error)
-      return '[Decryption failed]'
-    }
-  }
-
-  // Hybrid decryption
-  async hybridDecrypt (bytes) {
-    const view = new DataView(bytes.buffer)
-    const keyLength = view.getUint16(0)
-
-    const encryptedKey = bytes.slice(2, 2 + keyLength)
-    const iv = bytes.slice(2 + keyLength, 2 + keyLength + 12)
-    const encryptedData = bytes.slice(2 + keyLength + 12)
-
-    // Decrypt AES key with RSA
-    const decryptedKeyBuffer = await window.crypto.subtle.decrypt(
-      { name: 'RSA-OAEP' },
-      this.keyPair.privateKey,
-      encryptedKey
-    )
-
-    // Import AES key
-    const aesKey = await window.crypto.subtle.importKey(
-      'raw',
-      decryptedKeyBuffer,
-      AES_ALGORITHM,
-      false,
-      ['decrypt']
-    )
-
-    // Decrypt data with AES
-    const decrypted = await window.crypto.subtle.decrypt(
-      { name: 'AES-GCM', iv },
-      aesKey,
-      encryptedData
-    )
-
-    const decoder = new TextDecoder()
-    return decoder.decode(decrypted)
-  }
-
   // Generate group key for room
   async generateGroupKey () {
     return await window.crypto.subtle.generateKey(AES_ALGORITHM, true, [
@@ -373,15 +396,34 @@ class CryptoService {
     return btoa(String.fromCharCode(...result))
   }
 
-  // Decrypt group message
-  async decryptGroupMessage (encryptedBase64, roomName) {
-    const groupKey = this.groupKeys[roomName]
+  async decryptConentFromMessage (
+    message,
+    groupKey = null,
+    ignoreCache = false
+  ) {
     if (!groupKey) {
-      console.error('Group key not found for room:', roomName)
-      return '[Key not available]'
+      groupKey = this.groupKeys[message.room]
+      if (!groupKey) {
+        console.warn('Group key not found for room')
+        return '[Encrypted]'
+      }
     }
 
-    const binaryString = atob(encryptedBase64)
+    if (!ignoreCache) {
+      const cached = this.messageCache.get(message)
+      if (cached) {
+        return cached
+      }
+    }
+
+    let binaryString
+    try {
+      binaryString = atob(message.content)
+    } catch (error) {
+      console.error('Error decoding message content:', error)
+      return '[Encrypted]'
+    }
+
     const bytes = new Uint8Array(binaryString.length)
     for (let i = 0; i < binaryString.length; i++) {
       bytes[i] = binaryString.charCodeAt(i)
@@ -389,6 +431,8 @@ class CryptoService {
 
     const iv = bytes.slice(0, 12)
     const data = bytes.slice(12)
+
+    let decryptedText = null
 
     // Try current key first
     try {
@@ -399,10 +443,10 @@ class CryptoService {
       )
 
       const decoder = new TextDecoder()
-      return decoder.decode(decrypted)
+      decryptedText = decoder.decode(decrypted)
     } catch (error) {
       // Current key failed, try historical keys (for messages encrypted with old keys)
-      const keyHistory = this.groupKeyHistory[roomName] || []
+      const keyHistory = this.groupKeyHistory[message.room] || []
 
       for (let i = keyHistory.length - 1; i >= 0; i--) {
         try {
@@ -414,16 +458,69 @@ class CryptoService {
 
           const decoder = new TextDecoder()
           console.log(`✅ Decrypted with old key (${i} rotations ago)`)
-          return decoder.decode(decrypted)
+          decryptedText = decoder.decode(decrypted)
+          break
         } catch (err) {
           // Try next old key
           continue
         }
       }
 
-      console.error('Group decryption failed with all keys:', error)
-      return '[Decryption failed]'
+      if (!decryptedText) {
+        console.warn('Group decryption failed with all keys:', error)
+        return '[Encrypted]'
+      }
     }
+
+    // Store in cache if messageId provided
+    this.messageCache.set(message, decryptedText)
+
+    return decryptedText
+  }
+
+  // Decrypt group message
+  async decryptGroupMessages (messages, ignoreCache = false) {
+    if (!messages.length) {
+      return []
+    }
+    // assume all messages are from the same room
+    const groupKey = this.groupKeys[messages[0].room]
+    if (!groupKey) {
+      console.error('Group key not found for room:', messages[0].room)
+      return messages.map(message => {
+        if (message.message_type !== 'text') return message
+        return { ...message, content: '[Encrypted]' }
+      })
+    }
+
+    return await Promise.all(
+      messages.map(async message => {
+        if (message.message_type !== 'text') return message
+
+        let decryptedContent = await this.decryptConentFromMessage(
+          message,
+          groupKey,
+          ignoreCache
+        )
+
+        let reply_to = message.reply_to
+        if (reply_to && reply_to.message_type === 'text') {
+          reply_to = {
+            ...reply_to,
+            content: await this.decryptConentFromMessage(
+              message.reply_to,
+              groupKey,
+              ignoreCache
+            )
+          }
+        }
+
+        return { ...message, content: decryptedContent, reply_to }
+      })
+    )
+  }
+  async decryptGroupMessage (message, ignoreCache = false) {
+    return (await this.decryptGroupMessages([message], ignoreCache))[0]
   }
 
   // Export keys as encrypted backup
@@ -856,6 +953,12 @@ class CryptoService {
     }
 
     return { valid: true }
+  }
+
+  // Clear decrypted message cache (useful on logout or when switching accounts)
+  clearMessageCache () {
+    console.log('♻️ Clearing message cache')
+    this.messageCache.clear()
   }
 }
 
