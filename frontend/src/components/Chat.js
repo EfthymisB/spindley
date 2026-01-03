@@ -218,9 +218,14 @@ function Chat ({ username, userId, token, onLogout, onE2EEVerified }) {
           )
           onE2EEVerified(userId, username, token)
         }
-      } catch (error) {
-        console.error('❌ E2EE initialization failed:', error)
-        alert('Failed to initialize encryption. Please refresh.')
+      } catch (err) {
+        console.error('❌ E2EE initialization failed:', err)
+        setToast({
+          message:
+            err.response?.data?.detail ||
+            'Failed to initialize encryption. Please refresh.',
+          type: 'error'
+        })
       }
     }
 
@@ -347,7 +352,15 @@ function Chat ({ username, userId, token, onLogout, onE2EEVerified }) {
       console.debug('🔄 Room key rotation needed:', data.room_name)
 
       // Fetch fresh room list to check membership
-      const rooms_data = await getRooms()
+      let rooms_data
+      try {
+        rooms_data = await getRooms()
+      } catch (err) {
+        setToast({
+          message: err.response?.data?.detail || 'Failed to fetch room list',
+          type: 'error'
+        })
+      }
       const freshRooms = rooms_data.data.rooms
       setRooms(freshRooms)
 
@@ -576,6 +589,10 @@ function Chat ({ username, userId, token, onLogout, onE2EEVerified }) {
       setActivityStats(response.data)
     } catch (err) {
       console.error('Failed to load activity stats:', err)
+      setToast({
+        message: err.response?.data?.detail,
+        type: 'error'
+      })
     }
   }
 
@@ -853,11 +870,20 @@ function Chat ({ username, userId, token, onLogout, onE2EEVerified }) {
           console.debug('✅ Users loaded:', response.data.length)
         } catch (err) {
           console.error('Failed to load users:', err)
+          setToast({
+            message: err.response?.data?.detail || 'Failed to load users.',
+            type: 'error'
+          })
         } finally {
           isLoadingUsersRef.current = false
         }
       } catch (err) {
         console.error('Failed to initialize user data:', err)
+        setToast({
+          message:
+            err.response?.data?.detail || 'Failed to initialize user data.',
+          type: 'error'
+        })
       }
     }
 
@@ -1506,7 +1532,10 @@ function Chat ({ username, userId, token, onLogout, onE2EEVerified }) {
       handleRoomChangeMobile(dmRoomName)
     } catch (err) {
       console.error('Failed to create DM:', err)
-      alert('Failed to start conversation')
+      setToast({
+        message: err.response?.data?.detail,
+        type: 'error'
+      })
     }
   }
 
@@ -1521,7 +1550,10 @@ function Chat ({ username, userId, token, onLogout, onE2EEVerified }) {
       }
     } catch (err) {
       console.error('Failed to toggle mute:', err)
-      alert('Failed to toggle notifications')
+      setToast({
+        message: err.response?.data?.detail || 'Failed to toggle mute',
+        type: 'error'
+      })
     }
   }
 
@@ -1561,8 +1593,14 @@ function Chat ({ username, userId, token, onLogout, onE2EEVerified }) {
         }
       } catch (err) {
         console.error('Failed to load messages:', err)
+
         if (err.response?.status === 401) {
-          alert('Session expired. Please login again.')
+          setToast({
+            message:
+              err.response?.data?.detail ||
+              'Session expired. Please login again.',
+            type: 'error'
+          })
           localStorage.clear()
           window.location.reload()
           cryptoService.clearMessageCache()
@@ -1619,6 +1657,10 @@ function Chat ({ username, userId, token, onLogout, onE2EEVerified }) {
         }
       } catch (err) {
         console.error('Failed to load more messages:', err)
+        setToast({
+          message: err.response?.data?.detail || 'Failed to load more messages',
+          type: 'error'
+        })
       } finally {
         loadingMoreRef.current = false
       }
@@ -1729,7 +1771,10 @@ function Chat ({ username, userId, token, onLogout, onE2EEVerified }) {
       console.debug('✅ Voice memo encrypted and sent')
     } catch (err) {
       console.error('Failed to send voice memo:', err)
-      alert('Failed to send voice memo')
+      setToast({
+        message: err.response?.data?.detail || 'Failed to send voice memo',
+        type: 'error'
+      })
     }
   }
 
@@ -1793,11 +1838,20 @@ function Chat ({ username, userId, token, onLogout, onE2EEVerified }) {
         )
       }
 
-      const response = await uploadMedia(
-        currentRoom,
-        encryptedFile,
-        encryptedThumbnail
-      )
+      let response
+      try {
+        response = await uploadMedia(
+          currentRoom,
+          encryptedFile,
+          encryptedThumbnail
+        )
+      } catch (err) {
+        console.error('Failed to send media:', err)
+        setToast({
+          message: err.response?.data?.detail || 'Failed to send media',
+          type: 'error'
+        })
+      }
 
       if (socket) {
         socket.emit('send_message', {
@@ -1871,7 +1925,10 @@ function Chat ({ username, userId, token, onLogout, onE2EEVerified }) {
         setInputMessage('')
       } catch (err) {
         console.error('Failed to edit message:', err)
-        alert(err.response?.data?.detail || 'Failed to edit message')
+        setToast({
+          message: err.response?.data?.detail || 'Failed to edit message',
+          type: 'error'
+        })
       }
       return
     }
@@ -1931,9 +1988,13 @@ function Chat ({ username, userId, token, onLogout, onE2EEVerified }) {
 
       setInputMessage('')
       setReplyingTo(null)
-    } catch (error) {
-      console.error('❌ Encryption failed:', error)
-      alert(`Failed to encrypt message: ${error.message}`)
+    } catch (err) {
+      console.error('❌ Encryption failed:', err)
+
+      setToast({
+        message: err.response?.data?.detail || 'Failed to send message',
+        type: 'error'
+      })
       // Remove optimistic message on failure
       setMessages(prev =>
         prev.filter(m => m.client_message_id !== clientMessageId)
@@ -1960,7 +2021,11 @@ function Chat ({ username, userId, token, onLogout, onE2EEVerified }) {
       await deleteMessage(message.id)
     } catch (err) {
       console.error('Failed to delete message:', err)
-      alert(err.response?.data?.detail || 'Failed to delete message')
+
+      setToast({
+        message: err.response?.data?.detail || 'Failed to delete message',
+        type: 'error'
+      })
     }
   }
 
@@ -2080,7 +2145,7 @@ function Chat ({ username, userId, token, onLogout, onE2EEVerified }) {
 
         <div className='sidebar-header'>
           <div className='logo' onClick={() => window.location.reload()}>
-            Chat App
+            Spindley
           </div>
           <div className='sidebar-header-e2ee'>
             <MessageSquareLock size={16} /> Full End-to-End Encryption

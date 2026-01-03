@@ -301,6 +301,12 @@ roadmap:
       - feature: "Automatically create 300px compresed thumnbails on upload of Images/Videos."
         completed: true
         time: "16:07"
+      - feature: "When there is an active attachment (media/audio), **send it when pressing Enter**"
+        completed: true
+        time: "19:52"
+      - feature: "Add **safety mechanism for API requests** per user per minute/hour"
+        completed: true
+        time: "23:57"
     bugfixes:
       - bug: "Message preview status would not update live."
         fixed: true
@@ -335,9 +341,7 @@ wishlist:
   - "Allow upload of files (**pdf, csv, etc.**)"
   - "Tag **@all** within a room"
   - "When tagging in a muted room, show a **new count indicator for mentions**"
-  - "When there is an active attachment (media/audio), **send it when pressing Enter**"
   - "Send **system message on call end**"
-  - "Add **safety mechanism for API requests** per user per minute/hour"
   - "Add **system welcome message**"
   - "Option to keep rooms that the user left, up to the **last message they were part of** (read-only)"
 
