@@ -305,6 +305,9 @@ roadmap:
       - bug: "Media preview on replied messages was not broken."
         fixed: true
         time: "02:18"
+      - bug: "Hyperlinks should open in a **new tab**"
+        fixed: true
+        time: "03:51"
 
 wishlist:
   - "Only **Invited emails** can register"
@@ -319,7 +322,6 @@ wishlist:
   - "Tag **@all** within a room"
   - "When tagging in a muted room, show a **new count indicator for mentions**"
   - "When there is an active attachment (media/audio), **send it when pressing Enter**"
-  - "Hyperlinks should open in a **new tab**"
   - "Send **system message on call end**"
   - "Add **safety mechanism for API requests** per user per minute/hour"
   - "Add **system welcome message**"

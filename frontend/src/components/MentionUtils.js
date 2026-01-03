@@ -27,6 +27,14 @@ export const parseMentions = (text, users) => {
   return { text, mentionedUserIds }
 }
 
+function LinkRenderer (props) {
+  return (
+    <a href={props.href} target='_blank' rel='noreferrer'>
+      {props.children}
+    </a>
+  )
+}
+
 export function ProcessContent ({ content, currentUser, mentionedUsers }) {
   const parseEmojis = text => {
     return emoji.replace_emoticons(emoji.replace_colons(text))
@@ -43,6 +51,7 @@ export function ProcessContent ({ content, currentUser, mentionedUsers }) {
   })
   return (
     <ReactMarkdown
+      components={{ a: LinkRenderer }}
       remarkPlugins={[remarkGfm]}
       rehypePlugins={[rehypeRaw]} // This allows HTML tags
     >

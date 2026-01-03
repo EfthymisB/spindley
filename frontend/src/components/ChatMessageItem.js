@@ -255,7 +255,7 @@ const ChatMessageItem = React.memo(
 
           <div className='message-info-container'>
             {msg.sender_id === userId && (
-              <span className='message-status'>
+              <span className='message-status' title={msg.status}>
                 {Utils.getMessageReceiptIcon(msg)}
               </span>
             )}
