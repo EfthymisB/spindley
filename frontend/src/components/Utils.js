@@ -99,6 +99,20 @@ const getMessageReceiptIcon = message => {
   }
 }
 
+const handleMessageClick = messageId => {
+  // Scroll to message in main chat
+  const messageElement = document.querySelector(
+    `[data-message-id="${messageId}"]`
+  )
+  if (messageElement) {
+    messageElement.scrollIntoView({ behavior: 'smooth', block: 'center' })
+    messageElement.classList.add('highlight-message')
+    setTimeout(() => {
+      messageElement.classList.remove('highlight-message')
+    }, 2000)
+  }
+}
+
 /**
  * Single Utils export
  */
@@ -107,6 +121,7 @@ const Utils = {
   formatTimestamp,
   isSystemMessage,
   getMessageReceiptIcon,
+  handleMessageClick,
   reactions
 }
 

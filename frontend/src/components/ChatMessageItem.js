@@ -25,8 +25,7 @@ const ChatMessageItem = React.memo(
     lastReadMessageId,
     onEdit,
     onReply,
-    onDelete,
-    onRepliedMesssageClick
+    onDelete
   }) => {
     const messageActionsRef = useRef(null)
 
@@ -106,6 +105,7 @@ const ChatMessageItem = React.memo(
             .filter(Boolean)
             .join(' ')}
           onMouseLeave={handleMouseLeave}
+          data-message-id={msg.id}
         >
           {msg.sender_id !== userId && !Utils.isSystemMessage(msg) ? (
             <div className='message-avatar'>
@@ -139,7 +139,7 @@ const ChatMessageItem = React.memo(
               {msg.reply_to && msg.message_type !== 'deleted' && (
                 <div
                   className='message-reply-to'
-                  onClick={() => onRepliedMesssageClick(msg.reply_to.id)}
+                  onClick={() => Utils.handleMessageClick(msg.reply_to.id)}
                 >
                   <div className='message-reply-to-header'>
                     {msg.reply_to.sender_username}

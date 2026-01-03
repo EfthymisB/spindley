@@ -10,7 +10,7 @@ import ChatMessageItem from './ChatMessageItem'
 const ChatMessages = React.memo(
   ({
     messages,
-    loadingMore,
+    loadingMoreRef,
     hasMoreMessages,
     currentRoomData,
     userId,
@@ -27,7 +27,6 @@ const ChatMessages = React.memo(
     onEditMessage,
     onReplyToMessage,
     onDeleteMessage,
-    onRepliedMesssageClick,
     onScroll,
     messagesEndRef,
     messagesContainerRef
@@ -59,7 +58,7 @@ const ChatMessages = React.memo(
         )}
 
         {/* Loading more indicator */}
-        {loadingMore && (
+        {loadingMoreRef.current && (
           <div className='loading-more'>
             <span className='loading-spinner'>
               <LoaderCircle size={26} />
@@ -95,7 +94,6 @@ const ChatMessages = React.memo(
               onEdit={onEditMessage}
               onReply={onReplyToMessage}
               onDelete={onDeleteMessage}
-              onRepliedMesssageClick={onRepliedMesssageClick}
             />
           ))
         )}

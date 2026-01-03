@@ -27,7 +27,9 @@ class MessageStatus(str, Enum):
 class MessageReceipt(Base):
     __tablename__ = "message_receipts"
     id = Column(Integer, primary_key=True, index=True)
-    message_id = Column(Integer, ForeignKey("messages.id", ondelete="CASCADE"), index=True)
+    message_id = Column(
+        Integer, ForeignKey("messages.id", ondelete="CASCADE"), index=True
+    )
     user_id = Column(Integer, ForeignKey("users.id"), index=True)
     status = Column(String(20), default="delivered")  # delivered or read
     timestamp = Column(
@@ -125,7 +127,9 @@ class Room(Base):
     created_at = Column(
         DateTime(timezone=True), default=lambda: datetime.now(timezone.utc)
     )
-    last_message_id = Column(Integer, ForeignKey("messages.id", ondelete="SET NULL"), nullable=True)
+    last_message_id = Column(
+        Integer, ForeignKey("messages.id", ondelete="SET NULL"), nullable=True
+    )
     slow_mode_enabled = Column(Boolean, default=False)
     slow_mode_interval = Column(Integer, default=5)
     avatar_url = Column(String(255), nullable=True)
@@ -134,7 +138,9 @@ class Room(Base):
     last_message = relationship(
         "Message", foreign_keys=[last_message_id], post_update=True
     )
-    members = relationship("RoomMember", back_populates="room", cascade="all, delete-orphan")
+    members = relationship(
+        "RoomMember", back_populates="room", cascade="all, delete-orphan"
+    )
     creator = relationship("User", foreign_keys=[created_by])
 
 
@@ -143,10 +149,16 @@ class RoomMember(Base):
 
     __tablename__ = "room_members"
     id = Column(Integer, primary_key=True, index=True)
-    room_id = Column(Integer, ForeignKey("rooms.id", ondelete="CASCADE"), nullable=False)
+    room_id = Column(
+        Integer, ForeignKey("rooms.id", ondelete="CASCADE"), nullable=False
+    )
     user_id = Column(Integer, ForeignKey("users.id"), nullable=False)
-    joined_at = Column(DateTime(timezone=True), default=datetime.now(timezone.utc))
-    last_read_message_id = Column(Integer, ForeignKey("messages.id", ondelete="SET NULL"), nullable=True)
+    joined_at = Column(
+        DateTime(timezone=True), default=lambda: datetime.now(timezone.utc)
+    )
+    last_read_message_id = Column(
+        Integer, ForeignKey("messages.id", ondelete="SET NULL"), nullable=True
+    )
 
     notifications_muted = Column(Boolean, default=False)
 

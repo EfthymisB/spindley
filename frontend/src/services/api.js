@@ -159,10 +159,14 @@ export const uploadRoomAvatar = (roomName, file) => {
   })
 }
 
-export const uploadMedia = (room, file) => {
+export const uploadMedia = (room, file, thumbnail = null) => {
   const formData = new FormData()
   formData.append('file', file)
   formData.append('room', room)
+
+  if (thumbnail) {
+    formData.append('thumbnail', thumbnail)
+  }
 
   return api.post('/upload-media', formData, {
     params: { room },

@@ -826,6 +826,27 @@
   background: var(--button-mute-hover);
 }
 
+.room-settings-btn,
+.room-sidebar-toggle-btn {
+  background: var(--bg-surface);
+  border: 1px solid var(--border-strong);
+  color: var(--text-primary);
+  padding: var(--spacing-sm);
+  border-radius: var(--radius-md);
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  transition: all var(--transition-base);
+}
+
+.room-settings-btn:hover,
+.room-sidebar-toggle-btn:hover {
+  background: var(--bg-hover);
+  border-color: var(--accent-primary);
+  color: var(--accent-primary);
+}
+
 .message-count-container {
   display: flex;
   flex-direction: column;
@@ -861,20 +882,20 @@
   padding-left: unset;
 }
 
-/* Highlight animation for scrolled-to message */
-.message-highlight {
-  animation: highlight 2s ease;
+/* ==========================================================================
+   MESSAGE HIGHLIGHT (for jump-to feature)
+   ========================================================================== */
+.highlight-message {
+  border-radius: var(--radius-xxl);
+  animation: highlightPulse 2s ease-out;
 }
 
-@keyframes highlight {
+@keyframes highlightPulse {
   0% {
-    background: var(--voice-green-hover);
-  }
-  50% {
-    background: var(--voice-green-hover);
+    background-color: var(--accent-primary);
   }
   100% {
-    background: transparent;
+    background-color: transparent;
   }
 }
 

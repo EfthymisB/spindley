@@ -44,6 +44,7 @@ from slowapi.errors import RateLimitExceeded
 
 from pydantic import BaseModel
 from sqlalchemy import select, and_, or_, func, delete, update
+from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
@@ -2234,35 +2235,30 @@ async def mark_messages_as_read(
 ):
     """Mark messages as read"""
     try:
-        # Get message details to find senders
-        messages_result = await session.execute(
-            select(Message).where(Message.id.in_(data.message_ids))
+        # Build values for upsert
+        now = datetime.now(timezone.utc)
+        values = [
+            {
+                "message_id": message_id,
+                "user_id": current_user.id,
+                "status": "read",
+                "timestamp": now,
+            }
+            for message_id in data.message_ids
+        ]
+
+        # Perform bulk upsert (insert or update)
+        stmt = insert(MessageReceipt).values(values)
+        stmt = stmt.on_conflict_do_update(
+            index_elements=["message_id", "user_id"],
+            set_={
+                "status": "read",
+                "timestamp": stmt.excluded.timestamp,
+            },
+            where=(MessageReceipt.status != "read"),  # Only update if not already read
         )
-        marked_messages = messages_result.scalars().all()
 
-        for message_id in data.message_ids:
-            # Check if receipt exists
-            existing_receipt = await session.execute(
-                select(MessageReceipt).where(
-                    and_(
-                        MessageReceipt.message_id == message_id,
-                        MessageReceipt.user_id == current_user.id,
-                    )
-                )
-            )
-            receipt = existing_receipt.scalar_one_or_none()
-
-            if receipt:
-                # Update to read
-                receipt.status = "read"
-                receipt.timestamp = datetime.now(timezone.utc)
-            else:
-                # Create read receipt
-                receipt = MessageReceipt(
-                    message_id=message_id, user_id=current_user.id, status="read"
-                )
-                session.add(receipt)
-
+        await session.execute(stmt)
         await session.commit()
 
         # The frontend will filter to only update sender's messages
@@ -2272,7 +2268,7 @@ async def mark_messages_as_read(
                 "message_ids": data.message_ids,
                 "user_id": current_user.id,
                 "username": current_user.username,
-                "timestamp": datetime.now(timezone.utc).isoformat(),
+                "timestamp": now.isoformat(),
             },
         )
 
@@ -2634,9 +2630,10 @@ async def upload_avatar(
 async def upload_media(
     room: str,
     file: UploadFile = File(...),
+    thumbnail: UploadFile = File(None),
     current_user: User = Depends(get_current_user),
 ):
-    """Upload an image or video file"""
+    """Upload an image or video file with optional thumbnail"""
     try:
         # Validate file type
         file_type = file.content_type
@@ -2667,18 +2664,32 @@ async def upload_media(
         encrypted_filename = f"{unique_filename}.enc"
         file_path = MEDIA_DIR / encrypted_filename
 
+        # Save encrypted file as-is (client will decrypt)
+        async with aiofiles.open(file_path, "wb") as f:
+            await f.write(content)
+
+        # Handle thumbnail if provided
+        thumbnail_url = None
+        if thumbnail:
+            thumbnail_content = await thumbnail.read()
+            thumbnail_filename = f"thumb_{unique_filename}.enc"
+            thumbnail_path = MEDIA_DIR / thumbnail_filename
+
+            async with aiofiles.open(thumbnail_path, "wb") as f:
+                await f.write(thumbnail_content)
+
+            thumbnail_url = f"/api/media/{thumbnail_filename}"
+
+        logger.info(
+            f"🔐 Media uploaded (E2EE): {current_user.username} → {room}"
+            + (f" with thumbnail" if thumbnail else "")
+        )
+
         # Media files are encrypted client-side (E2EE)
         # We cannot process them (create thumbnails, get dimensions, etc.)
         # Client must provide dimensions if needed
         media_width = None
         media_height = None
-        thumbnail_url = None
-
-        # Save encrypted file as-is (client will decrypt)
-        async with aiofiles.open(file_path, "wb") as f:
-            await f.write(content)
-        logger.info(f"🔐 Media uploaded (E2EE): {current_user.username} → {room}")
-
         media_type = "image" if is_image else "video"
 
         return {

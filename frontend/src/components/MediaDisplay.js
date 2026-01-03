@@ -45,6 +45,7 @@ function MediaDisplay ({
               ? 'video/mp4'
               : 'application/octet-stream'
 
+          // Decrypt using room key
           const decryptedBlob = await cryptoService.decryptBlob(
             encryptedBlob,
             roomName,

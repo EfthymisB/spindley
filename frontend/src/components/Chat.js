@@ -24,7 +24,9 @@ import {
   Users,
   X,
   Plus,
-  MessageSquareLock
+  MessageSquareLock,
+  PanelRightOpen,
+  PanelRightClose
 } from 'lucide-react'
 
 import {
@@ -68,6 +70,7 @@ import Toast from './Toast'
 import Utils from './Utils'
 import VoiceCall from './VoiceCall'
 import WelcomePage from './WelcomePage'
+import RoomSidebar from './RoomSidebar'
 
 const MESSAGES_CHUNK_SIZE = 50
 
@@ -82,7 +85,6 @@ function Chat ({ username, userId, token, onLogout, onE2EEVerified }) {
     avatarUrl: null
   })
   const [socket, setSocket] = useState(null)
-  const [loadingMore, setLoadingMore] = useState(false)
   const [hasMoreMessages, setHasMoreMessages] = useState(true)
   const [currentRoom, setCurrentRoom] = useState(null)
   const [currentRoomData, setCurrentRoomData] = useState(null)
@@ -105,15 +107,14 @@ function Chat ({ username, userId, token, onLogout, onE2EEVerified }) {
   const [sidebarTab, setSidebarTab] = useState('rooms')
   const [roomSearch, setRoomSearch] = useState('')
   const [userSearch, setUserSearch] = useState('')
-  // Encryption
+  const [roomSidebarOpen, setRoomSidebarOpen] = useState(false)
   const [e2eeReady, setE2eeReady] = useState(false)
   const [showKeyBackup, setShowKeyBackup] = useState(false)
-  const decryptionCache = useRef(new Map()) // messageId -> decrypted content
   const [showKeyWarning, setShowKeyWarning] = useState(false)
   const [showE2EESetup, setShowE2EESetup] = useState(false)
   const [e2eeSetupAttempt, setE2eeSetupAttempt] = useState(0)
 
-  // Track when user stops scrolling
+  const loadingMoreRef = useRef(false) // Synchronous flag to prevent race conditions
   const scrollTimeoutRef = useRef(null)
   const lastMarkedMessagesRef = useRef(new Set())
   const markingInProgressRef = useRef(new Set())
@@ -528,9 +529,7 @@ function Chat ({ username, userId, token, onLogout, onE2EEVerified }) {
   // }, [e2eeReady, userId])
 
   // Clear cache when changing rooms
-  useEffect(() => {
-    decryptionCache.current.clear()
-  }, [currentRoom])
+  useEffect(() => {}, [currentRoom])
 
   const handleBackupClick = () => {
     setShowKeyWarning(false)
@@ -1230,20 +1229,17 @@ function Chat ({ username, userId, token, onLogout, onE2EEVerified }) {
     if (!socket) return
 
     const handleMessagesRead = data => {
-      console.debug('📖 Marking messages as read (messages_read event)')
-      let validMessageIds = []
+      console.debug('📖 Received messages_read event:', data.message_ids.length)
+
       // Update messages where current user is the SENDER
       setMessages(prev => {
         const messageIdsSet = new Set(data.message_ids)
+        let validMessageIds = []
         let hasChanges = false
 
         const updated = prev.map(msg => {
           // Only update if message needs updating
-          if (
-            messageIdsSet.has(msg.id) &&
-            msg.sender_id === userId &&
-            msg.status !== 'read'
-          ) {
+          if (messageIdsSet.has(msg.id) && msg.status !== 'read') {
             validMessageIds.push(msg.id)
             hasChanges = true
             return { ...msg, status: 'read' }
@@ -1252,9 +1248,7 @@ function Chat ({ username, userId, token, onLogout, onE2EEVerified }) {
         })
 
         if (hasChanges) {
-          console.debug(
-            `📖 Marking', ${validMessageIds.length}, 'messages as read (messages_read event)`
-          )
+          console.debug(`📖 Marked ${validMessageIds.length} messages as read`)
         }
 
         // Only return new array if something actually changed
@@ -1325,7 +1319,7 @@ function Chat ({ username, userId, token, onLogout, onE2EEVerified }) {
 
       // Then load messages
       isInitialLoadRef.current = true
-      await loadMessages(currentRoom, null, true)
+      await loadMessages(null, true)
     }
 
     setupRoom()
@@ -1492,32 +1486,6 @@ function Chat ({ username, userId, token, onLogout, onE2EEVerified }) {
     }
   }, [socket, currentRoom])
 
-  const scrollToMessage = async messageId => {
-    let element = document.getElementById(`message-${messageId}`)
-
-    while (!element && hasMoreMessages) {
-      document
-        .getElementById(`message-${messages[0].id}`)
-        .scrollIntoView({ behavior: 'smooth', block: 'center' })
-      await new Promise(resolve => setTimeout(resolve, 250))
-      element = document.getElementById(`message-${messageId}`)
-    }
-
-    if (!element) {
-      alert('Message not found after loading all messages')
-      return
-    }
-
-    if (!element.classList.contains('message-highlight')) {
-      element.scrollIntoView({ behavior: 'smooth', block: 'center' })
-      element.classList.add('message-highlight')
-      setTimeout(() => {
-        element.classList.remove('message-highlight')
-      }, 2000)
-      element.scrollIntoView({ behavior: 'smooth', block: 'center' })
-    }
-  }
-
   // Filter rooms based on search
   const filteredRooms = rooms.filter(room => {
     const displayName = (room.display_name || room.name).toLowerCase()
@@ -1558,15 +1526,20 @@ function Chat ({ username, userId, token, onLogout, onE2EEVerified }) {
   }
 
   const loadMessages = useCallback(
-    async (room, beforeMessageId = null, isInitial = false) => {
+    async (beforeMessageId = null, isInitial = false) => {
+      if (loadingMoreRef.current) return
+
+      loadingMoreRef.current = true
+
+      console.log(currentRoomData)
       try {
         const response = await getMessages(
-          room,
+          currentRoomData.name,
           MESSAGES_CHUNK_SIZE,
           beforeMessageId
         )
 
-        console.debug('🔓 Decrypting messages for room:', room)
+        console.debug('🔓 Decrypting messages for room:', currentRoomData.name)
         const decryptedMessages = await cryptoService.decryptGroupMessages(
           response.data.messages
         )
@@ -1581,7 +1554,7 @@ function Chat ({ username, userId, token, onLogout, onE2EEVerified }) {
         setHasMoreMessages(decryptedMessages.length === MESSAGES_CHUNK_SIZE)
 
         if (isInitial) {
-          await markRoomAsRead(room)
+          await markRoomAsRead(currentRoomData.name)
           if (roomListRef.current) {
             roomListRef.current.loadRooms()
           }
@@ -1595,18 +1568,26 @@ function Chat ({ username, userId, token, onLogout, onE2EEVerified }) {
           cryptoService.clearMessageCache()
         }
       }
+
+      loadingMoreRef.current = false
     },
     [currentRoomData]
   )
 
   const loadMoreMessages = useCallback(
     async beforeMessageId => {
-      if (loadingMore) return
+      // Synchronous check using ref to prevent race conditions
+      if (loadingMoreRef.current) {
+        return
+      }
 
-      setLoadingMore(true)
+      // Set both ref (synchronous) and state (for UI)
+      loadingMoreRef.current = true
+
       const container = messagesContainerRef.current
       if (!container) {
         console.error('TODO: Messages container not found')
+        loadingMoreRef.current = false
         return
       }
 
@@ -1620,10 +1601,12 @@ function Chat ({ username, userId, token, onLogout, onE2EEVerified }) {
         )
 
         if (response.data.messages.length > 0) {
-          setMessages(prev => [...response.data.messages, ...prev])
-          setHasMoreMessages(
-            response.data.messages.length === MESSAGES_CHUNK_SIZE
+          console.debug('🔓 Decrypting messages for room:', currentRoom)
+          const decryptedMessages = await cryptoService.decryptGroupMessages(
+            response.data.messages
           )
+          setMessages(prev => [...decryptedMessages, ...prev])
+          setHasMoreMessages(decryptedMessages.length === MESSAGES_CHUNK_SIZE)
 
           setTimeout(() => {
             const newScrollHeight = container.scrollHeight
@@ -1637,21 +1620,25 @@ function Chat ({ username, userId, token, onLogout, onE2EEVerified }) {
       } catch (err) {
         console.error('Failed to load more messages:', err)
       } finally {
-        setLoadingMore(false)
+        loadingMoreRef.current = false
       }
     },
-    [currentRoom, loadingMore]
+    [currentRoom]
   )
 
   const handleScrollEvent = useCallback(() => {
     const container = messagesContainerRef.current
     if (!container) return
 
-    // Infinite scroll - load more messages (immediate, not debounced)
-    if (container.scrollTop < 50 && !loadingMore && hasMoreMessages) {
+    // Use ref instead of state for synchronous check
+    if (
+      container.scrollTop < 50 &&
+      !loadingMoreRef.current &&
+      hasMoreMessages
+    ) {
       const oldestMessageId = messages.length > 0 ? messages[0].id : null
       if (oldestMessageId) {
-        loadMoreMessages(oldestMessageId)
+        loadMessages(messages[0].id)
       }
     }
 
@@ -1679,7 +1666,6 @@ function Chat ({ username, userId, token, onLogout, onE2EEVerified }) {
           )
 
           unreadMessages.forEach(id => markingInProgressRef.current.add(id))
-
           markMessagesAsRead(unreadMessages).finally(() => {
             setTimeout(() => {
               unreadMessages.forEach(id =>
@@ -1692,7 +1678,7 @@ function Chat ({ username, userId, token, onLogout, onE2EEVerified }) {
     }, 2000)
   }, [
     messages,
-    loadingMore,
+    loadingMoreRef,
     hasMoreMessages,
     loadMoreMessages,
     currentRoom,
@@ -1768,6 +1754,21 @@ function Chat ({ username, userId, token, onLogout, onE2EEVerified }) {
 
   const handleSendMedia = async file => {
     try {
+      const isImage = file.type.startsWith('image/')
+      const isVideo = file.type.startsWith('video/')
+
+      // Generate thumbnail before encryption
+      console.debug('📸 Generating thumbnail...')
+      let thumbnailBlob = null
+
+      if (isImage) {
+        const { generateImageThumbnail } = await import('../utils/imageUtils')
+        thumbnailBlob = await generateImageThumbnail(file, 300)
+      } else if (isVideo) {
+        const { generateVideoThumbnail } = await import('../utils/imageUtils')
+        thumbnailBlob = await generateVideoThumbnail(file, 300, 1)
+      }
+
       // Encrypt media file before upload
       console.debug('🔐 Encrypting media file...')
       const encryptedBlob = await cryptoService.encryptBlob(file, currentRoom)
@@ -1777,7 +1778,26 @@ function Chat ({ username, userId, token, onLogout, onE2EEVerified }) {
         type: file.type
       })
 
-      const response = await uploadMedia(currentRoom, encryptedFile)
+      // Encrypt thumbnail if we have one
+      let encryptedThumbnail = null
+      if (thumbnailBlob) {
+        console.debug('🔐 Encrypting thumbnail...')
+        const encryptedThumbnailBlob = await cryptoService.encryptBlob(
+          thumbnailBlob,
+          currentRoom
+        )
+        encryptedThumbnail = new File(
+          [encryptedThumbnailBlob],
+          `thumb_${file.name}`,
+          { type: 'image/jpeg' }
+        )
+      }
+
+      const response = await uploadMedia(
+        currentRoom,
+        encryptedFile,
+        encryptedThumbnail
+      )
 
       if (socket) {
         socket.emit('send_message', {
@@ -1795,7 +1815,7 @@ function Chat ({ username, userId, token, onLogout, onE2EEVerified }) {
           media_filename: response.data.filename
         })
       }
-      console.debug('✅ Media file encrypted and sent')
+      console.debug('✅ Media file and thumbnail encrypted and sent')
     } catch (err) {
       console.error('Failed to send media:', err)
       throw err
@@ -2377,12 +2397,31 @@ function Chat ({ username, userId, token, onLogout, onE2EEVerified }) {
                     <Plus size={18} />
                   </button>
                 </div>
+                <button
+                  className='room-sidebar-toggle-btn'
+                  onClick={() => setRoomSidebarOpen(!roomSidebarOpen)}
+                  title={
+                    roomSidebarOpen ? 'Close room sidebar' : 'Open room sidebar'
+                  }
+                >
+                  {roomSidebarOpen ? (
+                    <PanelRightClose
+                      size={18}
+                      style={{ verticalAlign: 'middle' }}
+                    />
+                  ) : (
+                    <PanelRightOpen
+                      size={18}
+                      style={{ verticalAlign: 'middle' }}
+                    />
+                  )}
+                </button>
               </div>
             </div>
 
             <ChatMessages
               messages={messages}
-              loadingMore={loadingMore}
+              loadingMoreRef={loadingMoreRef}
               hasMoreMessages={hasMoreMessages}
               currentRoomData={currentRoomData}
               userId={userId}
@@ -2399,7 +2438,6 @@ function Chat ({ username, userId, token, onLogout, onE2EEVerified }) {
               onEditMessage={handleEditMessage}
               onReplyToMessage={handleReplyToMessage}
               onDeleteMessage={handleDeleteMessage}
-              onRepliedMesssageClick={scrollToMessage}
               onScroll={handleScrollEvent}
               messagesEndRef={messagesEndRef}
               messagesContainerRef={messagesContainerRef}
@@ -2467,6 +2505,17 @@ function Chat ({ username, userId, token, onLogout, onE2EEVerified }) {
         currentAttempt={e2eeSetupAttempt}
         maxAttempts={3}
       />
+      {currentRoom && (
+        <RoomSidebar
+          isOpen={roomSidebarOpen}
+          onClose={() => setRoomSidebarOpen(false)}
+          messages={messages}
+          hasMoreMessages={hasMoreMessages}
+          onLoadMoreMessages={loadMessages}
+          currentRoom={currentRoom}
+          allUsers={allUsers}
+        />
+      )}
     </div>
   )
 }
