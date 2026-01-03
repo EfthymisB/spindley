@@ -347,29 +347,11 @@ function RoomSettings ({
     user => !members.find(m => m.username === user.username)
   )
 
-  if (roomData.room_type === 'dm') {
-    return (
-      <div className='room-settings-overlay' onClick={onClose}>
-        <div className='room-settings-modal' onClick={e => e.stopPropagation()}>
-          <div className='room-settings-header'>
-            <h2>DM Settings</h2>
-            <button onClick={onClose}>
-              <X size={24} />
-            </button>
-          </div>
-          <div className='room-settings-content'>
-            <p>DM rooms cannot be modified.</p>
-          </div>
-        </div>
-      </div>
-    )
-  }
-
   return (
     <div className='room-settings-overlay' onClick={onClose}>
       <div className='room-settings-modal' onClick={e => e.stopPropagation()}>
         <div className='room-settings-header'>
-          <h2>Room Settings: {roomData.name}</h2>
+          <h2>Room Settings: {roomData.display_name || roomData.name}</h2>
           <button onClick={onClose}>
             <X size={24} />
           </button>
@@ -538,7 +520,7 @@ function RoomSettings ({
                         </div>
                         <span className='member-name'>
                           {member.username}
-                          {member.is_owner && (
+                          {roomData.room_type !== 'dm' && member.is_owner && (
                             <Crown
                               size={20}
                               className='owner-icon'
@@ -547,15 +529,17 @@ function RoomSettings ({
                           )}
                         </span>
 
-                        {isOwner && !member.is_owner && (
-                          <button
-                            className='remove-user-btn'
-                            onClick={() => handleRemoveUser(member.username)}
-                            title='Remove user'
-                          >
-                            <UserMinus size={20} />
-                          </button>
-                        )}
+                        {roomData.room_type !== 'dm' &&
+                          isOwner &&
+                          !member.is_owner && (
+                            <button
+                              className='remove-user-btn'
+                              onClick={() => handleRemoveUser(member.username)}
+                              title='Remove user'
+                            >
+                              <UserMinus size={20} />
+                            </button>
+                          )}
                       </div>
                       <div className='member-room-statistics'>
                         <span
@@ -563,7 +547,7 @@ function RoomSettings ({
                           title='Member since'
                         >
                           <CalendarPlus size={20} />
-                          {Utils.formatTimestamp(member.joined_at)}
+                          {new Date(member.joined_at).toLocaleDateString()}
                         </span>
 
                         <span
@@ -603,7 +587,7 @@ function RoomSettings ({
                 </div>
               </div>
 
-              {isOwner && (
+              {isOwner && roomData.room_type !== 'dm' && (
                 <div className='add-user-section'>
                   {!addingUser ? (
                     <button
@@ -647,7 +631,7 @@ function RoomSettings ({
                 </div>
               )}
 
-              {!isOwner && (
+              {!isOwner && roomData.room_type !== 'dm' && (
                 <p className='not-owner-message'>
                   Only the room owner can manage members.
                 </p>
@@ -659,22 +643,35 @@ function RoomSettings ({
           <div className='room-actions-section'>
             <h3>Room Actions</h3>
 
-            {!isOwner && (
-              <button className='leave-room-btn' onClick={handleLeaveRoom}>
-                <LogOut size={16} />
-                Leave Room
-              </button>
-            )}
-
-            {isOwner && (
-              <button
-                className='delete-room-btn'
-                onClick={handleDeleteRoomClick}
-              >
-                <Trash2 size={16} />
-                Delete Room
-              </button>
-            )}
+            {
+              roomData.room_type === 'dm' ? (
+                <div className='not-owner-message'>
+                  Cannot make changes in DM room.
+                </div>
+              ) : (
+                <>
+                  {!isOwner && (
+                    <button
+                      className='leave-room-btn'
+                      onClick={handleLeaveRoom}
+                    >
+                      <LogOut size={16} />
+                      Leave Room
+                    </button>
+                  )}
+                  {isOwner && (
+                    <button
+                      className='delete-room-btn'
+                      onClick={handleDeleteRoomClick}
+                    >
+                      <Trash2 size={16} />
+                      Delete Room
+                    </button>
+                  )}
+                </>
+              )
+              // )
+            }
           </div>
         </div>
       </div>

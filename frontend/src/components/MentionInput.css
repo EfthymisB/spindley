@@ -1,5 +1,5 @@
 /* Import unified theme */
-@import './theme.css';
+@import "./theme.css";
 
 .mention-input-container {
   position: relative;
@@ -53,6 +53,7 @@
   color: var(--mention-text);
   padding: 0.1rem 0.3rem;
   border-radius: var(--radius-sm);
+  border: 1px solid var(--mention-text);
   font-weight: var(--font-weight-medium);
 }
 

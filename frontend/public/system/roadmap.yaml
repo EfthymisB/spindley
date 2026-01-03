@@ -254,7 +254,7 @@ roadmap:
         time: "17:48"
     bugfixes:
       - bug: "Key rotation failed when owner hadn't loaded room keys yet - now owner always handles rotation"
-        fixed:
+        fixed: true
         time: "12:32"
       - bug: "Group keys not extractable for backup export - fixed all importKey calls to set extractable: true"
         fixed: true
@@ -286,25 +286,30 @@ roadmap:
       - feature: "Introduced Cache mechanism for Decrypted messages."
         completed: true
         time: "21:22"
+      - feature: "Allow image reposition when uploading an avatar."
+        completed: true
+        time: "03:11"
 
   - date: "Jan 3 2026"
     items:
+      - feature: "Allow Room settings preview for DMs, however not edits are allowed."
+        completed: true
+        time: "03:34"
     bugfixes:
       - bug: "Message preview status would not update live."
-        fixed:
+        fixed: true
         time: "01:12"
       - bug: "Replied message preview text was not decrypted."
-        fixed:
+        fixed: true
         time: "01:41"
       - bug: "Media preview on replied messages was not broken."
-        fixed:
+        fixed: true
         time: "02:18"
 
 wishlist:
   - "Only **Invited emails** can register"
   - "See-once media messages"
   - "Room settings: **commit all changes at once**"
-  - "New avatar upload: **position image**"
   - "Archive / remove rooms (**DMs too**)"
   - "Pin rooms"
   - "Favourite users"
