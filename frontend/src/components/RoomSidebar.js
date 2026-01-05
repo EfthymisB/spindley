@@ -14,6 +14,7 @@ import './RoomSidebar.css'
 import cryptoService from '../services/crypto'
 import Avatar from './Avatar'
 import Utils from './Utils'
+import fileHelpers from '../utils/fileHelpers'
 
 // Component to decrypt and display media thumbnail
 const DecryptedThumbnail = ({ thumbnailUrl, roomName, messageType }) => {
@@ -118,6 +119,7 @@ function RoomSidebar ({
   const [searchQuery, setSearchQuery] = useState('')
   const [searchResults, setSearchResults] = useState([])
   const [isSearching, setIsSearching] = useState(false)
+  const [fileTypeFilter, setFileTypeFilter] = useState('all') // all, pdf, word, excel, text, archive
   const searchTimeoutRef = useRef(null)
   // Extract media, links, and files from messages
   const { mediaMessages, linkMessages, fileMessages, pinnedMessages } =
@@ -138,21 +140,8 @@ function RoomSidebar ({
           media.push(msg)
         }
 
-        // Files (PDFs, documents, etc)
-        if (
-          msg.message_type === 'file' ||
-          (msg.media_filename &&
-            (msg.media_filename.endsWith('.pdf') ||
-              msg.media_filename.endsWith('.doc') ||
-              msg.media_filename.endsWith('.docx') ||
-              msg.media_filename.endsWith('.xls') ||
-              msg.media_filename.endsWith('.xlsx') ||
-              msg.media_filename.endsWith('.ppt') ||
-              msg.media_filename.endsWith('.pptx') ||
-              msg.media_filename.endsWith('.txt') ||
-              msg.media_filename.endsWith('.zip') ||
-              msg.media_filename.endsWith('.rar')))
-        ) {
+        // Files (documents)
+        if (msg.message_type === 'document') {
           files.push(msg)
         }
 
@@ -183,6 +172,16 @@ function RoomSidebar ({
         pinnedMessages: pinned.reverse()
       }
     }, [messages, currentRoom])
+
+  // Filter files by type
+  const filteredFileMessages = useMemo(() => {
+    if (fileTypeFilter === 'all') return fileMessages
+
+    return fileMessages.filter(msg => {
+      const fileCategory = fileHelpers.getFileCategory(msg.media_filename, '')
+      return fileCategory === fileTypeFilter
+    })
+  }, [fileMessages, fileTypeFilter])
 
   // Search messages using cached decrypted content
   const handleSearch = async query => {
@@ -509,16 +508,73 @@ function RoomSidebar ({
         {activeTab === 'files' && (
           <div className='room-sidebar-section'>
             <h4>
-              <File size={16} /> Files ({fileMessages.length})
+              <File size={16} /> Files ({filteredFileMessages.length})
             </h4>
-            {fileMessages.length === 0 ? (
+
+            {/* File type filters */}
+            <div className='file-type-filters'>
+              <button
+                className={`filter-btn ${
+                  fileTypeFilter === 'all' ? 'active' : ''
+                }`}
+                onClick={() => setFileTypeFilter('all')}
+              >
+                All
+              </button>
+              <button
+                className={`filter-btn ${
+                  fileTypeFilter === 'pdf' ? 'active' : ''
+                }`}
+                onClick={() => setFileTypeFilter('pdf')}
+              >
+                PDF
+              </button>
+              <button
+                className={`filter-btn ${
+                  fileTypeFilter === 'word' ? 'active' : ''
+                }`}
+                onClick={() => setFileTypeFilter('word')}
+              >
+                Word
+              </button>
+              <button
+                className={`filter-btn ${
+                  fileTypeFilter === 'excel' ? 'active' : ''
+                }`}
+                onClick={() => setFileTypeFilter('excel')}
+              >
+                Excel
+              </button>
+              <button
+                className={`filter-btn ${
+                  fileTypeFilter === 'text' ? 'active' : ''
+                }`}
+                onClick={() => setFileTypeFilter('text')}
+              >
+                Text
+              </button>
+              <button
+                className={`filter-btn ${
+                  fileTypeFilter === 'archive' ? 'active' : ''
+                }`}
+                onClick={() => setFileTypeFilter('archive')}
+              >
+                ZIP/RAR
+              </button>
+            </div>
+
+            {filteredFileMessages.length === 0 ? (
               <div className='section-empty'>
                 <FileText size={32} />
-                <p>No files shared yet</p>
+                <p>
+                  {fileTypeFilter === 'all'
+                    ? 'No files shared yet'
+                    : `No ${fileTypeFilter.toUpperCase()} files`}
+                </p>
               </div>
             ) : (
               <div className='files-list'>
-                {fileMessages.map(msg => (
+                {filteredFileMessages.map(msg => (
                   <div key={msg.id} className='file-item'>
                     <div className='file-icon'>
                       <FileText size={24} />
@@ -535,7 +591,7 @@ function RoomSidebar ({
                           <>
                             <span>•</span>
                             <span>
-                              {(msg.media_size / 1024 / 1024).toFixed(2)} MB
+                              {fileHelpers.formatFileSize(msg.media_size)}
                             </span>
                           </>
                         )}

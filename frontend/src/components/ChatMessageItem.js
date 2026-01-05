@@ -1,10 +1,15 @@
 import React, { useRef } from 'react'
 import {
-  UserMinus2,
-  UserPlus2,
+  FileDigit,
+  FilePieChart,
+  FileSpreadsheet,
+  FileText,
+  FolderArchive,
   ImagePlus,
   Pencil,
-  ShieldCheck
+  ShieldCheck,
+  UserMinus2,
+  UserPlus2
 } from 'lucide-react'
 import Avatar from './Avatar'
 import MessageActions from './MessageActions'
@@ -74,6 +79,14 @@ const ChatMessageItem = React.memo(
       return message.message_type.split('.')[1]
     }
 
+    let mediaFileFormat
+    let replyToMediaFileFormat
+    if (msg.media_url) {
+      mediaFileFormat = msg.media_url.split('.').reverse()[1]
+    }
+    if (msg.reply_to?.media_url) {
+      replyToMediaFileFormat = msg.reply_to.media_url.split('.').reverse()[1]
+    }
     return (
       <React.Fragment>
         {shouldShowNewMessagesDivider(index) && (
@@ -166,15 +179,26 @@ const ChatMessageItem = React.memo(
                         isReply={true}
                         roomName={msg.room}
                       />
-                    ) : msg.reply_to.message_type === 'video' ? (
-                      '🎥 Video'
+                    ) : msg.reply_to.message_type === 'document' ? (
+                      ['xls', 'xlsx'].includes(replyToMediaFileFormat) ? (
+                        <FileSpreadsheet />
+                      ) : ['doc', 'docx', 'txt'].includes(
+                          replyToMediaFileFormat
+                        ) ? (
+                        <FileText />
+                      ) : replyToMediaFileFormat === 'pdf' ? (
+                        <FilePieChart />
+                      ) : replyToMediaFileFormat === 'zip' ? (
+                        <FolderArchive />
+                      ) : (
+                        <FileDigit />
+                      )
                     ) : (
                       msg.reply_to.content
                     )}
                   </div>
                 </div>
               )}
-
               {/* Message content rendering */}
               {msg.message_type === 'deleted' ? (
                 <div className='deleted-message-content'>
@@ -206,13 +230,18 @@ const ChatMessageItem = React.memo(
                   isOwnMessage={msg.sender_id === userId}
                   roomName={msg.room}
                 />
-              ) : ['image', 'video', 'gif'].includes(msg.message_type) ? (
+              ) : ['image', 'video', 'gif', 'document'].includes(
+                  msg.message_type
+                ) ? (
                 <MediaDisplay
                   mediaUrl={msg.media_url}
                   mediaType={msg.message_type}
                   thumbnailUrl={msg.media_thumbnail_url}
                   width={msg.media_width}
                   height={msg.media_height}
+                  pages={msg.media_pages}
+                  mediaSize={msg.media_size}
+                  timestamp={msg.timestamp}
                   filename={msg.media_filename}
                   roomName={msg.room}
                 />

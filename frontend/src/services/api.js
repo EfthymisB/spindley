@@ -40,6 +40,8 @@ export const login = (username, password) => {
   return api.post('/token', formData)
 }
 
+export const getMediaTypes = () => api.get('/media-config')
+
 // ENCRYPTION ENDPOINTS
 export const updatePublicKey = publicKey =>
   api.post('/users/me/public-key', { public_key: publicKey })

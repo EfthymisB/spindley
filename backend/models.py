@@ -81,7 +81,7 @@ class Message(Base):
     timestamp = Column(
         DateTime(timezone=True), default=lambda: datetime.now(timezone.utc), index=True
     )
-    # 'text', 'voice_memo', 'image', 'video'
+    # 'text', 'voice_memo', 'image', 'video', 'document'
     message_type = Column(String(50), default="text")
     encryption_version = Column(Integer, default=1)
 
@@ -94,6 +94,7 @@ class Message(Base):
     media_height = Column(Integer, nullable=True)
     media_size = Column(Integer, nullable=True)  # file size in bytes
     media_filename = Column(String(255), nullable=True)
+    media_pages = Column(Integer, nullable=True)  # for pdf, txt, etc
 
     # Mentions and replies
     mentioned_user_ids = Column(Text, nullable=True)  # comma-separated user IDs

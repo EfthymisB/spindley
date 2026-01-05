@@ -77,6 +77,7 @@ MAX_FILE_SIZE_BYTES = MAX_FILE_SIZE_MB * 1024 * 1024
 
 ALLOWED_IMAGE_TYPES = set(os.getenv("ALLOWED_IMAGE_TYPES", "").split(","))
 ALLOWED_VIDEO_TYPES = set(os.getenv("ALLOWED_VIDEO_TYPES", "").split(","))
+ALLOWED_DOCUMENT_TYPES = set(os.getenv("ALLOWED_DOCUMENT_TYPES", "").split(","))
 
 # Environment configuration
 ALLOWED_ORIGINS = os.getenv("ALLOWED_ORIGINS").split(",")
@@ -489,6 +490,17 @@ async def read_users_me(current_user: User = Depends(get_current_user)):
         "username": current_user.username,
         "email": current_user.email,
         "avatar_url": current_user.avatar_url,
+    }
+
+
+@api.get("/media-config")
+async def get_allowed_files():
+    return {
+        "env": {
+            "image_types": ALLOWED_IMAGE_TYPES,
+            "video_types": ALLOWED_VIDEO_TYPES,
+            "document_types": ALLOWED_DOCUMENT_TYPES,
+        }
     }
 
 
@@ -2159,6 +2171,7 @@ async def get_messages(
                 "media_thumbnail_url": msg.media_thumbnail_url,
                 "media_width": msg.media_width,
                 "media_height": msg.media_height,
+                "media_pages": msg.media_pages,
                 "media_size": msg.media_size,
                 "media_filename": msg.media_filename,
                 "mentioned_user_ids": (
@@ -2189,6 +2202,7 @@ async def get_messages(
                         "voice_memo_duration": msg.reply_to.voice_memo_duration,
                         "media_url": msg.reply_to.media_url,
                         "media_thumbnail_url": msg.reply_to.media_thumbnail_url,
+                        "media_width": msg.reply_to.media_width,
                         "media_height": msg.reply_to.media_height,
                         "media_size": msg.reply_to.media_size,
                         "media_filename": msg.reply_to.media_filename,
@@ -2626,16 +2640,19 @@ async def upload_media(
     thumbnail: UploadFile = File(None),
     current_user: User = Depends(get_current_user),
 ):
-    """Upload an image or video file with optional thumbnail"""
+    """Upload an image, video, or document file with optional thumbnail"""
 
     # Validate file type
     file_type = file.content_type
 
     is_image = file_type in ALLOWED_IMAGE_TYPES
     is_video = file_type in ALLOWED_VIDEO_TYPES
+    is_document = file_type in ALLOWED_DOCUMENT_TYPES
 
-    if not (is_image or is_video):
-        raise ValueError("Please select an image or video file")
+    if not (is_image or is_video or is_document):
+        raise ValueError(
+            "Unsupported file type. Allowed types: images, videos, PDFs, Word documents, Excel files, text files, and ZIP/RAR archives"
+        )
 
     # Read file - arrives ALREADY ENCRYPTED from client (E2EE)
     content = await file.read()
@@ -2674,19 +2691,18 @@ async def upload_media(
         + (f" with thumbnail" if thumbnail else "")
     )
 
-    # Media files are encrypted client-side (E2EE)
-    # We cannot process them (create thumbnails, get dimensions, etc.)
-    # Client must provide dimensions if needed
-    media_width = None
-    media_height = None
-    media_type = "image" if is_image else "video"
+    # Determine media type
+    if is_image:
+        media_type = "image"
+    elif is_video:
+        media_type = "video"
+    else:
+        media_type = "document"
 
     return {
         "media_url": f"/api/media/{encrypted_filename}",
         "media_type": media_type,
         "thumbnail_url": thumbnail_url,
-        "width": media_width,
-        "height": media_height,
         "size": file_size,
         "filename": file.filename,
     }
@@ -2833,6 +2849,7 @@ async def send_message(sid, data):
     media_width = data.get("media_width")
     media_height = data.get("media_height")
     media_size = data.get("media_size")
+    media_pages = data.get("media_pages")
     media_filename = data.get("media_filename")
     mentioned_user_ids = data.get("mentioned_user_ids", [])
     reply_to_message_id = data.get("reply_to_message_id")
@@ -2873,6 +2890,7 @@ async def send_message(sid, data):
             media_width=media_width,
             media_height=media_height,
             media_size=media_size,
+            media_pages=media_pages,
             media_filename=media_filename,
             mentioned_user_ids=(
                 ",".join(map(str, mentioned_user_ids)) if mentioned_user_ids else None
@@ -2943,6 +2961,7 @@ async def send_message(sid, data):
                 "media_width": media_width,
                 "media_height": media_height,
                 "media_size": media_size,
+                "media_pages": media_pages,
                 "media_filename": media_filename,
                 "mentioned_user_ids": mentioned_user_ids,
                 "reply_to_message_id": reply_to_message_id,
@@ -3011,6 +3030,7 @@ async def delete_message(
         message.media_thumbnail_url = None
         message.media_width = None
         message.media_height = None
+        message.media_pages = None
         message.media_size = None
         message.media_filename = None
 

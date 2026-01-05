@@ -1,10 +1,14 @@
+import * as pdfjsLib from 'pdfjs-dist'
+import pdfWorker from 'pdfjs-dist/build/pdf.worker.min.mjs'
+// pdfjsLib.GlobalWorkerOptions.workerSrc = pdfWorker
+
 /**
  * Generate a thumbnail from an image file
  * @param {File} file - The original image file
  * @param {number} maxWidth - Maximum width for the thumbnail (default: 80)
  * @returns {Promise<Blob>} - The thumbnail as a Blob
  */
-export const generateImageThumbnail = async (file, maxWidth = 80) => {
+const generateImageThumbnailAndGetMetadata = async (file, maxWidth = 80) => {
   return new Promise((resolve, reject) => {
     const img = new Image()
     const reader = new FileReader()
@@ -34,7 +38,10 @@ export const generateImageThumbnail = async (file, maxWidth = 80) => {
         canvas.toBlob(
           blob => {
             if (blob) {
-              resolve(blob)
+              resolve([
+                blob,
+                { media_width: img.width, media_height: img.height }
+              ])
             } else {
               reject(new Error('Failed to generate thumbnail'))
             }
@@ -64,7 +71,7 @@ export const generateImageThumbnail = async (file, maxWidth = 80) => {
  * @param {number} seekTime - Time in seconds to capture frame (default: 1)
  * @returns {Promise<Blob>} - The thumbnail as a Blob
  */
-export const generateVideoThumbnail = async (
+const generateVideoThumbnailAndGetMetadata = async (
   file,
   maxWidth = 80,
   seekTime = 1
@@ -79,7 +86,11 @@ export const generateVideoThumbnail = async (
 
     video.onloadedmetadata = () => {
       // Seek to the desired time (or 1 second, or 10% into video)
-      const targetTime = Math.min(seekTime, video.duration * 0.1, video.duration)
+      const targetTime = Math.min(
+        seekTime,
+        video.duration * 0.1,
+        video.duration
+      )
       video.currentTime = targetTime
     }
 
@@ -105,7 +116,14 @@ export const generateVideoThumbnail = async (
           URL.revokeObjectURL(video.src)
 
           if (blob) {
-            resolve(blob)
+            resolve([
+              blob,
+              {
+                media_width: video.videoWidth,
+                media_height: video.videoHeight,
+                media_duration: video.duration
+              }
+            ])
           } else {
             reject(new Error('Failed to generate video thumbnail'))
           }
@@ -124,3 +142,99 @@ export const generateVideoThumbnail = async (
     video.src = URL.createObjectURL(file)
   })
 }
+
+const generatePdfThumbnailAndGetMetadata = async (
+  file,
+  maxWidth = 80,
+  fromMage = 1
+) => {
+  try {
+    const pdf = await pdfjsLib.getDocument({
+      data: await file.arrayBuffer()
+    }).promise
+
+    const page = await pdf.getPage(fromMage)
+
+    // Base viewport
+    const viewport = page.getViewport({ scale: 1 })
+
+    // Scale to match maxWidth (like your image code)
+    const scale = Math.min(maxWidth / viewport.width, 1.5)
+    const scaledViewport = page.getViewport({ scale })
+
+    const canvas = document.createElement('canvas')
+    canvas.width = scaledViewport.width
+    canvas.height = scaledViewport.height / 2
+
+    const ctx = canvas.getContext('2d')
+
+    await page.render({
+      canvasContext: ctx,
+      viewport: scaledViewport
+    }).promise
+
+    const blob = await new Promise((resolve, reject) => {
+      canvas.toBlob(
+        b =>
+          b ? resolve(b) : reject(new Error('Failed to generate thumbnail')),
+        'image/jpeg',
+        0.8
+      )
+    })
+
+    // Cleanup
+    canvas.width = 0
+    canvas.height = 0
+
+    return [blob, { media_pages: pdf.numPages }]
+  } catch (err) {
+    throw new Error(`PDF thumbnail failed: ${err.message}`)
+  }
+}
+
+const generateTxtThumbnailAndGetMetadata = async (file, maxWidth = 80) => {
+  const text = (await file.text()).split('\n').slice(0, 4)
+
+  const canvas = document.createElement('canvas')
+  canvas.width = maxWidth
+  canvas.height = 60
+
+  const ctx = canvas.getContext('2d')
+  ctx.fillStyle = '#fff'
+  ctx.fillRect(0, 0, canvas.width, canvas.height)
+
+  ctx.fillStyle = '#000'
+  ctx.font = '10px monospace'
+
+  text.forEach((line, i) => {
+    ctx.fillText(line, 4, 12 + i * 12)
+  })
+
+  return new Promise((res, rej) =>
+    canvas.toBlob(b => (b ? res([b, {}]) : rej()), 'image/jpeg', 0.8)
+  )
+}
+
+const generateThumbnailAndGetMetadata = async (
+  file,
+  mediaTypes,
+  maxWidth = 80,
+  page = 1
+) => {
+  let thumbnailBlob = null
+  let file_metadata = {}
+
+  if (mediaTypes.image_types.includes(file.type)) {
+    return await generateImageThumbnailAndGetMetadata(file, maxWidth)
+  } else if (mediaTypes.video_types.includes(file.type)) {
+    return await generateVideoThumbnailAndGetMetadata(file, maxWidth, page)
+  } else if (file.type === 'application/pdf') {
+    return await generatePdfThumbnailAndGetMetadata(file, maxWidth)
+  } else if (file.type === 'text/plain') {
+    return await generateTxtThumbnailAndGetMetadata(file, maxWidth)
+  } else {
+    return [thumbnailBlob, file_metadata]
+  }
+}
+
+export default generateThumbnailAndGetMetadata

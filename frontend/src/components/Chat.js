@@ -35,6 +35,7 @@ import {
   getActivityStats,
   getAllUsersStatus,
   getCurrentUser,
+  getMediaTypes,
   getMessages,
   getRooms,
   markMessagesAsRead,
@@ -59,6 +60,7 @@ import cryptoService from '../services/crypto'
 import { deleteMessage } from '../services/api'
 import E2EESetupModal from './E2EESetupModal'
 import GroupVideoCall from './GroupVideoCall'
+import generateThumbnailAndGetMetadata from '../utils/imageUtils'
 import KeyBackup from './KeyBackup'
 import KeyWarning from './KeyWarning'
 import Roadmap from './Roadmap'
@@ -85,6 +87,7 @@ function Chat ({ username, userId, token, onLogout, onE2EEVerified }) {
     avatarUrl: null
   })
   const [socket, setSocket] = useState(null)
+  const [mediaTypes, setMediaTypes] = useState([])
   const [hasMoreMessages, setHasMoreMessages] = useState(true)
   const [currentRoom, setCurrentRoom] = useState(null)
   const [currentRoomData, setCurrentRoomData] = useState(null)
@@ -748,7 +751,9 @@ function Chat ({ username, userId, token, onLogout, onE2EEVerified }) {
       const file = files[i]
 
       if (
-        (file.type.startsWith('image/') || file.type.startsWith('video/')) &&
+        (mediaTypes.image_types.includes(file.type) ||
+          mediaTypes.video_types.includes(file.type) ||
+          mediaTypes.document_types.includes(file.type)) &&
         chatInputRef.current &&
         chatInputRef.current.mediaUploadRef.current
       ) {
@@ -846,6 +851,9 @@ function Chat ({ username, userId, token, onLogout, onE2EEVerified }) {
   useEffect(() => {
     const initializeUserData = async () => {
       try {
+        const mediaTypes = await getMediaTypes()
+        setMediaTypes(mediaTypes.data.env)
+
         console.debug('📥 Loading current user info...')
         const userResponse = await getCurrentUser()
         setUserInfo({
@@ -1563,7 +1571,6 @@ function Chat ({ username, userId, token, onLogout, onE2EEVerified }) {
 
       loadingMoreRef.current = true
 
-      console.log(currentRoomData)
       try {
         const response = await getMessages(
           currentRoomData.name,
@@ -1799,20 +1806,10 @@ function Chat ({ username, userId, token, onLogout, onE2EEVerified }) {
 
   const handleSendMedia = async file => {
     try {
-      const isImage = file.type.startsWith('image/')
-      const isVideo = file.type.startsWith('video/')
-
       // Generate thumbnail before encryption
       console.debug('📸 Generating thumbnail...')
-      let thumbnailBlob = null
-
-      if (isImage) {
-        const { generateImageThumbnail } = await import('../utils/imageUtils')
-        thumbnailBlob = await generateImageThumbnail(file, 300)
-      } else if (isVideo) {
-        const { generateVideoThumbnail } = await import('../utils/imageUtils')
-        thumbnailBlob = await generateVideoThumbnail(file, 300, 1)
-      }
+      const [thumbnailBlob, file_metadata] =
+        await generateThumbnailAndGetMetadata(file, mediaTypes, 300, 1)
 
       // Encrypt media file before upload
       console.debug('🔐 Encrypting media file...')
@@ -1855,18 +1852,19 @@ function Chat ({ username, userId, token, onLogout, onE2EEVerified }) {
 
       if (socket) {
         socket.emit('send_message', {
-          content: `${
-            response.data.media_type === 'image' ? 'Image' : 'Video'
-          }`,
-          user_id: userId,
-          room: currentRoom,
-          message_type: response.data.media_type,
-          media_url: response.data.media_url,
-          media_thumbnail_url: response.data.thumbnail_url,
-          media_width: response.data.width,
-          media_height: response.data.height,
-          media_size: response.data.size,
-          media_filename: response.data.filename
+          ...{
+            content: response.data.media_type,
+            user_id: userId,
+            room: currentRoom,
+            message_type: response.data.media_type,
+            media_url: response.data.media_url,
+            media_thumbnail_url: response.data.thumbnail_url,
+            // media_width: response.data.width,
+            // media_height: response.data.height,
+            media_size: response.data.size,
+            media_filename: response.data.filename
+          },
+          ...file_metadata
         })
       }
       console.debug('✅ Media file and thumbnail encrypted and sent')

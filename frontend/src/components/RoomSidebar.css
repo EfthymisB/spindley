@@ -371,7 +371,7 @@
 
 .media-item:hover {
   border-color: var(--accent-primary);
-  transform: scale(1.05);
+  transform: scale(1.025);
   box-shadow: var(--shadow-md);
 }
 
@@ -441,7 +441,7 @@
 }
 
 .link-item:hover {
-  border-color: var(--border-strong);
+  border-color: var(--border-accent);
   cursor: pointer;
 }
 
@@ -526,8 +526,9 @@
 }
 
 .file-item:hover {
-  border-color: var(--border-strong);
+  border-color: var(--border-accent);
   background: var(--bg-hover);
+  cursor: pointer;
 }
 
 .file-icon {
@@ -573,7 +574,7 @@
   border: 1px solid var(--border-strong);
   border-radius: var(--radius-md);
   color: var(--text-primary);
-  cursor: pointer;
+  cursor: copy;
   padding: var(--spacing-sm);
   display: flex;
   align-items: center;
@@ -647,4 +648,46 @@
   .media-grid {
     grid-template-columns: repeat(2, 1fr);
   }
+}
+
+/* ==========================================================================
+   FILE TYPE FILTERS
+   ========================================================================== */
+.file-type-filters {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--spacing-xs);
+  margin: var(--spacing-md) 0;
+  padding: var(--spacing-sm);
+  background: var(--bg-base);
+  border-radius: var(--radius-md);
+}
+
+.filter-btn {
+  padding: var(--spacing-xs) var(--spacing-sm);
+  background: var(--bg-elevated);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-sm);
+  color: var(--text-secondary);
+  font-size: var(--font-size-sm);
+  font-weight: 500;
+  cursor: pointer;
+  transition: all var(--transition-base);
+}
+
+.filter-btn:hover {
+  background: var(--bg-hover);
+  border-color: var(--border-strong);
+  color: var(--text-primary);
+}
+
+.filter-btn.active {
+  background: var(--button-primary);
+  border-color: var(--accent-primary);
+  color: white;
+}
+
+.filter-btn.active:hover {
+  background: var(--button-primary-hover);
+  border-color: var(--accent-hover);
 }

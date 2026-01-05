@@ -1,7 +1,21 @@
 import React, { useRef, useState, forwardRef, useImperativeHandle } from 'react'
 import { createPortal } from 'react-dom'
-import { Image, X, Upload } from 'lucide-react'
+import { Image, X, Upload, FileText } from 'lucide-react'
 import './MediaUpload.css'
+
+// Allowed MIME types for documents
+const ALLOWED_DOCUMENT_TYPES = [
+  'application/pdf',
+  'application/msword',
+  'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+  'application/vnd.ms-excel',
+  'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+  'text/plain',
+  'application/zip',
+  'application/x-zip-compressed',
+  'application/x-rar-compressed',
+  'application/vnd.rar'
+]
 
 const MediaUpload = forwardRef(({ onPreview, onSend, disabled }, ref) => {
   const [preview, setPreview] = useState(null)
@@ -23,9 +37,12 @@ const MediaUpload = forwardRef(({ onPreview, onSend, disabled }, ref) => {
     // Validate file type
     const isImage = selectedFile.type.startsWith('image/')
     const isVideo = selectedFile.type.startsWith('video/')
+    const isDocument = ALLOWED_DOCUMENT_TYPES.includes(selectedFile.type)
 
-    if (!isImage && !isVideo) {
-      alert('Please select an image or video file')
+    if (!isImage && !isVideo && !isDocument) {
+      alert(
+        'Unsupported file type. Allowed types: images, videos, PDFs, Word documents, Excel files, text files, and ZIP/RAR archives'
+      )
       return
     }
 
@@ -40,9 +57,13 @@ const MediaUpload = forwardRef(({ onPreview, onSend, disabled }, ref) => {
     // Create preview
     const reader = new FileReader()
     reader.onload = e => {
+      let fileType = 'image'
+      if (isVideo) fileType = 'video'
+      else if (isDocument) fileType = 'document'
+
       setPreview({
         url: e.target.result,
-        type: isImage ? 'image' : 'video',
+        type: fileType,
         name: selectedFile.name,
         size: selectedFile.size
       })
@@ -100,8 +121,13 @@ const MediaUpload = forwardRef(({ onPreview, onSend, disabled }, ref) => {
             <div className='media-preview'>
               {preview.type === 'image' ? (
                 <img src={preview.url} alt='Preview' />
-              ) : (
+              ) : preview.type === 'video' ? (
                 <video src={preview.url} controls />
+              ) : (
+                <div className='document-preview-upload'>
+                  <FileText size={64} />
+                  <p>{preview.name}</p>
+                </div>
               )}
             </div>
             <div className='media-preview-info'>
@@ -142,7 +168,7 @@ const MediaUpload = forwardRef(({ onPreview, onSend, disabled }, ref) => {
         <input
           ref={fileInputRef}
           type='file'
-          accept='image/*,video/*'
+          accept='image/*,video/*,.pdf,.doc,.docx,.xls,.xlsx,.txt,.zip,.rar'
           onChange={handleFileSelect}
           style={{ display: 'none' }}
         />
