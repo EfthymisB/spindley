@@ -63,9 +63,12 @@
 }
 
 /* Small avatar for user list */
-.user-avatar-medium,
+.user-avatar-tiny,
 .user-avatar-small,
-.user-avatar-tiny {
+.user-avatar-medium,
+.user-avatar-large,
+.user-avatar-xl,
+.user-avatar-xxl {
   width: 32px;
   height: 32px;
   border-radius: var(--radius-full);

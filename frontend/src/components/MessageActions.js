@@ -12,7 +12,8 @@ import {
   Pencil,
   PencilOff,
   Reply,
-  Trash2
+  Trash2,
+  MessageSquare
 } from 'lucide-react'
 import './MessageActions.css'
 import Utils from './Utils'
@@ -20,7 +21,7 @@ import Utils from './Utils'
 import { addMessageReaction, getMessageReactions } from '../services/api'
 
 const MessageActions = forwardRef(
-  ({ message, currentUserId, onEdit, onReply, onDelete }, ref) => {
+  ({ message, currentUserId, onEdit, onReply, onDelete, onStartThread }, ref) => {
     const [showActionsMenu, setShowActionsMenu] = useState(false)
     const [showReactionsMenu, setShowReactionsMenu] = useState(false)
     const [canEdit, setCanEdit] = useState(false)
@@ -215,6 +216,16 @@ const MessageActions = forwardRef(
             >
               <Reply size={14} /> Reply
             </button>
+            {!message.is_thread_parent && !message.thread_id && onStartThread && (
+              <button
+                onClick={() => {
+                  onStartThread(message)
+                  setShowActionsMenu(false)
+                }}
+              >
+                <MessageSquare size={14} /> Start Thread
+              </button>
+            )}
             {canEdit && (
               <button
                 onClick={() => {

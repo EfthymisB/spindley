@@ -100,6 +100,12 @@ class Message(Base):
     mentioned_user_ids = Column(Text, nullable=True)  # comma-separated user IDs
     reply_to_message_id = Column(Integer, ForeignKey("messages.id"), nullable=True)
 
+    # Thread support
+    thread_id = Column(Integer, nullable=True)  # ID of the parent message that started this thread
+    is_thread_parent = Column(Boolean, default=False)  # True if this message has a thread
+    thread_reply_count = Column(Integer, default=0)  # Number of replies in the thread
+    thread_last_reply_at = Column(DateTime(timezone=True), nullable=True)  # When the last reply was sent
+
     # Edit tracking
     edited_at = Column(DateTime(timezone=True), nullable=True)
     is_edited = Column(Boolean, default=False)

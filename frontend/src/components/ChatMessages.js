@@ -27,6 +27,8 @@ const ChatMessages = React.memo(
     onEditMessage,
     onReplyToMessage,
     onDeleteMessage,
+    onStartThread,
+    onOpenThread,
     onScroll,
     messagesEndRef,
     messagesContainerRef
@@ -34,6 +36,9 @@ const ChatMessages = React.memo(
     const currentRoomTyping = (typingUsers[currentRoom] || []).filter(
       u => u !== username
     )
+
+    // Filter out thread messages (messages with thread_id) from main chat
+    const mainChatMessages = messages.filter(msg => !msg.thread_id)
 
     // Note: Scroll handler is managed by parent Chat component, not here
     // to avoid duplicate listeners on the same container
@@ -67,25 +72,25 @@ const ChatMessages = React.memo(
           </div>
         )}
 
-        {!hasMoreMessages && messages.length > 0 && (
+        {!hasMoreMessages && mainChatMessages.length > 0 && (
           <div className='no-more-messages'>
             <MessageCircle size={20} style={{ verticalAlign: 'middle' }} />
             <em> Beginning of conversation</em>
           </div>
         )}
 
-        {messages.length === 0 ? (
+        {mainChatMessages.length === 0 ? (
           <div className='no-messages'>
             <MessageCircleOff size={20} />
             <div> No messages yet. Start the conversation!</div>
           </div>
         ) : (
-          messages.map((msg, i) => (
+          mainChatMessages.map((msg, i) => (
             <ChatMessageItem
               key={msg.id || i}
               msg={msg}
               index={i}
-              messages={messages}
+              messages={mainChatMessages}
               currentRoomData={currentRoomData}
               userId={userId}
               username={username}
@@ -94,6 +99,8 @@ const ChatMessages = React.memo(
               onEdit={onEditMessage}
               onReply={onReplyToMessage}
               onDelete={onDeleteMessage}
+              onStartThread={onStartThread}
+              onOpenThread={onOpenThread}
             />
           ))
         )}

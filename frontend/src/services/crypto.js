@@ -39,11 +39,11 @@ export class DecryptedMessageCache {
   set (message, decryptedContent) {
     const size = this.estimateSize(decryptedContent)
 
-    if (!this.cache.has(message.room)) {
-      this.cache.set(message.room, new Map())
+    if (!this.cache.has(message.room.name)) {
+      this.cache.set(message.room.name, new Map())
     }
 
-    const chatCache = this.cache.get(message.room)
+    const chatCache = this.cache.get(message.room.name)
 
     // If overwriting, adjust size
     if (chatCache.has(message.id)) {
@@ -79,7 +79,7 @@ export class DecryptedMessageCache {
   }
 
   get (message) {
-    const chatCache = this.cache.get(message.room)
+    const chatCache = this.cache.get(message.room.name)
     if (!chatCache) return null
 
     const entry = chatCache.get(message.id)
@@ -93,7 +93,7 @@ export class DecryptedMessageCache {
   }
 
   invalidateMessage (message) {
-    const chatCache = this.cache.get(message.room)
+    const chatCache = this.cache.get(message.room.name)
     if (!chatCache) return
 
     const entry = chatCache.get(message.id)
@@ -402,7 +402,7 @@ class CryptoService {
     ignoreCache = false
   ) {
     if (!groupKey) {
-      groupKey = this.groupKeys[message.room]
+      groupKey = this.groupKeys[message.room.name]
       if (!groupKey) {
         console.warn('Group key not found for room')
         return '[Encrypted]'
@@ -446,7 +446,7 @@ class CryptoService {
       decryptedText = decoder.decode(decrypted)
     } catch (error) {
       // Current key failed, try historical keys (for messages encrypted with old keys)
-      const keyHistory = this.groupKeyHistory[message.room] || []
+      const keyHistory = this.groupKeyHistory[message.room.name] || []
 
       for (let i = keyHistory.length - 1; i >= 0; i--) {
         try {
@@ -484,9 +484,9 @@ class CryptoService {
       return []
     }
     // assume all messages are from the same room
-    const groupKey = this.groupKeys[messages[0].room]
+    const groupKey = this.groupKeys[messages[0].room.name]
     if (!groupKey) {
-      console.error('Group key not found for room:', messages[0].room)
+      console.error('Group key not found for room:', messages[0].room.name)
       return messages.map(message => {
         if (message.message_type !== 'text') return message
         return { ...message, content: '[Encrypted]' }

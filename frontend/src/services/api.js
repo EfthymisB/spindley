@@ -245,4 +245,22 @@ export const getMessageReactions = messageId => {
   return api.get(`/messages/${messageId}/reactions`)
 }
 
+// Thread endpoints
+export const createThread = (messageId, firstReply = '') => {
+  return api.post('/threads/create', {
+    message_id: messageId,
+    first_reply: firstReply
+  })
+}
+
+export const getThreadMessages = (messageId, limit = 50, before = null) => {
+  const params = { limit }
+  if (before) params.before = before
+  return api.get(`/threads/${messageId}/messages`, { params })
+}
+
+export const getRoomThreads = roomName => {
+  return api.get(`/rooms/${roomName}/threads`)
+}
+
 export default api

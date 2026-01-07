@@ -47,7 +47,8 @@ import {
   getUserPublicKey,
   getRoomKeys,
   updateRoomKeys,
-  getRoomMembers
+  getRoomMembers,
+  createThread
 } from '../services/api'
 
 import './Chat.css'
@@ -73,6 +74,7 @@ import Utils from './Utils'
 import VoiceCall from './VoiceCall'
 import WelcomePage from './WelcomePage'
 import RoomSidebar from './RoomSidebar'
+import ThreadView from './ThreadView'
 
 const MESSAGES_CHUNK_SIZE = 50
 
@@ -116,6 +118,8 @@ function Chat ({ username, userId, token, onLogout, onE2EEVerified }) {
   const [showKeyWarning, setShowKeyWarning] = useState(false)
   const [showE2EESetup, setShowE2EESetup] = useState(false)
   const [e2eeSetupAttempt, setE2eeSetupAttempt] = useState(0)
+  const [activeThread, setActiveThread] = useState(null)
+  const [threads, setThreads] = useState({})
 
   const loadingMoreRef = useRef(false) // Synchronous flag to prevent race conditions
   const scrollTimeoutRef = useRef(null)
@@ -1040,74 +1044,78 @@ function Chat ({ username, userId, token, onLogout, onE2EEVerified }) {
 
     const handleNewMessage = async data => {
       console.debug('📨 New message')
-      if (data.room === currentRoom) {
-        // Decrypt message before displaying
+      if (data.room.name === currentRoom) {
+        // Skip thread messages from main chat - they should only appear in ThreadView
+        // But don't return early, we still need to handle other side effects
+        if (!data.thread_id) {
+          // Decrypt message before displaying
 
-        let possiblyDecryptedMessage = { ...data }
+          let possiblyDecryptedMessage = { ...data }
 
-        // Only decrypt if NOT our own message AND it's a text message
-        if (data.sender_id !== userId && data.message_type === 'text') {
-          possiblyDecryptedMessage = await cryptoService.decryptGroupMessage(
-            data
-          )
-        }
-
-        setMessages(prev => {
-          // Check if this is an optimistic update being confirmed
-          if (data.client_message_id) {
-            // Replace temporary message with real one from server
-            const hasTemp = prev.some(
-              msg => msg.client_message_id === data.client_message_id
+          // Only decrypt if NOT our own message AND it's a text message
+          if (data.sender_id !== userId && data.message_type === 'text') {
+            possiblyDecryptedMessage = await cryptoService.decryptGroupMessage(
+              data
             )
-            if (hasTemp) {
-              return prev.map(msg => {
-                if (msg.client_message_id !== data.client_message_id) {
-                  return msg
-                }
-                return {
-                  ...data,
-                  content: msg.content,
-                  reply_to: msg.reply_to,
-                  status: 'sent'
-                }
-              })
+          }
+
+          setMessages(prev => {
+            // Check if this is an optimistic update being confirmed
+            if (data.client_message_id) {
+              // Replace temporary message with real one from server
+              const hasTemp = prev.some(
+                msg => msg.client_message_id === data.client_message_id
+              )
+              if (hasTemp) {
+                return prev.map(msg => {
+                  if (msg.client_message_id !== data.client_message_id) {
+                    return msg
+                  }
+                  return {
+                    ...data,
+                    content: msg.content,
+                    reply_to: msg.reply_to,
+                    status: 'sent'
+                  }
+                })
+              }
+            }
+
+            // Check if we already have this message (avoid duplicates)
+            if (prev.some(msg => msg.id === data.id)) {
+              return prev
+            }
+
+            // Add new message with delivered status (if not from us)
+            return [
+              ...prev,
+              {
+                ...possiblyDecryptedMessage,
+                status: data.sender_id === userId ? 'sent' : 'delivered'
+              }
+            ]
+          })
+
+          // Mark as read if we're viewing this room and it's focused
+          if (data.sender_id !== userId && document.hasFocus()) {
+            setTimeout(() => {
+              markMessagesAsRead([data.id])
+            }, 1000) // Mark as read after 1 second
+          } else {
+            // Just mark room as read (updates unread count)
+            markRoomAsRead(currentRoom).catch(err =>
+              console.error('Failed to mark as read:', err)
+            )
+          }
+
+          const isMentioned = data.mentioned_user_ids?.includes(userId)
+
+          if (data.sender_id !== userId && !document.hasFocus()) {
+            if (isMentioned || !currentRoomMuted) {
+              playNotificationSound()
             }
           }
-
-          // Check if we already have this message (avoid duplicates)
-          if (prev.some(msg => msg.id === data.id)) {
-            return prev
-          }
-
-          // Add new message with delivered status (if not from us)
-          return [
-            ...prev,
-            {
-              ...possiblyDecryptedMessage,
-              status: data.sender_id === userId ? 'sent' : 'delivered'
-            }
-          ]
-        })
-
-        // Mark as read if we're viewing this room and it's focused
-        if (data.sender_id !== userId && document.hasFocus()) {
-          setTimeout(() => {
-            markMessagesAsRead([data.id])
-          }, 1000) // Mark as read after 1 second
-        } else {
-          // Just mark room as read (updates unread count)
-          markRoomAsRead(currentRoom).catch(err =>
-            console.error('Failed to mark as read:', err)
-          )
-        }
-
-        const isMentioned = data.mentioned_user_ids?.includes(userId)
-
-        if (data.sender_id !== userId && !document.hasFocus()) {
-          if (isMentioned || !currentRoomMuted) {
-            playNotificationSound()
-          }
-        }
+        } // End of !data.thread_id check
       } else {
         // Message in a different room
         if (data.sender_id !== userId) {
@@ -1130,10 +1138,10 @@ function Chat ({ username, userId, token, onLogout, onE2EEVerified }) {
 
       // Clear typing indicator for the sender
       setTypingUsers(prev => {
-        const roomTyping = prev[data.room] || []
+        const roomTyping = prev[data.room.name] || []
         return {
           ...prev,
-          [data.room]: roomTyping.filter(u => u !== data.username)
+          [data.room.name]: roomTyping.filter(u => u !== data.username)
         }
       })
 
@@ -1433,7 +1441,7 @@ function Chat ({ username, userId, token, onLogout, onE2EEVerified }) {
 
     const handleMessageEdited = async data => {
       // Update message in state if it's in current room
-      if (data.room === currentRoom) {
+      if (data.room.name === currentRoom) {
         let decrypted_message = await cryptoService.decryptGroupMessage(data, {
           ignoreCache: true
         })
@@ -1486,7 +1494,7 @@ function Chat ({ username, userId, token, onLogout, onE2EEVerified }) {
       console.debug('Message deleted')
 
       // Update message in state if it's in current room
-      if (data.room === currentRoom) {
+      if (data.room.name === currentRoom) {
         setMessages(prev =>
           prev.map(msg =>
             msg.id === data.message_id
@@ -1517,6 +1525,77 @@ function Chat ({ username, userId, token, onLogout, onE2EEVerified }) {
 
     return () => {
       socket.off('message_deleted', handleMessageDeleted)
+    }
+  }, [socket, currentRoom])
+
+  // Listen for thread created events
+  useEffect(() => {
+    if (!socket) return
+
+    const handleThreadCreated = data => {
+      console.debug('Thread created')
+
+      // Update message in state to mark as thread parent
+      if (data.room.name === currentRoom) {
+        setMessages(prev =>
+          prev.map(msg =>
+            msg.id === data.message_id
+              ? {
+                  ...msg,
+                  is_thread_parent: true,
+                  thread_reply_count: 0,
+                  thread_last_reply_at: null
+                }
+              : msg
+          )
+        )
+      }
+
+      // Update threads list for the room
+      setThreads(prev => ({
+        ...prev,
+        [data.room.name]: [
+          ...(prev[data.room.name] || []),
+          {
+            id: data.message_id,
+            room: data.room.name
+          }
+        ]
+      }))
+    }
+
+    socket.on('thread_created', handleThreadCreated)
+
+    return () => {
+      socket.off('thread_created', handleThreadCreated)
+    }
+  }, [socket, currentRoom])
+
+  // Update thread reply counts when messages are sent to threads
+  useEffect(() => {
+    if (!socket) return
+
+    const handleThreadMessageUpdate = data => {
+      // Update parent message reply count if this is a thread message
+      if (data.thread_id && data.room.name === currentRoom) {
+        setMessages(prev =>
+          prev.map(msg =>
+            msg.id === data.thread_id
+              ? {
+                  ...msg,
+                  thread_reply_count: (msg.thread_reply_count || 0) + 1,
+                  thread_last_reply_at: data.timestamp
+                }
+              : msg
+          )
+        )
+      }
+    }
+
+    socket.on('new_message', handleThreadMessageUpdate)
+
+    return () => {
+      socket.off('new_message', handleThreadMessageUpdate)
     }
   }, [socket, currentRoom])
 
@@ -2034,6 +2113,36 @@ function Chat ({ username, userId, token, onLogout, onE2EEVerified }) {
     }, 0)
   }
 
+  const handleStartThread = async message => {
+    try {
+      await createThread(message.id, '')
+      setActiveThread(message)
+      setToast({
+        message: 'Thread created',
+        type: 'success'
+      })
+    } catch (err) {
+      console.error('Failed to create thread:', err)
+      setToast({
+        message: err.response?.data?.detail || 'Failed to create thread',
+        type: 'error'
+      })
+    }
+  }
+
+  const handleOpenThread = async message => {
+    if (currentRoom !== message.room.name) {
+      const messageRoom = rooms.find(room => room.name === message.room.name)
+      handleRoomChangeMobile(messageRoom)
+    }
+    const decryptedMessage = await cryptoService.decryptGroupMessage(message)
+    setActiveThread(decryptedMessage)
+  }
+
+  const handleCloseThread = () => {
+    setActiveThread(null)
+  }
+
   const cancelEdit = () => {
     setEditingMessage(null)
     setInputMessage('')
@@ -2215,6 +2324,7 @@ function Chat ({ username, userId, token, onLogout, onE2EEVerified }) {
               onRoomsLoaded={setRooms}
               rooms={filteredRooms}
               users={allUsers}
+              onThreadClick={handleOpenThread}
             />
           </div>
         ) : null}
@@ -2513,6 +2623,8 @@ function Chat ({ username, userId, token, onLogout, onE2EEVerified }) {
               onEditMessage={handleEditMessage}
               onReplyToMessage={handleReplyToMessage}
               onDeleteMessage={handleDeleteMessage}
+              onStartThread={handleStartThread}
+              onOpenThread={handleOpenThread}
               onScroll={handleScrollEvent}
               messagesEndRef={messagesEndRef}
               messagesContainerRef={messagesContainerRef}
@@ -2589,6 +2701,18 @@ function Chat ({ username, userId, token, onLogout, onE2EEVerified }) {
           onLoadMoreMessages={loadMessages}
           currentRoom={currentRoom}
           allUsers={allUsers}
+        />
+      )}
+      {activeThread && (
+        <ThreadView
+          parentMessage={activeThread}
+          currentRoom={currentRoom}
+          currentRoomData={currentRoomData}
+          userId={userId}
+          username={username}
+          allUsers={allUsers}
+          socket={socket}
+          onClose={handleCloseThread}
         />
       )}
     </div>

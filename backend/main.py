@@ -333,6 +333,11 @@ class MarkAsRead(BaseModel):
     message_ids: list[int]
 
 
+class ThreadCreate(BaseModel):
+    message_id: int  # The message to start a thread from
+    first_reply: str  # The first reply in the thread (optional initial message)
+
+
 class UpdateRoomSettings(BaseModel):
     slow_mode_enabled: bool | None = None
     slow_mode_interval: int | None = None
@@ -731,7 +736,12 @@ async def update_room_keys(
             "content": system_message.content,
             "timestamp": system_message.timestamp.isoformat(),
             "sender_id": current_user.id,
-            "room": room_name,
+            "room": {
+                "name": room.name,
+                "display_name": room.display_name or room.name,
+                "room_type": room.room_type,
+                "avatar_url": room.avatar_url,
+            },
             "message_type": "system.room_keys_rotated",
             "is_edited": False,
             "edited_at": None,
@@ -905,7 +915,16 @@ async def get_rooms(
                 "last_message": {
                     "id": last_message.id if last_message else None,
                     "content": last_message.content if last_message else None,
-                    "room": last_message.room if last_message else None,
+                    "room": (
+                        {
+                            "name": room.name,
+                            "display_name": room.display_name or room.name,
+                            "room_type": room.room_type,
+                            "avatar_url": room.avatar_url,
+                        }
+                        if last_message
+                        else None
+                    ),
                     "message_type": last_message.message_type if last_message else None,
                     "type": last_message.message_type if last_message else None,
                     "time": (
@@ -1136,7 +1155,12 @@ async def add_user_to_room(
             "content": system_message.content,
             "timestamp": system_message.timestamp.isoformat(),
             "sender_id": current_user.id,
-            "room": data.room_name,
+            "room": {
+                "name": room.name,
+                "display_name": room.display_name or room.name,
+                "room_type": room.room_type,
+                "avatar_url": room.avatar_url,
+            },
             "message_type": "system.member_added",
             "is_edited": False,
             "edited_at": None,
@@ -1251,7 +1275,12 @@ async def remove_user_from_room(
             "content": system_message.content,
             "timestamp": system_message.timestamp.isoformat(),
             "sender_id": current_user.id,
-            "room": data.room_name,
+            "room": {
+                "name": room.name,
+                "display_name": room.display_name or room.name,
+                "room_type": room.room_type,
+                "avatar_url": room.avatar_url,
+            },
             "message_type": "system.member_removed",
             "is_edited": False,
             "edited_at": None,
@@ -1351,7 +1380,12 @@ async def leave_room(
             "content": system_message.content,
             "timestamp": system_message.timestamp.isoformat(),
             "sender_id": current_user.id,
-            "room": room_name,
+            "room": {
+                "name": room.name,
+                "display_name": room.display_name or room.name,
+                "room_type": room.room_type,
+                "avatar_url": room.avatar_url,
+            },
             "message_type": "system.member_left",
             "is_edited": False,
             "edited_at": None,
@@ -1626,7 +1660,12 @@ async def upload_room_avatar(
             "sender_id": current_user.id,
             "sender_username": current_user.username,
             "timestamp": system_message.timestamp.isoformat(),
-            "room": room_name,
+            "room": {
+                "name": room.name,
+                "display_name": room.display_name or room.name,
+                "room_type": room.room_type,
+                "avatar_url": room.avatar_url,
+            },
             "message_type": "system.avatar_changed",
             "is_edited": False,
             "status": "sent",
@@ -1870,7 +1909,12 @@ async def update_room_display_name(
             "sender_id": current_user.id,
             "sender_username": current_user.username,
             "timestamp": system_message.timestamp.isoformat(),
-            "room": room_name,
+            "room": {
+                "name": room.name,
+                "display_name": room.display_name or room.name,
+                "room_type": room.room_type,
+                "avatar_url": room.avatar_url,
+            },
             "message_type": "system.name_changed",
             "is_edited": False,
             "status": "sent",
@@ -2121,6 +2165,12 @@ async def get_messages(
     current_user: User = Depends(get_current_user),
     session: AsyncSession = Depends(get_session),
 ):
+
+    room_result = await session.execute(select(Room).where(Room.name == room))
+    _room = room_result.scalar_one_or_none()
+    if not _room:
+        raise FileNotFoundError(f"Room '{room}' not found")
+
     query = (
         select(Message)
         .options(
@@ -2162,7 +2212,12 @@ async def get_messages(
                 "sender_username": msg.sender.username,
                 "sender_avatar_url": msg.sender.avatar_url,
                 "timestamp": msg.timestamp.isoformat(),
-                "room": msg.room,
+                "room": {
+                    "name": _room.name,
+                    "display_name": _room.display_name or _room.name,
+                    "room_type": _room.room_type,
+                    "avatar_url": _room.avatar_url,
+                },
                 "message_type": msg.message_type,
                 "encryption_version": msg.encryption_version,
                 "voice_memo_url": msg.voice_memo_url,
@@ -2193,7 +2248,12 @@ async def get_messages(
                     {
                         "id": msg.reply_to.id,
                         "content": msg.reply_to.content,
-                        "room": msg.reply_to.room,
+                        "room": {
+                            "name": _room.name,
+                            "display_name": _room.display_name or _room.name,
+                            "room_type": _room.room_type,
+                            "avatar_url": _room.avatar_url,
+                        },
                         "sender_id": msg.reply_to.sender_id,
                         "sender_username": msg.reply_to.sender.username,
                         "sender_avatar_url": msg.reply_to.sender.avatar_url,
@@ -2208,6 +2268,14 @@ async def get_messages(
                         "media_filename": msg.reply_to.media_filename,
                     }
                     if msg.reply_to
+                    else None
+                ),
+                "thread_id": msg.thread_id,
+                "is_thread_parent": msg.is_thread_parent,
+                "thread_reply_count": msg.thread_reply_count,
+                "thread_last_reply_at": (
+                    msg.thread_last_reply_at.isoformat()
+                    if msg.thread_last_reply_at
                     else None
                 ),
                 "status": get_message_status(msg, current_user.id),
@@ -2853,6 +2921,7 @@ async def send_message(sid, data):
     media_filename = data.get("media_filename")
     mentioned_user_ids = data.get("mentioned_user_ids", [])
     reply_to_message_id = data.get("reply_to_message_id")
+    thread_id = data.get("thread_id")  # Thread support
     room_name = data.get("room", "general")
     client_message_id = data.get("client_message_id")
 
@@ -2877,6 +2946,18 @@ async def send_message(sid, data):
                     "message_type": reply_msg.message_type,
                 }
 
+        # If this is a thread message, update the parent thread
+        if thread_id:
+            thread_parent_result = await session.execute(
+                select(Message).where(Message.id == thread_id)
+            )
+            thread_parent = thread_parent_result.scalar_one_or_none()
+            if thread_parent:
+                thread_parent.thread_reply_count = (
+                    thread_parent.thread_reply_count or 0
+                ) + 1
+                thread_parent.thread_last_reply_at = datetime.now(timezone.utc)
+
         msg = Message(
             content=message_content,
             sender_id=user_data["user_id"],
@@ -2896,14 +2977,15 @@ async def send_message(sid, data):
                 ",".join(map(str, mentioned_user_ids)) if mentioned_user_ids else None
             ),
             reply_to_message_id=reply_to_message_id,
+            thread_id=thread_id,  # Thread support
         )
         session.add(msg)
         await session.commit()
         await session.refresh(msg)
         await session.refresh(msg, ["sender"])
 
-        room_result = await session.execute(select(Room).where(Room.name == room_name))
-        room = room_result.scalar_one_or_none()
+        # room_result = await session.execute(select(Room).where(Room.name == room_name))
+        # room = room_result.scalar_one_or_none()
 
         delivered_to_users = []  # Track who it was delivered to
         if room:
@@ -2952,7 +3034,12 @@ async def send_message(sid, data):
                 "content": message_content,
                 "timestamp": msg.timestamp.isoformat(),
                 "sender_id": user_data["user_id"],
-                "room": msg.room,
+                "room": {
+                    "name": room.name,
+                    "display_name": room.display_name or room.name,
+                    "room_type": room.room_type,
+                    "avatar_url": room.avatar_url,
+                },
                 "message_type": message_type,
                 "voice_memo_url": voice_memo_url,
                 "voice_memo_duration": voice_memo_duration,
@@ -2977,10 +3064,19 @@ async def send_message(sid, data):
                     if reply_to_data
                     else None
                 ),
+                "thread_id": msg.thread_id,
+                "is_thread_parent": msg.is_thread_parent,
+                "thread_reply_count": msg.thread_reply_count,
+                "thread_last_reply_at": (
+                    msg.thread_last_reply_at.isoformat()
+                    if msg.thread_last_reply_at
+                    else None
+                ),
                 "is_edited": False,
                 "edited_at": None,
                 "status": "sent",
                 "reactions": {},
+                "thread_id": thread_id,  # Thread support
             },
         )
 
@@ -3063,6 +3159,267 @@ async def delete_message(
         logger.error(f"❌ Failed to delete message: {e}")
         logger.exception(e)
         raise HTTPException(status_code=500, detail="Failed to delete message")
+
+
+# =============================================================================
+# THREAD ENDPOINTS
+# =============================================================================
+
+
+@api.post("/threads/create")
+@limiter.limit(RATE_LIMITS["create_room"])
+@handle_errors
+async def create_thread(
+    request: Request,
+    data: ThreadCreate,
+    current_user: User = Depends(get_current_user),
+    session: AsyncSession = Depends(get_session),
+):
+    """Start a thread from a message"""
+    # Get the parent message
+    parent_result = await session.execute(
+        select(Message).where(Message.id == data.message_id)
+    )
+    parent_message = parent_result.scalar_one_or_none()
+
+    if not parent_message:
+        raise FileNotFoundError(f"Message {data.message_id} not found")
+
+    # Check if user is a member of the room
+    room_result = await session.execute(
+        select(Room).where(Room.name == parent_message.room)
+    )
+    room = room_result.scalar_one_or_none()
+
+    if not room:
+        raise FileNotFoundError(f"Room '{parent_message.room}' not found")
+
+    member_check = await session.execute(
+        select(RoomMember).where(
+            and_(RoomMember.room_id == room.id, RoomMember.user_id == current_user.id)
+        )
+    )
+    if not member_check.scalar_one_or_none():
+        raise PermissionError("You must be a member of this room to create threads")
+
+    # Mark parent message as thread parent
+    parent_message.is_thread_parent = True
+    parent_message.thread_reply_count = 1 if data.first_reply else 0
+    parent_message.thread_last_reply_at = (
+        datetime.now(timezone.utc) if data.first_reply else None
+    )
+
+    await session.commit()
+
+    logger.info(
+        f"🧵 {current_user.username} started a thread on message {data.message_id}"
+    )
+
+    # Broadcast thread creation
+    await sio.emit(
+        "thread_created",
+        {
+            "message_id": parent_message.id,
+            "room": parent_message.room,
+            "thread_reply_count": parent_message.thread_reply_count,
+            "created_by": current_user.username,
+        },
+    )
+
+    return {
+        "message_id": parent_message.id,
+        "is_thread_parent": True,
+        "thread_reply_count": parent_message.thread_reply_count,
+    }
+
+
+@api.get("/threads/{message_id}/messages")
+@limiter.limit(RATE_LIMITS["read_messages"])
+@handle_errors
+async def get_thread_messages(
+    request: Request,
+    message_id: int,
+    limit: int = 50,
+    before: int = None,
+    current_user: User = Depends(get_current_user),
+    session: AsyncSession = Depends(get_session),
+):
+    """Get all messages in a thread"""
+    # Get the parent message
+    parent_result = await session.execute(
+        select(Message).where(Message.id == message_id)
+    )
+    parent_message = parent_result.scalar_one_or_none()
+
+    if not parent_message:
+        raise FileNotFoundError(f"Message {message_id} not found")
+
+    if not parent_message.is_thread_parent:
+        raise ValueError("This message does not have a thread")
+
+    # Check if user is a member of the room
+    room_result = await session.execute(
+        select(Room).where(Room.name == parent_message.room)
+    )
+    room = room_result.scalar_one_or_none()
+
+    if not room:
+        raise FileNotFoundError(f"Room '{parent_message.room}' not found")
+
+    member_check = await session.execute(
+        select(RoomMember).where(
+            and_(RoomMember.room_id == room.id, RoomMember.user_id == current_user.id)
+        )
+    )
+    if not member_check.scalar_one_or_none():
+        raise PermissionError("You must be a member of this room to view threads")
+
+    # Build query for thread messages
+    query = (
+        select(Message)
+        .options(selectinload(Message.sender), selectinload(Message.reply_to))
+        .where(Message.thread_id == message_id)
+        .order_by(Message.timestamp.asc())
+        .limit(limit)
+    )
+
+    if before:
+        query = query.where(Message.id < before)
+
+    result = await session.execute(query)
+    thread_messages = result.scalars().all()
+
+    # Format messages
+    formatted_messages = [
+        {
+            "id": msg.id,
+            "content": msg.content,
+            "sender_id": msg.sender_id,
+            "sender_username": msg.sender.username,
+            "sender_avatar_url": msg.sender.avatar_url,
+            "timestamp": msg.timestamp.isoformat(),
+            "message_type": msg.message_type,
+            "room": {
+                "name": room.name,
+                "display_name": room.display_name or room.name,
+                "room_type": room.room_type,
+                "avatar_url": room.avatar_url,
+            },
+            "thread_id": msg.thread_id,
+            "reply_to_message_id": msg.reply_to_message_id,
+            "reply_to": (
+                {
+                    "id": msg.reply_to.id,
+                    "content": msg.reply_to.content,
+                    "sender_username": msg.reply_to.sender.username,
+                }
+                if msg.reply_to
+                else None
+            ),
+            "mentioned_user_ids": (
+                list(
+                    map(
+                        int,
+                        (
+                            msg.mentioned_user_ids.split(",")
+                            if msg.mentioned_user_ids
+                            else []
+                        ),
+                    )
+                )
+            ),
+            "voice_memo_url": msg.voice_memo_url,
+            "voice_memo_duration": msg.voice_memo_duration,
+            "media_url": msg.media_url,
+            "media_thumbnail_url": msg.media_thumbnail_url,
+            "media_width": msg.media_width,
+            "media_height": msg.media_height,
+            "media_size": msg.media_size,
+            "media_filename": msg.media_filename,
+            "media_pages": msg.media_pages,
+            "edited_at": msg.edited_at.isoformat() if msg.edited_at else None,
+            "is_edited": msg.is_edited,
+        }
+        for msg in thread_messages
+    ]
+
+    return {
+        "messages": formatted_messages,
+        "parent_message": {
+            "id": parent_message.id,
+            "content": parent_message.content,
+            "sender_id": parent_message.sender_id,
+            "sender_username": parent_message.sender.username,
+            "timestamp": parent_message.timestamp.isoformat(),
+            "thread_reply_count": parent_message.thread_reply_count,
+        },
+    }
+
+
+@api.get("/rooms/{room_name}/threads")
+@limiter.limit(RATE_LIMITS["read_rooms"])
+@handle_errors
+async def get_room_threads(
+    request: Request,
+    room_name: str,
+    current_user: User = Depends(get_current_user),
+    session: AsyncSession = Depends(get_session),
+):
+    """Get all active threads in a room"""
+    # Get room
+    room_result = await session.execute(select(Room).where(Room.name == room_name))
+    room = room_result.scalar_one_or_none()
+
+    if not room:
+        raise FileNotFoundError(f"Room '{room_name}' not found")
+
+    # Check if user is a member
+    member_check = await session.execute(
+        select(RoomMember).where(
+            and_(RoomMember.room_id == room.id, RoomMember.user_id == current_user.id)
+        )
+    )
+    if not member_check.scalar_one_or_none():
+        raise PermissionError("You must be a member of this room to view threads")
+
+    # Get all thread parent messages
+    result = await session.execute(
+        select(Message)
+        .options(selectinload(Message.sender))
+        .where(and_(Message.room == room_name, Message.is_thread_parent == True))
+        .order_by(Message.thread_last_reply_at.desc())
+    )
+    threads = result.scalars().all()
+
+    # Format threads
+    formatted_threads = [
+        {
+            "id": thread.id,
+            "content": thread.content,
+            "sender_id": thread.sender_id,
+            "sender_username": thread.sender.username,
+            "sender_avatar_url": thread.sender.avatar_url,
+            "timestamp": thread.timestamp.isoformat(),
+            "thread_reply_count": thread.thread_reply_count,
+            "thread_last_reply_at": (
+                thread.thread_last_reply_at.isoformat()
+                if thread.thread_last_reply_at
+                else None
+            ),
+            "message_type": thread.message_type,
+            "media_url": thread.media_url,
+            "media_thumbnail_url": thread.media_thumbnail_url,
+            "room": {
+                "name": room.name,
+                "display_name": room.display_name or room.name,
+                "room_type": room.room_type,
+                "avatar_url": room.avatar_url,
+            },
+        }
+        for thread in threads
+    ]
+
+    return {"threads": formatted_threads}
 
 
 @sio.event
@@ -3222,7 +3579,12 @@ async def call_missed(sid, data):
                 "content": missed_call_msg.content,
                 "timestamp": missed_call_msg.timestamp.isoformat(),
                 "sender_id": from_user.id,
-                "room": dm_name,
+                "room": {
+                    "name": room.name,
+                    "display_name": room.display_name or room.name,
+                    "room_type": room.room_type,
+                    "avatar_url": room.avatar_url,
+                },
                 "message_type": "system.missed_call",
             },
         )

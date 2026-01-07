@@ -131,7 +131,7 @@ function RoomSidebar ({
 
       messages.forEach(msg => {
         // Only process messages that belong to the current room
-        if (msg.room !== currentRoom) {
+        if (msg.room.name !== currentRoom) {
           return
         }
 

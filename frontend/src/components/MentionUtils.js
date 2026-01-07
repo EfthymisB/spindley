@@ -35,7 +35,7 @@ function LinkRenderer (props) {
   )
 }
 
-export function ProcessContent ({ content, currentUser, mentionedUsers }) {
+export function ProcessContent ({ content, currentUser, mentionedUsers = [] }) {
   const parseEmojis = text => {
     return emoji.replace_emoticons(emoji.replace_colons(text))
   }
