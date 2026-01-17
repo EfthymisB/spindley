@@ -1,12 +1,15 @@
-import React, { useState, useEffect, useRef, useCallback } from 'react'
-import { X, MessageSquare, Send, Loader } from 'lucide-react'
-import { getThreadMessages } from '../services/api'
-import cryptoService from '../services/crypto'
-import ChatMessageItem from './ChatMessageItem'
-import Avatar from './Avatar'
-import ProcessContent from './MentionUtils'
+import React, { useState, useEffect, useRef } from 'react'
+import { X, MessageSquare, Loader } from 'lucide-react'
 import './ThreadView.css'
+
+import { getThreadMessages } from '../services/api'
+
+import Avatar from './Avatar'
 import ChatInput from './ChatInput'
+import ChatMessages from './ChatMessages'
+import ChatMessageItem from './ChatMessageItem'
+import cryptoService from '../services/crypto'
+import ProcessContent from './MentionUtils'
 
 function ThreadView ({
   parentMessage,
@@ -14,16 +17,16 @@ function ThreadView ({
   currentRoomData,
   userId,
   username,
+  userInfo,
   allUsers,
+  mediaTypes,
+  setToast,
   socket,
   onClose
 }) {
   const [threadMessages, setThreadMessages] = useState([])
   const [loading, setLoading] = useState(true)
-  const [inputMessage, setInputMessage] = useState('')
-  const [sending, setSending] = useState(false)
   const messagesEndRef = useRef(null)
-  const inputRef = useRef(null)
 
   // Scroll to bottom when new messages arrive
   const scrollToBottom = () => {
@@ -78,48 +81,6 @@ function ThreadView ({
       socket.off('new_message', handleNewMessage)
     }
   }, [socket, parentMessage?.id])
-
-  const handleSend = useCallback(
-    async e => {
-      e?.preventDefault()
-
-      if (!inputMessage.trim() || sending) return
-
-      const messageContent = inputMessage.trim()
-      setInputMessage('')
-      setSending(true)
-
-      try {
-        // Encrypt message
-        const encryptedContent = await cryptoService.encryptForGroup(
-          messageContent,
-          currentRoom
-        )
-
-        // Send via Socket.IO with thread_id
-        socket.emit('send_message', {
-          content: encryptedContent,
-          room: currentRoom,
-          message_type: 'text',
-          thread_id: parentMessage.id,
-          client_message_id: `temp_${Date.now()}`
-        })
-      } catch (err) {
-        console.error('Failed to send thread message:', err)
-        setInputMessage(messageContent) // Restore message on error
-      } finally {
-        setSending(false)
-      }
-    },
-    [inputMessage, sending, socket, currentRoom, parentMessage?.id]
-  )
-
-  const handleKeyPress = e => {
-    if (e.key === 'Enter' && !e.shiftKey) {
-      e.preventDefault()
-      handleSend()
-    }
-  }
 
   if (!parentMessage) return null
 
@@ -204,32 +165,39 @@ function ThreadView ({
         <div ref={messagesEndRef} />
       </div>
 
+      {/* <ChatMessages
+        messages={threadMessages}
+        loadingMoreRef={loadingMoreRef}
+        chatInputRef={chatInputRef}
+        hasMoreMessages={hasMoreMessages}
+        currentRoomData={currentRoomData}
+        userId={userId}
+        username={username}
+        allUsers={memoizedAllUsers}
+        lastReadMessageId={lastReadMessageId}
+        typingUsers={typingUsers}
+        currentRoom={currentRoom}
+        onStartThread={handleStartThread}
+        onOpenThread={handleOpenThread}
+        messagesEndRef={messagesEndRef}
+        messagesContainerRef={messagesContainerRef}
+        setToast={setToast}
+      /> */}
+
       {/* Thread Input */}
-      <div className='thread-input-container'>
-        <form onSubmit={handleSend} className='thread-input-form'>
-          <input
-            ref={inputRef}
-            type='text'
-            value={inputMessage}
-            onChange={e => setInputMessage(e.target.value)}
-            onKeyPress={handleKeyPress}
-            placeholder={`Reply to ${parentMessage.sender_username}...`}
-            className='thread-input'
-            disabled={sending}
-          />
-          <button
-            type='submit'
-            className='thread-send-btn'
-            disabled={!inputMessage.trim() || sending}
-          >
-            {sending ? (
-              <Loader size={18} className='spinning' />
-            ) : (
-              <Send size={18} />
-            )}
-          </button>
-        </form>
-      </div>
+      <ChatInput
+        currentRoom={currentRoom}
+        currentRoomData={currentRoomData}
+        socket={socket}
+        userId={userId}
+        username={username}
+        userInfo={userInfo}
+        allUsers={allUsers}
+        mediaTypes={mediaTypes}
+        setToast={setToast}
+        messagesEndRef={messagesEndRef}
+        threadId={parentMessage.id}
+      />
     </div>
   )
 }

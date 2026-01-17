@@ -524,6 +524,7 @@
 
 .thread-time {
   opacity: 0.8;
+  margin-left: auto;
 }
 
 @media (min-width: 481px) and (max-width: 768px) {

@@ -32,9 +32,9 @@ const ChatMessageItem = React.memo(
     lastReadMessageId,
     onEdit,
     onReply,
-    onDelete,
     onStartThread,
-    onOpenThread
+    onOpenThread,
+    setToast
   }) => {
     const messageActionsRef = useRef(null)
 
@@ -209,7 +209,7 @@ const ChatMessageItem = React.memo(
                 {/* Message content rendering */}
                 {msg.message_type === 'deleted' ? (
                   <div className='deleted-message-content'>
-                    <em>This message was deleted</em>
+                    <span>This message was deleted</span>
                   </div>
                 ) : Utils.isSystemMessage(msg) ? (
                   <div
@@ -321,8 +321,8 @@ const ChatMessageItem = React.memo(
                 currentUserId={userId}
                 onEdit={onEdit}
                 onReply={onReply}
-                onDelete={onDelete}
                 onStartThread={onStartThread}
+                setToast={setToast}
               />
             )}
             <span className='message-timestamp'>
@@ -344,7 +344,8 @@ const ChatMessageItem = React.memo(
       prevProps.msg.status === nextProps.msg.status &&
       prevProps.msg.is_edited === nextProps.msg.is_edited &&
       prevProps.msg.reactions === nextProps.msg.reactions &&
-      prevProps.index === nextProps.index
+      prevProps.index === nextProps.index &&
+      prevProps.index !== prevProps.messages.length - 1 // Always re-render if it's the second to last message
     )
   }
 )

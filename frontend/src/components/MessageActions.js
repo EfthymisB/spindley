@@ -2,9 +2,11 @@ import React, {
   useState,
   useEffect,
   useRef,
+  useCallback,
   useImperativeHandle,
   forwardRef
 } from 'react'
+
 import {
   Clock,
   SmilePlus,
@@ -15,17 +17,27 @@ import {
   Trash2,
   MessageSquare
 } from 'lucide-react'
+
+import { deleteMessage } from '../services/api'
+
 import './MessageActions.css'
+
+import ConfirmModal from './ConfirmModal'
 import Utils from './Utils'
 
 import { addMessageReaction, getMessageReactions } from '../services/api'
 
 const MessageActions = forwardRef(
-  ({ message, currentUserId, onEdit, onReply, onDelete, onStartThread }, ref) => {
+  (
+    { message, currentUserId, onEdit, onReply, onStartThread, setToast },
+    ref
+  ) => {
     const [showActionsMenu, setShowActionsMenu] = useState(false)
     const [showReactionsMenu, setShowReactionsMenu] = useState(false)
     const [canEdit, setCanEdit] = useState(false)
     const [timeRemaining, setTimeRemaining] = useState(null)
+    const [showDeleteConfirm, setShowDeleteConfirm] = useState(false)
+
     const wrapperRef = useRef(null)
     const hoverTimeoutRef = useRef(null)
 
@@ -132,6 +144,19 @@ const MessageActions = forwardRef(
         hoverTimeoutRef.current = null
       }
     }
+
+    const handleDeleteMessage = useCallback(async () => {
+      try {
+        await deleteMessage(message.id)
+      } catch (err) {
+        console.error('Failed to delete message:', err)
+
+        setToast({
+          message: err.response?.data?.detail || 'Failed to delete message',
+          type: 'error'
+        })
+      }
+    }, [message.id, setToast])
 
     // Expose closeMenus method to parent via ref
     useImperativeHandle(ref, () => ({
@@ -249,8 +274,9 @@ const MessageActions = forwardRef(
 
             {canDelete && (
               <button
-                onClick={() => {
-                  onDelete(message)
+                onClick={e => {
+                  e.stopPropagation()
+                  setShowDeleteConfirm(true)
                   setShowActionsMenu(false)
                 }}
                 className='delete-button'
@@ -283,6 +309,23 @@ const MessageActions = forwardRef(
               ))}
             </div>
           </div>
+        )}
+
+        {showDeleteConfirm && (
+          <ConfirmModal
+            title='Delete Message?'
+            message='Are you sure you want to DELETE this message? This is permanent and cannot be reversed!'
+            confirmText='Yes, permanently Delete'
+            cancelText='Cancel'
+            onConfirm={() => {
+              handleDeleteMessage()
+              setShowDeleteConfirm(false)
+            }}
+            onCancel={() => {
+              setShowDeleteConfirm(false)
+            }}
+            variant='danger'
+          />
         )}
       </div>
     )

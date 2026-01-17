@@ -1,5 +1,6 @@
 import React, { useRef, useState, useEffect } from 'react'
 import { Camera, X, ZoomIn, ZoomOut } from 'lucide-react'
+import { getFullMediaUrl } from '../config'
 import './AvatarUpload.css'
 
 function AvatarUpload ({ currentAvatarUrl, username, onUpload, setToast }) {
@@ -288,10 +289,6 @@ function AvatarUpload ({ currentAvatarUrl, username, onUpload, setToast }) {
     setImageSrc(null)
   }
 
-  // Determine which avatar to display
-  const isDevelopment = window.location.hostname === 'localhost'
-  const apiBaseUrl = isDevelopment ? 'http://localhost:8000' : ''
-
   return (
     <>
       <div className='avatar-upload-container'>
@@ -301,7 +298,7 @@ function AvatarUpload ({ currentAvatarUrl, username, onUpload, setToast }) {
         >
           {currentAvatarUrl ? (
             <img
-              src={`${apiBaseUrl}${currentAvatarUrl}`}
+              src={getFullMediaUrl(currentAvatarUrl)}
               alt={username || 'User avatar'}
               className='avatar-image'
               onError={e => {

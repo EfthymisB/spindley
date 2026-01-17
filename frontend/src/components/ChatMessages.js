@@ -1,15 +1,19 @@
-import React, { useEffect } from 'react'
+import React, { useEffect, useState } from 'react'
 import {
   LoaderCircle,
   MessageCircle,
   MessageCircleOff,
   Upload
 } from 'lucide-react'
+
+import { getMediaTypes } from '../services/api'
+
 import ChatMessageItem from './ChatMessageItem'
 
 const ChatMessages = React.memo(
   ({
     messages,
+    chatInputRef,
     loadingMoreRef,
     hasMoreMessages,
     currentRoomData,
@@ -17,22 +21,19 @@ const ChatMessages = React.memo(
     username,
     allUsers,
     lastReadMessageId,
-    typingUsers,
+    // typingUsers,
     currentRoom,
-    dragActive,
-    onDragEnter,
-    onDragLeave,
-    onDragOver,
-    onDrop,
-    onEditMessage,
-    onReplyToMessage,
-    onDeleteMessage,
     onStartThread,
     onOpenThread,
-    onScroll,
     messagesEndRef,
-    messagesContainerRef
+    messagesContainerRef,
+    socket,
+    setToast
   }) => {
+    const [typingUsers, setTypingUsers] = useState({})
+    const [dragActive, setDragActive] = useState(false)
+    const [mediaTypes, setMediaTypes] = useState([])
+
     const currentRoomTyping = (typingUsers[currentRoom] || []).filter(
       u => u !== username
     )
@@ -40,71 +41,161 @@ const ChatMessages = React.memo(
     // Filter out thread messages (messages with thread_id) from main chat
     const mainChatMessages = messages.filter(msg => !msg.thread_id)
 
-    // Note: Scroll handler is managed by parent Chat component, not here
-    // to avoid duplicate listeners on the same container
+    useEffect(() => {
+      const initialise_data = async () => {
+        const mediaTypes = await getMediaTypes()
+        setMediaTypes(mediaTypes.data.env)
+      }
+
+      if (!socket) return
+
+      socket.on('user_typing', data => {
+        const { room, username: typingUsername, is_typing } = data
+
+        setTypingUsers(prev => {
+          const roomTyping = prev[room] || []
+
+          if (is_typing) {
+            if (!roomTyping.includes(typingUsername)) {
+              return { ...prev, [room]: [...roomTyping, typingUsername] }
+            }
+          } else {
+            return {
+              ...prev,
+              [room]: roomTyping.filter(u => u !== typingUsername)
+            }
+          }
+
+          return prev
+        })
+      })
+
+      initialise_data()
+
+      return () => {
+        socket.off('user_typing')
+      }
+    }, [])
+
+    const handleDrag = e => {
+      e.preventDefault()
+      e.stopPropagation()
+
+      if (e.type === 'dragenter' || e.type === 'dragover') {
+        setDragActive(true)
+      } else if (e.type === 'dragleave') {
+        setDragActive(false)
+      }
+    }
+
+    const handleDrop = async e => {
+      e.preventDefault()
+      e.stopPropagation()
+      setDragActive(false)
+
+      if (!currentRoom) return
+
+      const files = e.dataTransfer?.files
+      if (!files || files.length === 0) return
+
+      // Handle multiple files
+      for (let i = 0; i < files.length; i++) {
+        const file = files[i]
+
+        if (
+          (mediaTypes.image_types.includes(file.type) ||
+            mediaTypes.video_types.includes(file.type) ||
+            mediaTypes.document_types.includes(file.type)) &&
+          chatInputRef.current
+        ) {
+          chatInputRef.current.setShowInputActions(true)
+          console.debug('🖼️ File dropped')
+          chatInputRef.current.mediaUploadRef.current.showPreview(file)
+        }
+      }
+    }
+
+    const handleEditMessage = message => {
+      if (chatInputRef.current) {
+        chatInputRef.current.setEditingMessage(message)
+        chatInputRef.current.setInputMessage(message.content)
+        chatInputRef.current.focusInput()
+      }
+    }
+
+    const handleReplyToMessage = message => {
+      if (chatInputRef.current) {
+        chatInputRef.current.setReplyingTo(message)
+        chatInputRef.current.focusInput()
+      }
+    }
 
     return (
-      <div
-        className={`messages ${dragActive ? 'drag-active' : ''}`}
-        ref={messagesContainerRef}
-        onDragEnter={onDragEnter}
-        onDragLeave={onDragLeave}
-        onDragOver={onDragOver}
-        onDrop={onDrop}
-      >
-        {/* Drag and Drop overlay */}
-        {dragActive && (
-          <div className='drag-overlay'>
-            <div className='drag-overlay-content'>
-              <Upload size={48} />
-              <p>Drop images or videos here</p>
+      <>
+        <div
+          className={`messages ${dragActive ? 'drag-active' : ''}`}
+          ref={messagesContainerRef}
+          onDragEnter={handleDrag}
+          onDragLeave={handleDrag}
+          onDragOver={handleDrag}
+          onDrop={handleDrop}
+        >
+          {/* Drag and Drop overlay */}
+          {dragActive && (
+            <div className='drag-overlay'>
+              <div className='drag-overlay-content'>
+                <Upload size={48} />
+                <p>Drop images or videos here</p>
+              </div>
             </div>
-          </div>
-        )}
+          )}
 
-        {/* Loading more indicator */}
-        {loadingMoreRef.current && (
-          <div className='loading-more'>
-            <span className='loading-spinner'>
-              <LoaderCircle size={26} />
-            </span>
-            Loading older messages...
-          </div>
-        )}
+          {/* Loading more indicator */}
+          {loadingMoreRef.current && (
+            <div className='loading-more'>
+              <span className='loading-spinner'>
+                <LoaderCircle size={26} />
+              </span>
+              Loading older messages...
+            </div>
+          )}
 
-        {!hasMoreMessages && mainChatMessages.length > 0 && (
-          <div className='no-more-messages'>
-            <MessageCircle size={20} style={{ verticalAlign: 'middle' }} />
-            <em> Beginning of conversation</em>
-          </div>
-        )}
+          {!hasMoreMessages && mainChatMessages.length > 0 && (
+            <div className='no-more-messages'>
+              <MessageCircle size={20} style={{ verticalAlign: 'middle' }} />
+              <em> Beginning of conversation</em>
+            </div>
+          )}
 
-        {mainChatMessages.length === 0 ? (
-          <div className='no-messages'>
-            <MessageCircleOff size={20} />
-            <div> No messages yet. Start the conversation!</div>
-          </div>
-        ) : (
-          mainChatMessages.map((msg, i) => (
-            <ChatMessageItem
-              key={msg.id || i}
-              msg={msg}
-              index={i}
-              messages={mainChatMessages}
-              currentRoomData={currentRoomData}
-              userId={userId}
-              username={username}
-              allUsers={allUsers}
-              lastReadMessageId={lastReadMessageId}
-              onEdit={onEditMessage}
-              onReply={onReplyToMessage}
-              onDelete={onDeleteMessage}
-              onStartThread={onStartThread}
-              onOpenThread={onOpenThread}
-            />
-          ))
-        )}
+          {mainChatMessages.length === 0 ? (
+            <div className='no-messages'>
+              <MessageCircleOff size={20} />
+              <div> No messages yet. Start the conversation!</div>
+            </div>
+          ) : (
+            mainChatMessages.map((msg, i) => (
+              <ChatMessageItem
+                key={msg.id || i}
+                msg={msg}
+                index={i}
+                messages={mainChatMessages}
+                currentRoomData={currentRoomData}
+                userId={userId}
+                username={username}
+                allUsers={allUsers}
+                lastReadMessageId={lastReadMessageId}
+                onEdit={handleEditMessage}
+                onReply={handleReplyToMessage}
+                onStartThread={onStartThread}
+                onOpenThread={onOpenThread}
+                setToast={setToast}
+              />
+            ))
+          )}
 
+          <div ref={messagesEndRef} />
+          <div id='media-preview-placeholder' />
+        </div>
         {currentRoomTyping.length > 0 && (
           <div className='typing-indicator-message'>
             <div className='typing-dots'>
@@ -121,10 +212,7 @@ const ChatMessages = React.memo(
             </span>
           </div>
         )}
-
-        <div ref={messagesEndRef} />
-        <div id='media-preview-placeholder' />
-      </div>
+      </>
     )
   }
 )

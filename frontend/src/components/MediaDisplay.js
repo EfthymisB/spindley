@@ -9,6 +9,7 @@ import {
 } from 'lucide-react'
 
 import './MediaUpload.css'
+import { getFullMediaUrl } from '../config'
 import cryptoService from '../services/crypto'
 import fileHelpers from '../utils/fileHelpers'
 import PdfViewer from './PDFViewer'
@@ -44,12 +45,9 @@ function MediaDisplay ({
 
       setIsDecrypting(true)
       try {
-        const isDevelopment = window.location.hostname === 'localhost'
-        const apiBaseUrl = isDevelopment ? 'http://localhost:8000' : ''
-
         // Decrypt main media
         if (mediaUrl) {
-          const fullMediaUrl = `${apiBaseUrl}${mediaUrl}`
+          const fullMediaUrl = getFullMediaUrl(mediaUrl)
           const response = await fetch(fullMediaUrl)
           const encryptedBlob = await response.blob()
 
@@ -86,7 +84,7 @@ function MediaDisplay ({
 
         // Decrypt thumbnail if exists
         if (thumbnailUrl && !thumbnailUrl.startsWith('http')) {
-          const fullThumbnailUrl = `${apiBaseUrl}${thumbnailUrl}`
+          const fullThumbnailUrl = getFullMediaUrl(thumbnailUrl)
           const response = await fetch(fullThumbnailUrl)
           const encryptedBlob = await response.blob()
 
@@ -114,17 +112,14 @@ function MediaDisplay ({
     }
   }, [mediaUrl, thumbnailUrl, roomName, isExternalUrl, isReply, mediaType])
 
-  const isDevelopment = window.location.hostname === 'localhost'
-  const apiBaseUrl = isDevelopment ? 'http://localhost:8000' : ''
-
   // Use decrypted URLs if available, otherwise fall back to encrypted/external
   const fullMediaUrl = isExternalUrl
     ? mediaUrl
-    : decryptedMediaUrl || `${apiBaseUrl}${mediaUrl}`
+    : decryptedMediaUrl || getFullMediaUrl(mediaUrl)
   const fullThumbnailUrl =
     isExternalUrl || !thumbnailUrl
       ? thumbnailUrl || fullMediaUrl
-      : decryptedThumbnailUrl || `${apiBaseUrl}${thumbnailUrl}`
+      : decryptedThumbnailUrl || getFullMediaUrl(thumbnailUrl)
 
   const handleDownload = () => {
     if (!isExternalUrl) {

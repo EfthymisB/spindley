@@ -245,7 +245,8 @@
   }
 
   .recovery-phrase-warning {
-    padding: var(--spacing-md);
+    padding: var(--spacing-);
+    margin-bottom: var(--spacing-sm);
   }
 }
 

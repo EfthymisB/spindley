@@ -11,6 +11,7 @@ import {
   ExternalLink
 } from 'lucide-react'
 import './RoomSidebar.css'
+import { getFullMediaUrl } from '../config'
 import cryptoService from '../services/crypto'
 import Avatar from './Avatar'
 import Utils from './Utils'
@@ -33,9 +34,7 @@ const DecryptedThumbnail = ({ thumbnailUrl, roomName, messageType }) => {
       }
 
       try {
-        const isDevelopment = window.location.hostname === 'localhost'
-        const apiBaseUrl = isDevelopment ? 'http://localhost:8000' : ''
-        const fullUrl = `${apiBaseUrl}${thumbnailUrl}`
+        const fullUrl = getFullMediaUrl(thumbnailUrl)
 
         const response = await fetch(fullUrl)
         if (!response.ok) {

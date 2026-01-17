@@ -1,11 +1,8 @@
 import axios from 'axios'
-
-// Detect environment
-const isDevelopment = window.location.hostname === 'localhost'
-const API_URL = isDevelopment ? 'http://localhost:8000/api' : '/api'
+import { getApiUrl } from '../config'
 
 const api = axios.create({
-  baseURL: API_URL
+  baseURL: getApiUrl()
 })
 
 // Store the current session token (for unverified sessions)

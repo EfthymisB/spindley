@@ -1,6 +1,7 @@
 import React, { useState, useRef, useEffect } from 'react'
 import { Play, Pause, AudioLines } from 'lucide-react'
 import './VoiceMemoRecorder.css'
+import { getFullMediaUrl } from '../config'
 import cryptoService from '../services/crypto'
 
 function VoiceMemoPlayer ({
@@ -51,10 +52,7 @@ function VoiceMemoPlayer ({
 
       setIsDecrypting(true)
       try {
-        // Determine API URL based on environment
-        const isDevelopment = window.location.hostname === 'localhost'
-        const apiBaseUrl = isDevelopment ? 'http://localhost:8000' : ''
-        const fullAudioUrl = `${apiBaseUrl}${voiceMemoUrl}`
+        const fullAudioUrl = getFullMediaUrl(voiceMemoUrl)
 
         // Fetch encrypted audio
         const response = await fetch(fullAudioUrl)
@@ -87,10 +85,8 @@ function VoiceMemoPlayer ({
     }
   }, [voiceMemoUrl, roomName, isReply])
 
-  // Determine API URL based on environment (for replies only)
-  const isDevelopment = window.location.hostname === 'localhost'
-  const apiBaseUrl = isDevelopment ? 'http://localhost:8000' : ''
-  const fullAudioUrl = isReply ? `${apiBaseUrl}${voiceMemoUrl}` : decryptedUrl
+  // Use getFullMediaUrl for replies, decrypted URL for regular playback
+  const fullAudioUrl = isReply ? getFullMediaUrl(voiceMemoUrl) : decryptedUrl
 
   return (
     <div className={`voice-memo-message ${isOwnMessage ? 'own-message' : ''}`}>

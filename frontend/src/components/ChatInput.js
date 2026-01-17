@@ -1,52 +1,464 @@
-import React, { useRef, forwardRef, useImperativeHandle } from 'react'
+import React, {
+  useRef,
+  forwardRef,
+  useImperativeHandle,
+  useState,
+  useEffect,
+  useCallback
+} from 'react'
 import { Send, Plus, X, Pencil, Reply } from 'lucide-react'
+import { v4 as uuidv4 } from 'uuid'
+import { debounce } from 'lodash'
 import GifAndEmojiPicker from './GifAndEmpjiPicker'
 import MediaUpload from './MediaUpload'
 import MentionInput from './MentionInput'
 import VoiceMemoRecorder from './VoiceMemoRecorder'
+import cryptoService from '../services/crypto'
+import { parseMentions } from './MentionUtils'
+import {
+  editMessage as editMessageAPI,
+  uploadMedia,
+  uploadVoiceMemo
+} from '../services/api'
+import generateThumbnailAndGetMetadata from '../utils/imageUtils'
 
 const ChatInput = React.memo(
   forwardRef(function ChatInput (
     {
-      inputMessage,
-      handleInputChange,
-      onKeyPress,
-      sendMessage,
-      allUsers,
-      userId,
-      currentRoomDisplay,
-      replyingTo,
-      cancelReply,
-      editingMessage,
-      cancelEdit,
-      handleGifSelect,
-      handleSendMedia,
+      currentRoom,
+      currentRoomData,
       socket,
-      showInputActions,
-      toggleShowInputActions,
-      handleSendVoiceMemo
+      userId,
+      username,
+      userInfo,
+      allUsers,
+      mediaTypes,
+      setToast,
+      messagesEndRef,
+      onMessageSent, // Callback when message is sent (for optimistic updates)
+      threadId = null // Optional: if sending to a thread
     },
     ref
   ) {
+    // Input state
+    const [inputMessage, setInputMessage] = useState('')
+    const [replyingTo, setReplyingTo] = useState(null)
+    const [editingMessage, setEditingMessage] = useState(null)
+    const [showInputActions, setShowInputActions] = useState(false)
+
+    // Refs
     const mentionInputRef = useRef(null)
     const mediaUploadRef = useRef(null)
     const inputActionsRef = useRef(null)
+    const typingTimeoutRef = useRef(null)
 
+    // Expose methods to parent
+    useImperativeHandle(ref, () => ({
+      mediaUploadRef,
+      setReplyingTo,
+      setEditingMessage,
+      setInputMessage,
+      setShowInputActions,
+      focusInput: () => {
+        document.querySelector('.input-area textarea')?.focus()
+      }
+    }))
+
+    useEffect(() => {
+      function handleClickOutsideInputActions (e) {
+        setTimeout(() => {
+          if (
+            inputActionsRef.current &&
+            !inputActionsRef.current.contains(e.target) &&
+            // ensure we haven't clicked on 'voice-memo-recording' or 'voice-memo-preview'
+            !inputActionsRef.current.querySelector('.voice-memo-recording') &&
+            !inputActionsRef.current.querySelector('.voice-memo-preview')
+          ) {
+            setShowInputActions(false)
+          }
+        }, 100)
+      }
+
+      if (!showInputActions) return
+
+      document.addEventListener('click', handleClickOutsideInputActions)
+      return () => {
+        document.removeEventListener('click', handleClickOutsideInputActions)
+      }
+    }, [showInputActions])
+
+    // Handle paste
+    useEffect(() => {
+      const handlePaste = async e => {
+        // Only handle paste if we're in a room
+        if (!currentRoom) return
+
+        const items = e.clipboardData?.items
+        if (!items) return
+
+        for (let i = 0; i < items.length; i++) {
+          const item = items[i]
+
+          // Check if it's an image or video
+          if (
+            item.type.indexOf('image') !== -1 ||
+            item.type.indexOf('video') !== -1
+          ) {
+            e.preventDefault()
+            const file = item.getAsFile()
+
+            if (file && mediaUploadRef.current) {
+              setShowInputActions(true)
+              console.debug('📋 Image pasted')
+              mediaUploadRef.current.showPreview(file)
+            }
+          }
+        }
+      }
+
+      document.addEventListener('paste', handlePaste)
+      return () => document.removeEventListener('paste', handlePaste)
+    }, [currentRoom])
+
+    // Typing indicator
+    const sendTypingIndicator = useCallback(
+      debounce((isTyping, socket, currentRoom, username, userId) => {
+        if (socket && currentRoom) {
+          socket.emit('typing', {
+            room: currentRoom,
+            username: username,
+            user_id: userId,
+            is_typing: isTyping
+          })
+        }
+      }, 500),
+      []
+    )
+
+    // Handle input change
+    const handleInputChange = useCallback(
+      e => {
+        const value = e.target.value
+        setInputMessage(value)
+
+        if (!currentRoom) return
+
+        // Send typing indicator (debounced)
+        if (value.trim()) {
+          sendTypingIndicator(true, socket, currentRoom, username, userId)
+
+          if (typingTimeoutRef.current) {
+            clearTimeout(typingTimeoutRef.current)
+          }
+
+          typingTimeoutRef.current = setTimeout(() => {
+            sendTypingIndicator(false, socket, currentRoom, username, userId)
+          }, 3000)
+        } else {
+          sendTypingIndicator(false, socket, currentRoom, username, userId)
+        }
+      },
+      [currentRoom, sendTypingIndicator, socket, username, userId]
+    )
+
+    // Handle key press
+    const handleKeyPress = e => {
+      if (e.key === 'Enter' && !e.shiftKey) {
+        e.preventDefault()
+        sendMessage()
+        return
+      }
+    }
+
+    // Handle emoji select
     const handleEmojiSelect = emoji => {
       if (mentionInputRef.current) {
         mentionInputRef.current.insertText(emoji)
       }
     }
 
+    // Handle GIF select
+    const handleGifSelect = gifUrl => {
+      if (socket) {
+        socket.emit('send_message', {
+          content: '[GIF]',
+          user_id: userId,
+          room: currentRoom,
+          message_type: 'gif',
+          media_url: gifUrl,
+          media_thumbnail_url: gifUrl,
+          media_width: null,
+          media_height: null,
+          media_size: null,
+          media_filename: 'giphy.gif',
+          thread_id: threadId // Support threads
+        })
+      }
+    }
+
+    // Handle media send
+    const handleSendMedia = async file => {
+      try {
+        // Generate thumbnail before encryption
+        console.debug('📸 Generating thumbnail...')
+        const [thumbnailBlob, file_metadata] =
+          await generateThumbnailAndGetMetadata(file, mediaTypes, 300, 1)
+
+        // Encrypt media file before upload
+        console.debug('🔐 Encrypting media file...')
+        const encryptedBlob = await cryptoService.encryptBlob(file, currentRoom)
+
+        // Create a new File object with encrypted content
+        const encryptedFile = new File([encryptedBlob], file.name, {
+          type: file.type
+        })
+
+        // Encrypt thumbnail if we have one
+        let encryptedThumbnail = null
+        if (thumbnailBlob) {
+          console.debug('🔐 Encrypting thumbnail...')
+          const encryptedThumbnailBlob = await cryptoService.encryptBlob(
+            thumbnailBlob,
+            currentRoom
+          )
+          encryptedThumbnail = new File(
+            [encryptedThumbnailBlob],
+            `thumb_${file.name}`,
+            { type: 'image/jpeg' }
+          )
+        }
+
+        let response
+        try {
+          response = await uploadMedia(
+            currentRoom,
+            encryptedFile,
+            encryptedThumbnail
+          )
+        } catch (err) {
+          console.error('Failed to send media:', err)
+          setToast({
+            message: err.response?.data?.detail || 'Failed to send media',
+            type: 'error'
+          })
+          return
+        }
+
+        if (socket) {
+          socket.emit('send_message', {
+            ...{
+              content: response.data.media_type,
+              user_id: userId,
+              room: currentRoom,
+              message_type: response.data.media_type,
+              media_url: response.data.media_url,
+              media_thumbnail_url: response.data.thumbnail_url,
+              media_size: response.data.size,
+              media_filename: response.data.filename,
+              thread_id: threadId // Support threads
+            },
+            ...file_metadata
+          })
+        }
+        console.debug('✅ Media file and thumbnail encrypted and sent')
+      } catch (err) {
+        console.error('Failed to send media:', err)
+        setToast({
+          message: err.response?.data?.detail || 'Failed to send media',
+          type: 'error'
+        })
+      }
+    }
+
+    // Handle voice memo send
+    const handleSendVoiceMemo = async (audioBlob, duration) => {
+      try {
+        // Encrypt voice memo before upload
+        console.debug('🔐 Encrypting voice memo...')
+        const encryptedBlob = await cryptoService.encryptBlob(
+          audioBlob,
+          currentRoom
+        )
+
+        const response = await uploadVoiceMemo(currentRoom, encryptedBlob)
+
+        if (socket) {
+          socket.emit('send_message', {
+            content: `[Voice Memo ${duration}s]`,
+            user_id: userId,
+            room: currentRoom,
+            message_type: 'voice_memo',
+            voice_memo_url: response.data.url,
+            voice_memo_duration: duration,
+            thread_id: threadId // Support threads
+          })
+        }
+        console.debug('✅ Voice memo encrypted and sent')
+      } catch (err) {
+        console.error('Failed to send voice memo:', err)
+        setToast({
+          message: err.response?.data?.detail || 'Failed to send voice memo',
+          type: 'error'
+        })
+      }
+    }
+
+    // Send message
+    const sendMessage = async () => {
+      if (!socket) return
+
+      const mediaUpload = mediaUploadRef?.current
+      if (mediaUpload && mediaUpload.preview) {
+        await mediaUpload.handleSend()
+        return
+      }
+
+      if (!inputMessage.trim()) return
+
+      if (typingTimeoutRef.current) {
+        clearTimeout(typingTimeoutRef.current)
+      }
+
+      sendTypingIndicator(false, socket, currentRoom, username, userId)
+
+      socket.emit('typing', {
+        room: currentRoom,
+        username: username,
+        user_id: userId,
+        is_typing: false
+      })
+
+      // Handle editing
+      if (editingMessage) {
+        try {
+          if (!cryptoService.groupKeys[currentRoom]) {
+            throw new Error(
+              `No encryption key available for room: ${currentRoom}`
+            )
+          }
+
+          const encryptedContent = await cryptoService.encryptForGroup(
+            inputMessage,
+            currentRoom
+          )
+
+          await editMessageAPI(editingMessage.id, encryptedContent)
+          setEditingMessage(null)
+          setInputMessage('')
+        } catch (err) {
+          console.error('Failed to edit message:', err)
+          setToast({
+            message: err.response?.data?.detail || 'Failed to edit message',
+            type: 'error'
+          })
+        }
+        return
+      }
+
+      // Store plaintext for optimistic update
+      const plaintextMessage = inputMessage
+
+      // Optimistic UI update
+      const clientMessageId = uuidv4()
+      const optimisticMessage = {
+        id: `temp-${clientMessageId}`,
+        client_message_id: clientMessageId,
+        content: plaintextMessage,
+        sender_id: userId,
+        sender_username: username,
+        sender_avatar_url: userInfo.avatarUrl,
+        timestamp: new Date().toISOString(),
+        room: currentRoom,
+        message_type: 'text',
+        status: 'sending',
+        mentioned_user_ids: [],
+        reply_to_message_id: replyingTo?.id || null,
+        reply_to: replyingTo,
+        is_edited: false,
+        edited_at: null,
+        is_own: true,
+        thread_id: threadId // Support threads
+      }
+
+      // Notify parent of optimistic message (only for main chat, not threads)
+      if (onMessageSent && !threadId) {
+        onMessageSent(optimisticMessage)
+      }
+
+      setTimeout(() => {
+        messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' })
+      }, 0)
+
+      try {
+        // Use shared key encryption for BOTH DMs and groups
+        if (!cryptoService.groupKeys[currentRoom]) {
+          throw new Error(
+            `No encryption key available for room: ${currentRoom}`
+          )
+        }
+
+        const encryptedContent = await cryptoService.encryptForGroup(
+          plaintextMessage,
+          currentRoom
+        )
+
+        console.debug('✅ Message encrypted for current room')
+
+        const { mentionedUserIds } = parseMentions(plaintextMessage, allUsers)
+
+        socket.emit('send_message', {
+          content: encryptedContent,
+          user_id: userId,
+          room: currentRoom,
+          mentioned_user_ids: mentionedUserIds,
+          reply_to_message_id: replyingTo?.id || null,
+          client_message_id: clientMessageId,
+          thread_id: threadId // Support threads
+        })
+
+        setInputMessage('')
+        setReplyingTo(null)
+      } catch (err) {
+        console.error('❌ Encryption failed:', err)
+
+        setToast({
+          message: err.response?.data?.detail || 'Failed to send message',
+          type: 'error'
+        })
+
+        // Notify parent to remove optimistic message
+        if (onMessageSent && !threadId) {
+          onMessageSent(null, clientMessageId) // null message = remove
+        }
+      }
+    }
+
+    // Cancel reply
+    const cancelReply = () => {
+      setReplyingTo(null)
+    }
+
+    // Cancel edit
+    const cancelEdit = () => {
+      setEditingMessage(null)
+      setInputMessage('')
+    }
+
+    // Toggle input actions
+    const toggleShowInputActions = e => {
+      e?.stopPropagation()
+      setShowInputActions(!showInputActions)
+    }
+
+    // Preview media callback
     const handlePreviewMedia = () => {
       if (mentionInputRef.current) {
         mentionInputRef.current.focusInput()
       }
     }
 
-    useImperativeHandle(ref, () => ({
-      mediaUploadRef
-    }))
+    const currentRoomDisplay =
+      currentRoomData?.display_name || currentRoom || 'room'
 
     return (
       <div className='input-area-container'>
@@ -126,7 +538,7 @@ const ChatInput = React.memo(
             ref={mentionInputRef}
             value={inputMessage}
             onChange={handleInputChange}
-            onKeyPress={onKeyPress}
+            onKeyPress={handleKeyPress}
             placeholder={`Message ${currentRoomDisplay}...`}
             users={allUsers}
             currentUserId={userId}

@@ -865,7 +865,12 @@ async def get_rooms(
                 selectinload(Message.sender),
                 selectinload(Message.receipts),
             )
-            .where(Message.room == room.name)
+            .where(
+                and_(
+                    Message.room == room.name,
+                    Message.thread_id == None,
+                )
+            )
             .order_by(Message.timestamp.desc())
             .limit(1)
         )
@@ -2148,7 +2153,7 @@ async def get_all_users_status(
             "username": user.username,
             "is_online": user.id in online_user_ids,
             "avatar_url": user.avatar_url,
-            "last_login": user.last_login.isoformat(),
+            "last_login": (user.last_login or user.created_at).isoformat(),
         }
         for user in all_users
     ]
@@ -2584,6 +2589,9 @@ async def edit_message(
     if not message:
         raise FileNotFoundError(f"Message '{message_id}' not found")
 
+    room_result = await session.execute(select(Room).where(Room.name == message.room))
+    room = room_result.scalar_one_or_none()
+
     # Check ownership
     if message.sender_id != current_user.id:
         raise PermissionError("Only the message sender can edit this message")
@@ -2626,7 +2634,12 @@ async def edit_message(
         {
             "id": message.id,
             "message_type": message.message_type,
-            "room": message.room,
+            "room": {
+                "name": room.name,
+                "display_name": room.display_name or room.name,
+                "room_type": room.room_type,
+                "avatar_url": room.avatar_url,
+            },
             "content": edit.new_content,
             "edited_at": message.edited_at.isoformat(),
             "is_edited": True,
@@ -3111,6 +3124,11 @@ async def delete_message(
         if message.sender_id != current_user.id:
             raise HTTPException(status_code=403, detail="Not your message")
 
+        room_result = await session.execute(
+            select(Room).where(Room.name == message.room)
+        )
+        room = room_result.scalar_one_or_none()
+
         deleted_content = "[This message was deleted]"
 
         # Mark as deleted
@@ -3141,7 +3159,12 @@ async def delete_message(
             "message_deleted",
             {
                 "message_id": message_id,
-                "room": message.room,
+                "room": {
+                    "name": room.name,
+                    "display_name": room.display_name or room.name,
+                    "room_type": room.room_type,
+                    "avatar_url": room.avatar_url,
+                },
                 "deleted_at": message.edited_at.isoformat(),
             },
         )

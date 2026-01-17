@@ -27,6 +27,7 @@ import {
   leaveRoom,
   deleteRoom
 } from '../services/api'
+import { getFullMediaUrl } from '../config'
 import Avatar from './Avatar'
 import ConfirmModal from './ConfirmModal'
 import Utils from './Utils'
@@ -58,9 +59,6 @@ function RoomSettings ({
 
   const avatarInputRef = useRef(null)
   const nameInputRef = useRef(null)
-
-  const isDevelopment = window.location.hostname === 'localhost'
-  const apiBaseUrl = isDevelopment ? 'http://localhost:8000' : ''
 
   useEffect(() => {
     loadMembers()
@@ -371,7 +369,7 @@ function RoomSettings ({
                       <div className='current-avatar'>
                         {roomData.avatar_url ? (
                           <img
-                            src={`${apiBaseUrl}${roomData.avatar_url}`}
+                            src={getFullMediaUrl(roomData.avatar_url)}
                             alt={roomData.name}
                           />
                         ) : (

@@ -38,18 +38,15 @@ const RoomList = forwardRef(
       onRoomChange,
       userId,
       onRoomsLoaded,
-      rooms: externalRooms,
+      rooms,
       users,
       onThreadClick
     },
     ref
   ) => {
-    const [rooms, setRooms] = useState([])
-    // const [users, setUsers] = useState([])
     const [showNewGroup, setShowNewGroup] = useState(false)
     const [selectedUsers, setSelectedUsers] = useState([])
     const [groupName, setGroupName] = useState('')
-    const [loading, setLoading] = useState(true)
     const [decryptedPreviews, setDecryptedPreviews] = useState({})
     const [decryptedThreadPreviews, setDecryptedThreadPreviews] = useState({})
     const [roomThreads, setRoomThreads] = useState({})
@@ -73,51 +70,54 @@ const RoomList = forwardRef(
       }
     }
 
-    const decryptAllPreviews = useCallback(async () => {
-      const decrypted = {}
-      const decryptedThreadPreviews = {}
-
-      await Promise.all(
-        rooms.map(async room => {
-          if (room.last_message.type === 'text') {
-            try {
-              decrypted[room.name] = await decryptMessagePreview(
-                room.last_message
-              )
-            } catch (error) {
-              console.error(
-                `Failed to decrypt preview for ${room.name}:`,
-                error
-              )
-              decrypted[room.name] = '[Encrypted]'
-            }
-          } else {
-            decrypted[room.name] = room.last_message?.content || 'NOTHING'
-          }
-
-          await Promise.all(
-            (roomThreads[room.name] || []).map(async thread => {
-              const roomName = thread.room.name
-              if (thread.message_type === 'text' && thread.content) {
-                try {
-                  decryptedThreadPreviews[thread.id] =
-                    await decryptMessagePreview(thread)
-                } catch (error) {
-                  console.error(
-                    `Failed to decrypt thread preview for ${roomName} and thread ${thread.id}:`,
-                    error
-                  )
-                  decryptedThreadPreviews[thread.id] = '[Encrypted]'
-                }
-              } else {
-                decryptedThreadPreviews[thread.id] = 'NOTHING'
+    useEffect(() => {
+      const decryptAllPreviews = async () => {
+        const decrypted = {}
+        const decryptedThreadPreviews = {}
+        console.log('🧵 Decrypting message previews for rooms and threads...')
+        await Promise.all(
+          rooms.map(async room => {
+            if (room.last_message.type === 'text') {
+              try {
+                decrypted[room.name] = await decryptMessagePreview(
+                  room.last_message
+                )
+              } catch (error) {
+                console.error(
+                  `Failed to decrypt preview for ${room.name}:`,
+                  error
+                )
+                decrypted[room.name] = '[Encrypted]'
               }
-            })
-          )
-        })
-      )
-      setDecryptedPreviews(decrypted)
-      setDecryptedThreadPreviews(decryptedThreadPreviews)
+            } else {
+              decrypted[room.name] = room.last_message?.content || 'NOTHING'
+            }
+
+            await Promise.all(
+              (roomThreads[room.name] || []).map(async thread => {
+                const roomName = thread.room.name
+                if (thread.message_type === 'text' && thread.content) {
+                  try {
+                    decryptedThreadPreviews[thread.id] =
+                      await decryptMessagePreview(thread)
+                  } catch (error) {
+                    console.error(
+                      `Failed to decrypt thread preview for ${roomName} and thread ${thread.id}:`,
+                      error
+                    )
+                    decryptedThreadPreviews[thread.id] = '[Encrypted]'
+                  }
+                } else {
+                  decryptedThreadPreviews[thread.id] = 'NOTHING'
+                }
+              })
+            )
+          })
+        )
+        setDecryptedPreviews(decrypted)
+        setDecryptedThreadPreviews(decryptedThreadPreviews)
+      }
+      decryptAllPreviews()
     }, [rooms, roomThreads])
 
     const loadThreadsForRoom = async roomName => {
@@ -144,9 +144,7 @@ const RoomList = forwardRef(
         const response = await getRooms()
         const roomsList = response.data.rooms
 
-        setRooms(roomsList)
-        setLoading(false)
-
+        // Notify parent to update its state
         if (onRoomsLoaded) {
           onRoomsLoaded(roomsList)
         }
@@ -157,69 +155,15 @@ const RoomList = forwardRef(
         roomsList.forEach(room => {
           loadThreadsForRoom(room.name)
         })
-
-        // Decrypt message previews
-        await decryptAllPreviews()
       } catch (err) {
         console.error('Failed to load rooms:', err)
-        setLoading(false)
       } finally {
         isLoadingRef.current = false
       }
     }
 
-    const updateRoomPreview = (
-      roomName,
-      preview,
-      timestamp,
-      status,
-      sender
-    ) => {
-      setRooms(prev => {
-        const updated = prev.map(room =>
-          room.name === roomName
-            ? {
-                ...room,
-                last_message: {
-                  preview: preview,
-                  timestamp: timestamp,
-                  sender: sender,
-                  status: status
-                }
-              }
-            : room
-        )
-
-        if (onRoomsLoaded) {
-          onRoomsLoaded(updated)
-        }
-
-        return updated
-      })
-    }
-
-    const updateUnreadCount = (roomName, count) => {
-      setRooms(prev => {
-        const updated = prev.map(room =>
-          room.name === roomName ? { ...room, unread_count: count } : room
-        )
-
-        if (onRoomsLoaded) {
-          onRoomsLoaded(updated)
-        }
-
-        return updated
-      })
-    }
-
-    const displayRooms = externalRooms || rooms
-
-    // Expose loadRooms AND rooms data to parent
+    // Expose refresh function to parent
     useImperativeHandle(ref, () => ({
-      updateRoomPreview,
-      updateUnreadCount,
-      loadRooms,
-      getRooms: () => rooms,
       refreshRooms: loadRooms
     }))
 
@@ -264,16 +208,16 @@ const RoomList = forwardRef(
       }
     }
 
-    if (loading) {
+    if (isLoadingRef.current) {
       return <div className='room-list-loading'>Loading chats...</div>
     }
 
-    const sortedRooms = [...displayRooms].sort((a, b) => {
-      const aTime = a.last_message_timestamp
-        ? new Date(a.last_message_timestamp)
+    const sortedRooms = [...rooms].sort((a, b) => {
+      const aTime = a.last_message?.time
+        ? new Date(a.last_message.time)
         : new Date(0)
-      const bTime = b.last_message_timestamp
-        ? new Date(b.last_message_timestamp)
+      const bTime = b.last_message?.time
+        ? new Date(b.last_message.time)
         : new Date(0)
       return bTime - aTime
     })
