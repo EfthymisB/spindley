@@ -391,7 +391,13 @@
 .message-content {
   word-wrap: break-word;
   position: relative;
-  /* text-align: right; */
+  display: flex;
+  flex-direction: column;
+}
+
+.message-content .message-username {
+  font-weight: var(--font-weight-bold);
+  padding-bottom: var(--spacing-sm);
 }
 
 .system-message-content {
@@ -890,6 +896,7 @@
   text-align: left;
   padding-left: 40px; /* leave space for avatar */
   padding-bottom: 0.2rem;
+  padding-top: var(--spacing-md);
 }
 
 .message-header.own-message {

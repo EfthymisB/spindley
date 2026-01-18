@@ -10,6 +10,15 @@ import { getMediaTypes } from '../services/api'
 
 import ChatMessageItem from './ChatMessageItem'
 
+var USER_NAME_COLOURS = [
+  'hsl(200, 70%, 40%)',
+  'hsl(150, 70%, 40%)',
+  'hsl(50, 70%, 40%)',
+  'hsl(20, 70%, 40%)',
+  'hsl(0, 70%, 40%)',
+  'hsl(300, 70%, 40%)'
+]
+
 const ChatMessages = React.memo(
   ({
     messages,
@@ -33,6 +42,7 @@ const ChatMessages = React.memo(
     const [typingUsers, setTypingUsers] = useState({})
     const [dragActive, setDragActive] = useState(false)
     const [mediaTypes, setMediaTypes] = useState([])
+    const [colourPerUserID, setColourPerUserID] = useState({})
 
     const currentRoomTyping = (typingUsers[currentRoom] || []).filter(
       u => u !== username
@@ -40,6 +50,28 @@ const ChatMessages = React.memo(
 
     // Filter out thread messages (messages with thread_id) from main chat
     const mainChatMessages = messages.filter(msg => !msg.thread_id)
+
+    useEffect(() => {
+      const uniqueUserIDs = [
+        ...new Set(messages.map(msg => msg.sender_id)).difference(
+          new Set([userId])
+        )
+      ]
+      if (
+        colourPerUserID &&
+        Object.keys(colourPerUserID).length === uniqueUserIDs.length &&
+        uniqueUserIDs.every(id => colourPerUserID[id])
+      ) {
+        return
+      }
+
+      setColourPerUserID(
+        uniqueUserIDs.reduce((acc, userID, i) => {
+          acc[userID] = USER_NAME_COLOURS[i % USER_NAME_COLOURS.length]
+          return acc
+        }, {})
+      )
+    }, [messages])
 
     useEffect(() => {
       const initialise_data = async () => {
@@ -177,6 +209,7 @@ const ChatMessages = React.memo(
               <ChatMessageItem
                 key={msg.id || i}
                 msg={msg}
+                msg_user_color={colourPerUserID[msg.sender_id]}
                 index={i}
                 messages={mainChatMessages}
                 currentRoomData={currentRoomData}

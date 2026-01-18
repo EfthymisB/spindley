@@ -1,0 +1,222 @@
+import React, { memo, useEffect, useState } from 'react'
+import {
+  AudioLines,
+  BellOff,
+  ChevronDown,
+  ChevronRight,
+  Image as ImageIcon,
+  MessageSquare,
+  Trash2,
+  Video
+} from 'lucide-react'
+import Avatar from './Avatar'
+import cryptoService from '../services/crypto'
+import Utils from './Utils'
+
+const RoomItem = memo(
+  ({
+    room,
+    currentRoom,
+    userId,
+    onRoomChange,
+    threads,
+    isExpanded,
+    onToggleThreads,
+    onThreadClick,
+    decryptedThreadPreviews
+  }) => {
+    const [decryptedPreview, setDecryptedPreview] = useState('[Encrypted]')
+    const [isDecrypting, setIsDecrypting] = useState(false)
+
+    useEffect(() => {
+      const decryptPreview = async () => {
+        console.log(room.last_message)
+        // Skip decryption if no message or not a text message
+        if (room.last_message.type !== 'text') {
+          setDecryptedPreview(room.last_message?.content || 'No messages yet')
+          return
+        }
+
+        // Skip if already decrypting
+        if (isDecrypting) return
+
+        try {
+          setIsDecrypting(true)
+
+          const decrypted = await cryptoService.decryptGroupMessage(
+            room.last_message
+          )
+          setDecryptedPreview(decrypted.content)
+        } catch (error) {
+          console.error(`Failed to decrypt preview for ${room.name}:`, error)
+          setDecryptedPreview('[Encrypted]')
+        } finally {
+          setIsDecrypting(false)
+        }
+      }
+
+      decryptPreview()
+    }, [room.last_message?.id, room.last_message?.content, room.name])
+
+    const hasThreads = threads && threads.length > 0
+
+    return (
+      <div className='room-container'>
+        <div
+          className={`room-item ${currentRoom === room.name ? 'active' : ''} ${
+            room.notifications_muted ? 'muted' : ''
+          }`}
+          onClick={() => onRoomChange(room)}
+        >
+          <div className='room-icon-wrapper'>
+            <div className='room-avatar'>
+              <Avatar
+                avatarUrl={room.avatar_url}
+                username={room.display_name || room.name}
+                size='medium'
+              />
+            </div>
+            {room.has_online_members && (
+              <div className='online-indicator' title='Members online'></div>
+            )}
+          </div>
+
+          <div className='room-content'>
+            <div className='room-header'>
+              <span className='room-name'>{room.display_name}</span>
+              {room.last_message?.time && (
+                <span className='room-timestamp'>
+                  {Utils.formatTimestamp(room.last_message.time)}
+                </span>
+              )}
+            </div>
+
+            <div className='room-preview'>
+              {room.last_message?.content ? (
+                <span className='preview-text'>
+                  {room.last_message.type === 'deleted'
+                    ? 'Deleted message'
+                    : room.room_type === 'group'
+                    ? `${
+                        room.last_message.sender_id === userId
+                          ? 'You'
+                          : room.last_message.sender_username
+                      }: ${decryptedPreview}`
+                    : decryptedPreview}
+                  {room.last_message.type === 'deleted' ? (
+                    <Trash2 size={18} />
+                  ) : room.last_message.type === 'voice_memo' ? (
+                    <AudioLines size={18} />
+                  ) : room.last_message.type === 'image' ? (
+                    <ImageIcon size={18} />
+                  ) : room.last_message.type === 'video' ? (
+                    <Video size={18} />
+                  ) : null}
+                </span>
+              ) : (
+                <span className='preview-text empty'>No messages yet</span>
+              )}
+              {room.notifications_muted ? (
+                <BellOff
+                  size={16}
+                  className='mute-indicator'
+                  style={{ verticalAlign: 'middle' }}
+                />
+              ) : room.unread_count > 0 ? (
+                <span className='unread-badge'>{room.unread_count}</span>
+              ) : (
+                room.last_message?.sender_id === userId &&
+                Utils.getMessageReceiptIcon(room.last_message)
+              )}
+            </div>
+          </div>
+        </div>
+
+        {/* Threads Section */}
+        {hasThreads && (
+          <div className='threads-section'>
+            <div
+              className='threads-header'
+              onClick={e => {
+                e.stopPropagation()
+                onToggleThreads(room.name)
+              }}
+            >
+              {isExpanded ? (
+                <ChevronDown size={16} />
+              ) : (
+                <ChevronRight size={16} />
+              )}
+              <MessageSquare size={14} />
+              <span className='threads-label'>
+                {threads.length} {threads.length === 1 ? 'thread' : 'threads'}
+              </span>
+            </div>
+
+            {isExpanded && (
+              <div className='threads-list'>
+                {threads.map(thread => (
+                  <div
+                    key={thread.id}
+                    className='thread-item'
+                    onClick={e => {
+                      e.stopPropagation()
+                      onThreadClick(thread)
+                    }}
+                  >
+                    <MessageSquare size={12} />
+                    <div className='thread-content'>
+                      <div className='thread-preview'>
+                        {(decryptedThreadPreviews[thread.id] || '').substring(
+                          0,
+                          50
+                        )}
+                        {(decryptedThreadPreviews[thread.id] || '').length >
+                          50 && '...'}
+                      </div>
+                      <div className='thread-meta'>
+                        <span className='thread-replies'>
+                          {thread.thread_reply_count || 0}{' '}
+                          {thread.thread_reply_count === 1
+                            ? 'reply'
+                            : 'replies'}
+                        </span>
+                        {thread.thread_last_reply_at && (
+                          <span className='thread-time'>
+                            {Utils.formatTimestamp(thread.thread_last_reply_at)}
+                          </span>
+                        )}
+                      </div>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+        )}
+      </div>
+    )
+  },
+  (prevProps, nextProps) => {
+    // Custom comparison function - only re-render if these specific properties change
+    return (
+      prevProps.room.id === nextProps.room.id &&
+      prevProps.room.display_name === nextProps.room.display_name &&
+      prevProps.room.avatar_url === nextProps.room.avatar_url &&
+      prevProps.room.last_message?.id === nextProps.room.last_message?.id &&
+      prevProps.room.last_message?.content ===
+        nextProps.room.last_message?.content &&
+      prevProps.room.unread_count === nextProps.room.unread_count &&
+      prevProps.room.notifications_muted ===
+        nextProps.room.notifications_muted &&
+      prevProps.room.has_online_members === nextProps.room.has_online_members &&
+      prevProps.currentRoom === nextProps.currentRoom &&
+      prevProps.threads?.length === nextProps.threads?.length &&
+      prevProps.isExpanded === nextProps.isExpanded &&
+      JSON.stringify(prevProps.decryptedThreadPreviews) ===
+        JSON.stringify(nextProps.decryptedThreadPreviews)
+    )
+  }
+)
+
+export default RoomItem

@@ -23,6 +23,7 @@ import Utils from './Utils'
 const ChatMessageItem = React.memo(
   ({
     msg,
+    msg_user_color,
     index,
     messages,
     currentRoomData,
@@ -108,9 +109,7 @@ const ChatMessageItem = React.memo(
             className={`message-header ${
               msg.sender_id === userId ? 'own-message' : ''
             }`}
-          >
-            <span className='message-username'>{msg.sender_username}</span>
-          </div>
+          ></div>
         ) : null}
 
         <div
@@ -253,13 +252,26 @@ const ChatMessageItem = React.memo(
                     roomName={msg.room.name}
                   />
                 ) : (
-                  <ProcessContent
-                    content={msg.content}
-                    currentUser={username}
-                    mentionedUsers={allUsers
-                      .filter(user => msg.mentioned_user_ids.includes(user.id))
-                      .map(user => user.username)}
-                  />
+                  <>
+                    {isFirstInGroup(messages, index) &&
+                    msg.sender_id !== userId ? (
+                      <span
+                        className='message-username'
+                        style={{ color: msg_user_color }}
+                      >
+                        {msg.sender_username}
+                      </span>
+                    ) : null}
+                    <ProcessContent
+                      content={msg.content}
+                      currentUser={username}
+                      mentionedUsers={allUsers
+                        .filter(user =>
+                          msg.mentioned_user_ids.includes(user.id)
+                        )
+                        .map(user => user.username)}
+                    />
+                  </>
                 )}
                 {/* Message reactions */}
                 {msg.message_type !== 'deleted' &&

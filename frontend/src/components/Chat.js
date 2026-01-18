@@ -913,6 +913,11 @@ function Chat ({ username, userId, token, onLogout, onE2EEVerified }) {
     if (!socket) return
 
     const handleNewMessage = async data => {
+      if (!data.room.member_user_ids.includes(userId)) {
+        console.debug('⏭️ Ignoring message for room we are not a member of')
+        return
+      }
+
       console.debug('📨 New message')
       if (data.room.name === currentRoom) {
         // Skip thread messages from main chat - they should only appear in ThreadView
@@ -1012,11 +1017,23 @@ function Chat ({ username, userId, token, onLogout, onE2EEVerified }) {
       //   }
       // })
 
-      // Refresh room list for preview update
-      if (roomListRef.current) {
-        console.debug('🧵 Refreshing room list...')
-        roomListRef.current.refreshRooms()
-      }
+      // Update room's last message in state (more efficient than full refresh)
+      setRooms(prev => {
+        return prev.map(room => {
+          if (room.name === data.room.name) {
+            return {
+              ...room,
+              last_message: {
+                ...data,
+                type: data.message_type,
+                time: data.timestamp,
+                preview: data.content
+              }
+            }
+          }
+          return room
+        })
+      })
     }
 
     socket.off('new_message')
@@ -1164,7 +1181,9 @@ function Chat ({ username, userId, token, onLogout, onE2EEVerified }) {
         // Only return new array if something actually changed
         return hasChanges ? updated : prev
       })
-      roomListRef.current.refreshRooms()
+      if (roomListRef.current) {
+        roomListRef.current.refreshRooms()
+      }
     }
 
     socket.on('messages_read', handleMessagesRead)

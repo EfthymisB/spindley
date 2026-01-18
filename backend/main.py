@@ -689,7 +689,10 @@ async def update_room_keys(
     # Use SELECT FOR UPDATE to lock the row and prevent race conditions
     # This ensures only one client can update keys at a time
     room_result = await session.execute(
-        select(Room).where(Room.name == room_name).with_for_update()
+        select(Room)
+        .options(selectinload(Room.members))
+        .where(Room.name == room_name)
+        .with_for_update()
     )
     room = room_result.scalar_one_or_none()
 
@@ -741,6 +744,7 @@ async def update_room_keys(
                 "display_name": room.display_name or room.name,
                 "room_type": room.room_type,
                 "avatar_url": room.avatar_url,
+                "member_user_ids": [member.user_id for member in room.members],
             },
             "message_type": "system.room_keys_rotated",
             "is_edited": False,
@@ -1090,7 +1094,11 @@ async def add_user_to_room(
     """Add a user to a room (owner only)"""
 
     # Get room
-    room_result = await session.execute(select(Room).where(Room.name == data.room_name))
+    room_result = (
+        select(Room)
+        .options(selectinload(Room.members))
+        .where(Room.name == data.room_name)
+    )
     room = room_result.scalar_one_or_none()
 
     if not room:
@@ -1165,6 +1173,7 @@ async def add_user_to_room(
                 "display_name": room.display_name or room.name,
                 "room_type": room.room_type,
                 "avatar_url": room.avatar_url,
+                "member_user_ids": [member.user_id for member in room.members],
             },
             "message_type": "system.member_added",
             "is_edited": False,
@@ -1200,7 +1209,11 @@ async def remove_user_from_room(
     """Remove a user from a room (owner only)"""
 
     # Get room
-    room_result = await session.execute(select(Room).where(Room.name == data.room_name))
+    room_result = (
+        select(Room)
+        .options(selectinload(Room.members))
+        .where(Room.name == data.room_name)
+    )
     room = room_result.scalar_one_or_none()
 
     if not room:
@@ -1285,6 +1298,7 @@ async def remove_user_from_room(
                 "display_name": room.display_name or room.name,
                 "room_type": room.room_type,
                 "avatar_url": room.avatar_url,
+                "member_user_ids": [member.user_id for member in room.members],
             },
             "message_type": "system.member_removed",
             "is_edited": False,
@@ -1320,7 +1334,9 @@ async def leave_room(
     """Leave a room (any member can leave, except DM rooms)"""
 
     # Get room
-    room_result = await session.execute(select(Room).where(Room.name == room_name))
+    room_result = (
+        select(Room).options(selectinload(Room.members)).where(Room.name == room_name)
+    )
     room = room_result.scalar_one_or_none()
 
     if not room:
@@ -1390,6 +1406,7 @@ async def leave_room(
                 "display_name": room.display_name or room.name,
                 "room_type": room.room_type,
                 "avatar_url": room.avatar_url,
+                "member_user_ids": [member.user_id for member in room.members],
             },
             "message_type": "system.member_left",
             "is_edited": False,
@@ -1570,7 +1587,9 @@ async def upload_room_avatar(
     """Upload room avatar (any member can change it)"""
 
     # Get room
-    room_result = await session.execute(select(Room).where(Room.name == room_name))
+    room_result = await session.execute(
+        select(Room).options(selectinload(Room.members)).where(Room.name == room_name)
+    )
     room = room_result.scalar_one_or_none()
 
     if not room:
@@ -1670,6 +1689,7 @@ async def upload_room_avatar(
                 "display_name": room.display_name or room.name,
                 "room_type": room.room_type,
                 "avatar_url": room.avatar_url,
+                "member_user_ids": [member.user_id for member in room.members],
             },
             "message_type": "system.avatar_changed",
             "is_edited": False,
@@ -1853,7 +1873,9 @@ async def update_room_display_name(
     """Update room display name (any member can change it)"""
 
     # Get room
-    room_result = await session.execute(select(Room).where(Room.name == room_name))
+    room_result = await session.execute(
+        select(Room).options(selectinload(Room.members)).where(Room.name == room_name)
+    )
     room = room_result.scalar_one_or_none()
 
     if not room:
@@ -1919,6 +1941,7 @@ async def update_room_display_name(
                 "display_name": room.display_name or room.name,
                 "room_type": room.room_type,
                 "avatar_url": room.avatar_url,
+                "member_user_ids": [member.user_id for member in room.members],
             },
             "message_type": "system.name_changed",
             "is_edited": False,
@@ -2849,6 +2872,16 @@ async def disconnect(sid):
         from database import async_session_maker
 
         async with async_session_maker() as session:
+            # update user's last login time
+            user_result = await session.execute(
+                select(User).where(User.id == user_data["user_id"])
+            )
+            user = user_result.scalar_one_or_none()
+            if user:
+                user.last_login = datetime.now(timezone.utc)
+                await session.commit()
+
+            # Get all users from database
             all_users_list = await get_all_users_status(session=session)
 
         await sio.emit("users_updated", {"users": all_users_list})
@@ -2888,7 +2921,11 @@ async def send_message(sid, data):
     from database import async_session_maker
 
     async with async_session_maker() as session:
-        room_result = await session.execute(select(Room).where(Room.name == room_name))
+        room_result = await session.execute(
+            select(Room)
+            .options(selectinload(Room.members))
+            .where(Room.name == room_name)
+        )
         room = room_result.scalar_one_or_none()
 
         if room and room.slow_mode_enabled:
@@ -3052,6 +3089,7 @@ async def send_message(sid, data):
                     "display_name": room.display_name or room.name,
                     "room_type": room.room_type,
                     "avatar_url": room.avatar_url,
+                    "member_user_ids": [member.user_id for member in room.members],
                 },
                 "message_type": message_type,
                 "voice_memo_url": voice_memo_url,
@@ -3562,7 +3600,9 @@ async def call_missed(sid, data):
             return
 
         dm_name = f"dm_{min(from_user.id, to_user.id)}_{max(from_user.id, to_user.id)}"
-        room_result = await session.execute(select(Room).where(Room.name == dm_name))
+        room_result = await session.execute(
+            select(Room).options(selectinload(Room.members)).where(Room.name == dm_name)
+        )
         room = room_result.scalar_one_or_none()
 
         if not room:
@@ -3607,6 +3647,7 @@ async def call_missed(sid, data):
                     "display_name": room.display_name or room.name,
                     "room_type": room.room_type,
                     "avatar_url": room.avatar_url,
+                    "member_user_ids": [member.user_id for member in room.members],
                 },
                 "message_type": "system.missed_call",
             },

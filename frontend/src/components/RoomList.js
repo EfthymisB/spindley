@@ -4,7 +4,8 @@ import React, {
   useImperativeHandle,
   useRef,
   useState,
-  useCallback
+  useCallback,
+  useMemo
 } from 'react'
 
 import {
@@ -14,22 +15,15 @@ import {
   getRoomThreads
 } from '../services/api'
 import {
-  AudioLines,
-  BellOff,
   Check,
-  ChevronDown,
-  ChevronRight,
-  Image as ImageIcon,
-  MessageSquare,
   PlusSquare,
-  Trash2,
-  Video,
   X
 } from 'lucide-react'
 import './RoomList.css'
 import Avatar from './Avatar'
 import cryptoService from '../services/crypto'
 import Utils from './Utils'
+import RoomItem from './RoomItem'
 
 const RoomList = forwardRef(
   (
@@ -47,7 +41,6 @@ const RoomList = forwardRef(
     const [showNewGroup, setShowNewGroup] = useState(false)
     const [selectedUsers, setSelectedUsers] = useState([])
     const [groupName, setGroupName] = useState('')
-    const [decryptedPreviews, setDecryptedPreviews] = useState({})
     const [decryptedThreadPreviews, setDecryptedThreadPreviews] = useState({})
     const [roomThreads, setRoomThreads] = useState({})
     const [expandedThreads, setExpandedThreads] = useState({})
@@ -59,65 +52,37 @@ const RoomList = forwardRef(
       loadRooms()
     }, [])
 
-    const decryptMessagePreview = async message => {
-      try {
-        // await cryptoService.ensureDB()
-        let decryptedMessage = await cryptoService.decryptGroupMessage(message)
-        return decryptedMessage.content
-      } catch (error) {
-        console.error('Failed to decrypt preview:', error)
-        return '[Encrypted]'
-      }
-    }
-
+    // Decrypt thread previews only
     useEffect(() => {
-      const decryptAllPreviews = async () => {
+      const decryptThreadPreviews = async () => {
         const decrypted = {}
-        const decryptedThreadPreviews = {}
-        console.log('🧵 Decrypting message previews for rooms and threads...')
-        await Promise.all(
-          rooms.map(async room => {
-            if (room.last_message.type === 'text') {
-              try {
-                decrypted[room.name] = await decryptMessagePreview(
-                  room.last_message
-                )
-              } catch (error) {
-                console.error(
-                  `Failed to decrypt preview for ${room.name}:`,
-                  error
-                )
-                decrypted[room.name] = '[Encrypted]'
-              }
-            } else {
-              decrypted[room.name] = room.last_message?.content || 'NOTHING'
-            }
+        console.log('🧵 Decrypting thread previews...')
 
-            await Promise.all(
-              (roomThreads[room.name] || []).map(async thread => {
-                const roomName = thread.room.name
-                if (thread.message_type === 'text' && thread.content) {
-                  try {
-                    decryptedThreadPreviews[thread.id] =
-                      await decryptMessagePreview(thread)
-                  } catch (error) {
-                    console.error(
-                      `Failed to decrypt thread preview for ${roomName} and thread ${thread.id}:`,
-                      error
-                    )
-                    decryptedThreadPreviews[thread.id] = '[Encrypted]'
-                  }
-                } else {
-                  decryptedThreadPreviews[thread.id] = 'NOTHING'
+        await Promise.all(
+          rooms.flatMap(room =>
+            (roomThreads[room.name] || []).map(async thread => {
+              if (thread.message_type === 'text' && thread.content) {
+                try {
+                  const decryptedMessage = await cryptoService.decryptGroupMessage(thread)
+                  decrypted[thread.id] = decryptedMessage.content
+                } catch (error) {
+                  console.error(
+                    `Failed to decrypt thread preview for thread ${thread.id}:`,
+                    error
+                  )
+                  decrypted[thread.id] = '[Encrypted]'
                 }
-              })
-            )
-          })
+              } else {
+                decrypted[thread.id] = 'NOTHING'
+              }
+            })
+          )
         )
-        setDecryptedPreviews(decrypted)
-        setDecryptedThreadPreviews(decryptedThreadPreviews)
+
+        setDecryptedThreadPreviews(decrypted)
       }
-      decryptAllPreviews()
+
+      decryptThreadPreviews()
     }, [rooms, roomThreads])
 
     const loadThreadsForRoom = async roomName => {
@@ -208,19 +173,22 @@ const RoomList = forwardRef(
       }
     }
 
+    // Memoize sorted rooms - only resort when rooms array changes
+    const sortedRooms = useMemo(() => {
+      return [...rooms].sort((a, b) => {
+        const aTime = a.last_message?.time
+          ? new Date(a.last_message.time)
+          : new Date(0)
+        const bTime = b.last_message?.time
+          ? new Date(b.last_message.time)
+          : new Date(0)
+        return bTime - aTime
+      })
+    }, [rooms])
+
     if (isLoadingRef.current) {
       return <div className='room-list-loading'>Loading chats...</div>
     }
-
-    const sortedRooms = [...rooms].sort((a, b) => {
-      const aTime = a.last_message?.time
-        ? new Date(a.last_message.time)
-        : new Date(0)
-      const bTime = b.last_message?.time
-        ? new Date(b.last_message.time)
-        : new Date(0)
-      return bTime - aTime
-    })
 
     const sortedUsers = [...users]
       .filter(user => user.id !== userId)
@@ -254,160 +222,20 @@ const RoomList = forwardRef(
                 </p>
               </div>
             ) : (
-              sortedRooms.map(room => {
-                const threads = roomThreads[room.name] || []
-                const hasThreads = threads.length > 0
-                const isExpanded = expandedThreads[room.name]
-
-                return (
-                  <div key={room.id} className='room-container'>
-                    <div
-                      className={`room-item ${
-                        currentRoom === room.name ? 'active' : ''
-                      } ${room.notifications_muted ? 'muted' : ''}`}
-                      onClick={() => onRoomChange(room)}
-                    >
-                      <div className='room-icon-wrapper'>
-                        <div className='room-avatar'>
-                          <Avatar
-                            avatarUrl={room.avatar_url}
-                            username={room.display_name || room.name}
-                            size='medium'
-                          />
-                        </div>
-                        {room.has_online_members && (
-                          <div
-                            className='online-indicator'
-                            title='Members online'
-                          ></div>
-                        )}
-                      </div>
-
-                      <div className='room-content'>
-                        <div className='room-header'>
-                          <span className='room-name'>{room.display_name}</span>
-                          {room.last_message.time && (
-                            <span className='room-timestamp'>
-                              {Utils.formatTimestamp(room.last_message.time)}
-                            </span>
-                          )}
-                        </div>
-
-                        <div className='room-preview'>
-                          {room.last_message.content ? (
-                            <span className='preview-text'>
-                              {room.last_message.type === 'deleted'
-                                ? 'Deleted message'
-                                : room.room_type === 'group'
-                                ? `${
-                                    room.last_message.sender_id === userId
-                                      ? 'You'
-                                      : room.last_message.sender_username
-                                  }: ${
-                                    decryptedPreviews[room.name] ||
-                                    room.last_message?.preview ||
-                                    ''
-                                  }`
-                                : decryptedPreviews[room.name] ||
-                                  room.last_message?.preview ||
-                                  ''}
-                              {room.last_message.type === 'deleted' ? (
-                                <Trash2 size={18} />
-                              ) : room.last_message.type === 'voice_memo' ? (
-                                <AudioLines size={18} />
-                              ) : room.last_message.type === 'image' ? (
-                                <ImageIcon size={18} />
-                              ) : room.last_message.type === 'video' ? (
-                                <Video size={18} />
-                              ) : null}
-                            </span>
-                          ) : (
-                            <span className='preview-text empty'>
-                              No messages yet
-                            </span>
-                          )}
-                          {room.notifications_muted ? (
-                            <BellOff
-                              size={16}
-                              className='mute-indicator'
-                              style={{ verticalAlign: 'middle' }}
-                            />
-                          ) : room.unread_count > 0 ? (
-                            <span className='unread-badge'>
-                              {room.unread_count}
-                            </span>
-                          ) : (
-                            room.last_message.sender_id === userId &&
-                            Utils.getMessageReceiptIcon(room.last_message)
-                          )}
-                        </div>
-                      </div>
-                    </div>
-
-                    {/* Threads Section */}
-                    {hasThreads && (
-                      <div className='threads-section'>
-                        <div
-                          className='threads-header'
-                          onClick={e => {
-                            e.stopPropagation()
-                            toggleThreadsExpanded(room.name)
-                          }}
-                        >
-                          {isExpanded ? (
-                            <ChevronDown size={16} />
-                          ) : (
-                            <ChevronRight size={16} />
-                          )}
-                          <MessageSquare size={14} />
-                          <span className='threads-label'>
-                            {threads.length}{' '}
-                            {threads.length === 1 ? 'thread' : 'threads'}
-                          </span>
-                        </div>
-
-                        {isExpanded && (
-                          <div className='threads-list'>
-                            {threads.map(thread => (
-                              <div
-                                key={thread.id}
-                                className='thread-item'
-                                onClick={e => handleThreadClick(e, thread)}
-                              >
-                                <MessageSquare size={12} />
-                                <div className='thread-content'>
-                                  <div className='thread-preview'>
-                                    {decryptedThreadPreviews[
-                                      thread.id
-                                    ].substring(0, 50) || 'Thread'}
-                                    {decryptedThreadPreviews[thread.id].length >
-                                      50 && '...'}
-                                  </div>
-                                  <div className='thread-meta'>
-                                    <span className='thread-replies'>
-                                      {thread.thread_reply_count || 0}{' '}
-                                      {thread.thread_reply_count === 1
-                                        ? 'reply'
-                                        : 'replies'}
-                                    </span>
-                                    {thread.thread_last_reply_at && (
-                                      <span className='thread-time'>
-                                        {Utils.formatTimestamp(
-                                          thread.thread_last_reply_at
-                                        )}
-                                      </span>
-                                    )}
-                                  </div>
-                                </div>
-                              </div>
-                            ))}
-                          </div>
-                        )}
-                      </div>
-                    )}
-                  </div>
-                )
-              })
+              sortedRooms.map(room => (
+                <RoomItem
+                  key={room.id}
+                  room={room}
+                  currentRoom={currentRoom}
+                  userId={userId}
+                  onRoomChange={onRoomChange}
+                  threads={roomThreads[room.name] || []}
+                  isExpanded={expandedThreads[room.name]}
+                  onToggleThreads={toggleThreadsExpanded}
+                  onThreadClick={handleThreadClick}
+                  decryptedThreadPreviews={decryptedThreadPreviews}
+                />
+              ))
             )}
           </div>
         </div>
