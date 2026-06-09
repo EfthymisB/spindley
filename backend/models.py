@@ -27,7 +27,9 @@ class MessageStatus(str, Enum):
 class MessageReceipt(Base):
     __tablename__ = "message_receipts"
     id = Column(Integer, primary_key=True, index=True)
-    message_id = Column(Integer, ForeignKey("messages.id"), index=True)
+    message_id = Column(
+        Integer, ForeignKey("messages.id", ondelete="CASCADE"), index=True
+    )
     user_id = Column(Integer, ForeignKey("users.id"), index=True)
     status = Column(String(20), default="delivered")  # delivered or read
     timestamp = Column(
@@ -79,7 +81,7 @@ class Message(Base):
     timestamp = Column(
         DateTime(timezone=True), default=lambda: datetime.now(timezone.utc), index=True
     )
-    # 'text', 'voice_memo', 'image', 'video'
+    # 'text', 'voice_memo', 'image', 'video', 'document'
     message_type = Column(String(50), default="text")
     encryption_version = Column(Integer, default=1)
 
@@ -92,10 +94,17 @@ class Message(Base):
     media_height = Column(Integer, nullable=True)
     media_size = Column(Integer, nullable=True)  # file size in bytes
     media_filename = Column(String(255), nullable=True)
+    media_pages = Column(Integer, nullable=True)  # for pdf, txt, etc
 
     # Mentions and replies
     mentioned_user_ids = Column(Text, nullable=True)  # comma-separated user IDs
     reply_to_message_id = Column(Integer, ForeignKey("messages.id"), nullable=True)
+
+    # Thread support
+    thread_id = Column(Integer, nullable=True)  # ID of the parent message that started this thread
+    is_thread_parent = Column(Boolean, default=False)  # True if this message has a thread
+    thread_reply_count = Column(Integer, default=0)  # Number of replies in the thread
+    thread_last_reply_at = Column(DateTime(timezone=True), nullable=True)  # When the last reply was sent
 
     # Edit tracking
     edited_at = Column(DateTime(timezone=True), nullable=True)
@@ -125,7 +134,9 @@ class Room(Base):
     created_at = Column(
         DateTime(timezone=True), default=lambda: datetime.now(timezone.utc)
     )
-    last_message_id = Column(Integer, ForeignKey("messages.id"), nullable=True)
+    last_message_id = Column(
+        Integer, ForeignKey("messages.id", ondelete="SET NULL"), nullable=True
+    )
     slow_mode_enabled = Column(Boolean, default=False)
     slow_mode_interval = Column(Integer, default=5)
     avatar_url = Column(String(255), nullable=True)
@@ -134,7 +145,9 @@ class Room(Base):
     last_message = relationship(
         "Message", foreign_keys=[last_message_id], post_update=True
     )
-    members = relationship("RoomMember", back_populates="room")
+    members = relationship(
+        "RoomMember", back_populates="room", cascade="all, delete-orphan"
+    )
     creator = relationship("User", foreign_keys=[created_by])
 
 
@@ -143,10 +156,16 @@ class RoomMember(Base):
 
     __tablename__ = "room_members"
     id = Column(Integer, primary_key=True, index=True)
-    room_id = Column(Integer, ForeignKey("rooms.id"), nullable=False)
+    room_id = Column(
+        Integer, ForeignKey("rooms.id", ondelete="CASCADE"), nullable=False
+    )
     user_id = Column(Integer, ForeignKey("users.id"), nullable=False)
-    joined_at = Column(DateTime(timezone=True), default=datetime.now(timezone.utc))
-    last_read_message_id = Column(Integer, ForeignKey("messages.id"), nullable=True)
+    joined_at = Column(
+        DateTime(timezone=True), default=lambda: datetime.now(timezone.utc)
+    )
+    last_read_message_id = Column(
+        Integer, ForeignKey("messages.id", ondelete="SET NULL"), nullable=True
+    )
 
     notifications_muted = Column(Boolean, default=False)
 

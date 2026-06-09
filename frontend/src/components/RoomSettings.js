@@ -9,7 +9,12 @@ import {
   Edit2,
   Check,
   LogOut,
-  Trash2
+  Trash2,
+  CalendarPlus,
+  MessagesSquare,
+  ImageUp,
+  FileVideo,
+  Mic
 } from 'lucide-react'
 import {
   addUserToRoom,
@@ -22,8 +27,10 @@ import {
   leaveRoom,
   deleteRoom
 } from '../services/api'
+import { getFullMediaUrl } from '../config'
 import Avatar from './Avatar'
 import ConfirmModal from './ConfirmModal'
+import Utils from './Utils'
 import './RoomSettings.css'
 
 function RoomSettings ({
@@ -52,9 +59,6 @@ function RoomSettings ({
 
   const avatarInputRef = useRef(null)
   const nameInputRef = useRef(null)
-
-  const isDevelopment = window.location.hostname === 'localhost'
-  const apiBaseUrl = isDevelopment ? 'http://localhost:8000' : ''
 
   useEffect(() => {
     loadMembers()
@@ -341,29 +345,11 @@ function RoomSettings ({
     user => !members.find(m => m.username === user.username)
   )
 
-  if (roomData.room_type === 'dm') {
-    return (
-      <div className='room-settings-overlay' onClick={onClose}>
-        <div className='room-settings-modal' onClick={e => e.stopPropagation()}>
-          <div className='room-settings-header'>
-            <h2>DM Settings</h2>
-            <button onClick={onClose}>
-              <X size={24} />
-            </button>
-          </div>
-          <div className='room-settings-content'>
-            <p>DM rooms cannot be modified.</p>
-          </div>
-        </div>
-      </div>
-    )
-  }
-
   return (
     <div className='room-settings-overlay' onClick={onClose}>
       <div className='room-settings-modal' onClick={e => e.stopPropagation()}>
         <div className='room-settings-header'>
-          <h2>Room Settings: {roomData.name}</h2>
+          <h2>Room Settings: {roomData.display_name || roomData.name}</h2>
           <button onClick={onClose}>
             <X size={24} />
           </button>
@@ -383,7 +369,7 @@ function RoomSettings ({
                       <div className='current-avatar'>
                         {roomData.avatar_url ? (
                           <img
-                            src={`${apiBaseUrl}${roomData.avatar_url}`}
+                            src={getFullMediaUrl(roomData.avatar_url)}
                             alt={roomData.name}
                           />
                         ) : (
@@ -516,37 +502,90 @@ function RoomSettings ({
                 <div className='members-list'>
                   {members.map(member => (
                     <div key={member.id} className='member-item'>
-                      <Avatar
-                        avatarUrl={member.avatar_url}
-                        username={member.username}
-                        size='medium'
-                      />
-                      <span className='member-name'>
-                        {member.username}
-                        {member.is_owner && (
-                          <Crown
-                            size={20}
-                            className='owner-icon'
-                            title='Room Owner'
+                      <div className='member-item-layout'>
+                        <div className='member-avatar'>
+                          <Avatar
+                            avatarUrl={member.avatar_url}
+                            username={member.username}
+                            size='medium'
                           />
-                        )}
-                      </span>
+                          <span
+                            className={`status-dot ${
+                              member.is_online ? 'online' : 'offline'
+                            }`}
+                            title={member.is_online ? 'Online' : 'Offline'}
+                          ></span>
+                        </div>
+                        <span className='member-name'>
+                          {member.username}
+                          {roomData.room_type !== 'dm' && member.is_owner && (
+                            <Crown
+                              size={20}
+                              className='owner-icon'
+                              title='Room Owner'
+                            />
+                          )}
+                        </span>
 
-                      {isOwner && !member.is_owner && (
-                        <button
-                          className='remove-user-btn'
-                          onClick={() => handleRemoveUser(member.username)}
-                          title='Remove user'
+                        {roomData.room_type !== 'dm' &&
+                          isOwner &&
+                          !member.is_owner && (
+                            <button
+                              className='remove-user-btn'
+                              onClick={() => handleRemoveUser(member.username)}
+                              title='Remove user'
+                            >
+                              <UserMinus size={20} />
+                            </button>
+                          )}
+                      </div>
+                      <div className='member-room-statistics'>
+                        <span
+                          className='member-room-statistic'
+                          title='Member since'
                         >
-                          <UserMinus size={20} />
-                        </button>
-                      )}
+                          <CalendarPlus size={20} />
+                          {new Date(member.joined_at).toLocaleDateString()}
+                        </span>
+
+                        <span
+                          className='member-room-statistic'
+                          title='Messages sent'
+                        >
+                          <MessagesSquare size={20} />
+                          {member.message_counts.text || 0}
+                        </span>
+
+                        <span
+                          className='member-room-statistic'
+                          title='Images sent'
+                        >
+                          <ImageUp size={20} />
+                          {member.message_counts.image || 0}
+                        </span>
+
+                        <span
+                          className='member-room-statistic'
+                          title='Video sent'
+                        >
+                          <FileVideo size={20} />
+                          {member.message_counts.video || 0}
+                        </span>
+
+                        <span
+                          className='member-room-statistic'
+                          title='Voice memo sent'
+                        >
+                          <Mic size={20} />
+                          {member.message_counts.voice_memo || 0}
+                        </span>
+                      </div>
                     </div>
                   ))}
                 </div>
               </div>
 
-              {isOwner && (
+              {isOwner && roomData.room_type !== 'dm' && (
                 <div className='add-user-section'>
                   {!addingUser ? (
                     <button
@@ -590,7 +629,7 @@ function RoomSettings ({
                 </div>
               )}
 
-              {!isOwner && (
+              {!isOwner && roomData.room_type !== 'dm' && (
                 <p className='not-owner-message'>
                   Only the room owner can manage members.
                 </p>
@@ -602,22 +641,35 @@ function RoomSettings ({
           <div className='room-actions-section'>
             <h3>Room Actions</h3>
 
-            {!isOwner && (
-              <button className='leave-room-btn' onClick={handleLeaveRoom}>
-                <LogOut size={16} />
-                Leave Room
-              </button>
-            )}
-
-            {isOwner && (
-              <button
-                className='delete-room-btn'
-                onClick={handleDeleteRoomClick}
-              >
-                <Trash2 size={16} />
-                Delete Room
-              </button>
-            )}
+            {
+              roomData.room_type === 'dm' ? (
+                <div className='not-owner-message'>
+                  Cannot make changes in DM room.
+                </div>
+              ) : (
+                <>
+                  {!isOwner && (
+                    <button
+                      className='leave-room-btn'
+                      onClick={handleLeaveRoom}
+                    >
+                      <LogOut size={16} />
+                      Leave Room
+                    </button>
+                  )}
+                  {isOwner && (
+                    <button
+                      className='delete-room-btn'
+                      onClick={handleDeleteRoomClick}
+                    >
+                      <Trash2 size={16} />
+                      Delete Room
+                    </button>
+                  )}
+                </>
+              )
+              // )
+            }
           </div>
         </div>
       </div>

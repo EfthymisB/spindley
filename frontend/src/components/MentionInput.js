@@ -101,7 +101,7 @@ const MentionInput = forwardRef(
         setTimeout(() => {
           const newCursorPos = mentionStart + username.length + 2
           textarea.setSelectionRange(newCursorPos, newCursorPos)
-          textarea.focus()
+          focusInput()
         }, 0)
       },
       [value, mentionStart, onChange]
@@ -137,6 +137,12 @@ const MentionInput = forwardRef(
       [showSuggestions, suggestions, selectedIndex, insertMention, onKeyPress]
     )
 
+    const focusInput = () => {
+      if (textareaRef.current) {
+        textareaRef.current.focus()
+      }
+    }
+
     useImperativeHandle(
       ref,
       () => ({
@@ -151,7 +157,7 @@ const MentionInput = forwardRef(
 
             setTimeout(() => {
               if (textareaRef.current) {
-                textareaRef.current.focus()
+                focusInput()
                 textareaRef.current.setSelectionRange(
                   cursorPos + text.length,
                   cursorPos + text.length
@@ -159,7 +165,8 @@ const MentionInput = forwardRef(
               }
             }, 0)
           }
-        }
+        },
+        focusInput
       }),
       [value, onChange]
     )

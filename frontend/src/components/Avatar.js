@@ -1,12 +1,9 @@
 import React from 'react'
 import './AvatarUpload.css'
+import { getFullMediaUrl } from '../config'
 
 function Avatar ({ avatarUrl, username, size = 'small', className = '' }) {
   const sizeClass = `user-avatar-${size}`
-
-  // Get API base URL
-  const isDevelopment = window.location.hostname === 'localhost'
-  const apiBaseUrl = isDevelopment ? 'http://localhost:8000' : ''
 
   if (!avatarUrl) {
     return (
@@ -16,7 +13,7 @@ function Avatar ({ avatarUrl, username, size = 'small', className = '' }) {
     )
   }
 
-  const displayAvatarUrl = `${apiBaseUrl}${avatarUrl}`
+  const displayAvatarUrl = getFullMediaUrl(avatarUrl)
   return (
     <img
       src={displayAvatarUrl}

@@ -3,6 +3,7 @@ import {
   AtSign,
   ChevronRight,
   Hash,
+  LandPlot,
   MessageCircle,
   MoveRight,
   Phone,
@@ -32,7 +33,8 @@ function WelcomePage ({ username, stats, onRoomSelect, rooms }) {
     <div className='welcome-page'>
       <div className='welcome-page-main-container'>
         <div className='welcome-header'>
-          <h1>Welcome back, {username}! 👋</h1>
+          <h1>Welcome back, {username}! </h1>
+          <LandPlot size={50} />
           <p className='welcome-subtitle'>
             Here's what happened while you were away
           </p>

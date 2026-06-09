@@ -1,0 +1,308 @@
+/* ==========================================================================
+   FAQ BUTTON
+   ========================================================================== */
+.faq-button {
+  display: flex;
+  align-items: center;
+  gap: var(--spacing-sm);
+  padding: var(--spacing-xs);
+  background: transparent;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-lg);
+  color: var(--text-primary);
+  cursor: pointer;
+  transition: all var(--transition-base);
+  font-size: var(--font-size-sm);
+  font-weight: var(--font-weight-medium);
+  width: 100%;
+  justify-content: center;
+}
+
+.faq-button:hover {
+  background: var(--bg-hover);
+  border-color: var(--accent-primary);
+  color: var(--accent-primary);
+  transform: translateY(-1px);
+}
+
+/* ==========================================================================
+   FAQ MODAL OVERLAY
+   ========================================================================== */
+.faq-modal-overlay {
+  position: fixed;
+  top: 0;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  background: rgba(0, 0, 0, 0.7);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  z-index: var(--z-modal);
+  animation: fadeIn var(--transition-base);
+  padding: var(--spacing-lg);
+}
+
+/* ==========================================================================
+   FAQ MODAL
+   ========================================================================== */
+.faq-modal {
+  background: var(--bg-elevated);
+  border-radius: var(--radius-xl);
+  box-shadow: var(--shadow-xl);
+  width: 100%;
+  max-width: 800px;
+  max-height: 90vh;
+  display: flex;
+  flex-direction: column;
+  animation: slideIn var(--transition-slow);
+  border: 2px solid var(--border-strong);
+}
+
+/* ==========================================================================
+   FAQ HEADER
+   ========================================================================== */
+.faq-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: var(--spacing-xl);
+  border-bottom: 1px solid var(--border-strong);
+  background: var(--bg-accent);
+  border-radius: var(--radius-xl) var(--radius-xl) 0 0;
+}
+
+.faq-header h2 {
+  display: flex;
+  align-items: center;
+  gap: var(--spacing-md);
+  margin: 0;
+  font-size: var(--font-size-2xl);
+  font-weight: var(--font-weight-bold);
+  color: var(--text-primary);
+}
+
+.faq-close {
+  background: transparent;
+  border: none;
+  color: var(--text-secondary);
+  cursor: pointer;
+  padding: var(--spacing-sm);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: var(--radius-md);
+  transition: all var(--transition-base);
+}
+
+.faq-close:hover {
+  background: var(--bg-hover);
+  color: var(--text-primary);
+}
+
+/* ==========================================================================
+   FAQ CONTENT
+   ========================================================================== */
+.faq-content {
+  overflow-y: auto;
+  padding: var(--spacing-xl);
+  flex: 1;
+}
+
+/* Custom scrollbar */
+.faq-content::-webkit-scrollbar {
+  width: 8px;
+}
+
+.faq-content::-webkit-scrollbar-track {
+  background: var(--bg-surface);
+  border-radius: var(--radius-md);
+}
+
+.faq-content::-webkit-scrollbar-thumb {
+  background: var(--border-strong);
+  border-radius: var(--radius-md);
+}
+
+.faq-content::-webkit-scrollbar-thumb:hover {
+  background: var(--accent-primary);
+}
+
+/* ==========================================================================
+   FAQ SECTIONS
+   ========================================================================== */
+.faq-section {
+  margin-bottom: var(--spacing-xxl);
+  padding-bottom: var(--spacing-xl);
+  border-bottom: 1px solid var(--border-subtle);
+}
+
+.faq-section:last-of-type {
+  border-bottom: none;
+  margin-bottom: var(--spacing-lg);
+}
+
+.faq-section-header {
+  display: flex;
+  align-items: center;
+  gap: var(--spacing-md);
+  margin-bottom: var(--spacing-lg);
+  padding: var(--spacing-md) var(--spacing-lg);
+  background: var(--bg-surface);
+  border-radius: var(--radius-lg);
+  border-left: 3px solid var(--accent-primary);
+}
+
+.faq-section-icon {
+  color: var(--accent-primary);
+  flex-shrink: 0;
+}
+
+.faq-section-header h3 {
+  margin: 0;
+  font-size: var(--font-size-lg);
+  font-weight: var(--font-weight-semibold);
+  color: var(--text-primary);
+}
+
+/* ==========================================================================
+   FAQ ITEMS
+   ========================================================================== */
+.faq-items {
+  display: flex;
+  flex-direction: column;
+  gap: var(--spacing-lg);
+}
+
+.faq-item {
+  padding: var(--spacing-lg);
+  background: var(--bg-surface);
+  border-radius: var(--radius-lg);
+  border: 1px solid var(--border-subtle);
+  transition: all var(--transition-base);
+}
+
+.faq-item:hover {
+  border-color: var(--border-strong);
+  background: var(--bg-hover);
+}
+
+.faq-question {
+  margin: 0 0 var(--spacing-md) 0;
+  font-size: var(--font-size-base);
+  font-weight: var(--font-weight-semibold);
+  color: var(--text-primary);
+  line-height: var(--line-height-tight);
+}
+
+.faq-answer {
+  margin: 0;
+  font-size: var(--font-size-sm);
+  color: var(--text-secondary);
+  line-height: var(--line-height-relaxed);
+}
+
+/* ==========================================================================
+   FAQ FOOTER NOTE
+   ========================================================================== */
+.faq-footer-note {
+  display: flex;
+  gap: var(--spacing-md);
+  align-items: flex-start;
+  padding: var(--spacing-lg);
+  background: var(--warning-bg);
+  border: 1px solid var(--warning);
+  border-radius: var(--radius-lg);
+  margin-top: var(--spacing-xl);
+}
+
+.faq-footer-note svg {
+  color: var(--warning);
+  flex-shrink: 0;
+  margin-top: 2px;
+}
+
+.faq-footer-note p {
+  margin: 0;
+  font-size: var(--font-size-sm);
+  color: var(--text-secondary);
+  line-height: var(--line-height-relaxed);
+}
+
+.faq-footer-note strong {
+  color: var(--warning);
+  font-weight: var(--font-weight-semibold);
+}
+
+/* ==========================================================================
+   RESPONSIVE - MOBILE
+   ========================================================================== */
+@media (max-width: 768px) {
+  .faq-modal {
+    max-width: 95%;
+    max-height: 95vh;
+  }
+
+  .faq-header {
+    padding: var(--spacing-lg);
+  }
+
+  .faq-header h2 {
+    font-size: var(--font-size-xl);
+  }
+
+  .faq-content {
+    padding: var(--spacing-lg);
+  }
+
+  .faq-section {
+    margin-bottom: var(--spacing-xl);
+  }
+
+  .faq-section-header {
+    padding: var(--spacing-sm) var(--spacing-md);
+  }
+
+  .faq-section-header h3 {
+    font-size: var(--font-size-base);
+  }
+
+  .faq-item {
+    padding: var(--spacing-md);
+  }
+
+  .faq-question {
+    font-size: var(--font-size-sm);
+  }
+
+  .faq-answer {
+    font-size: var(--font-size-xs);
+  }
+
+  .faq-footer-note {
+    padding: var(--spacing-md);
+  }
+}
+
+/* ==========================================================================
+   ANIMATIONS
+   ========================================================================== */
+@keyframes fadeIn {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+@keyframes slideIn {
+  from {
+    opacity: 0;
+    transform: translateY(-20px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}

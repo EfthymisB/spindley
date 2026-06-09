@@ -236,25 +236,25 @@ roadmap:
     items:
       - feature: "Added E2EE Setup Modal with progress bar when initializing room encryption"
         completed: true
-        time: "12:48"
+        time: "11:48"
       - feature: "**24-Word Recovery Phrase System** - BIP39-based recovery for E2EE private keys"
         completed: true
-        time: "12:48"
+        time: "12:32"
       - feature: "**Cloud Key Backup** - Encrypted private keys stored on server (encrypted with recovery phrase)"
         completed: true
-        time: "12:48"
+        time: "13:48"
       - feature: "**TOTP 2FA** - Time-based One-Time Password two-factor authentication with QR code setup"
         completed: true
-        time: "12:48"
+        time: "14:23"
       - feature: "**Automated Recovery Setup** - Mandatory recovery phrase and optional 2FA during registration"
         completed: true
-        time: "12:48"
+        time: "14:55"
       - feature: "**Cross-Device Key Recovery** - Login from new device automatically recovers keys with phrase"
         completed: true
-        time: "12:48"
+        time: "17:48"
     bugfixes:
       - bug: "Key rotation failed when owner hadn't loaded room keys yet - now owner always handles rotation"
-        fixed:
+        fixed: true
         time: "12:32"
       - bug: "Group keys not extractable for backup export - fixed all importKey calls to set extractable: true"
         fixed: true
@@ -263,9 +263,89 @@ roadmap:
         fixed: true
         time: "12:32"
 
+  - date: "Jan 2 2026"
+    items:
+      - feature: "**Hover-to-Show Reactions Menu** - Reactions menu appears after 1.5 second hover on message action button"
+        completed: true
+        time: "14:22"
+      - feature: "**Auto-Close Message Menus** - Actions and reactions menus automatically close when mouse leaves message container"
+        completed: true
+        time: "14:35"
+      - feature: "**Custom Confirmation Modal** - Replaced browser's window.confirm with styled ConfirmModal component"
+        completed: true
+        time: "15:18"
+      - feature: "**Two-Step Room Delete Confirmation** - Custom modal with two confirmations for permanent room deletion"
+        completed: true
+        time: "15:18"
+      - feature: "**Privacy & Security FAQ Modal** - Comprehensive FAQ explaining E2EE, recovery phrase importance, and admin limitations"
+        completed: true
+        time: "16:05"
+      - feature: "Added more **Video Stream** quality options"
+        completed: true
+        time: "16:22"
+      - feature: "Introduced Cache mechanism for Decrypted messages."
+        completed: true
+        time: "21:22"
+      - feature: "Allow image reposition when uploading an avatar."
+        completed: true
+        time: "03:11"
+
+  - date: "Jan 3 2026"
+    items:
+      - feature: "Allow Room settings preview for DMs, however not edits are allowed."
+        completed: true
+        time: "03:34"
+      - feature: "Added room sidebar for **images / videos / voice memos / links**"
+        completed: true
+        time: "13:52"
+      - feature: "Automatically create 300px compresed thumnbails on upload of Images/Videos."
+        completed: true
+        time: "16:07"
+      - feature: "When there is an active attachment (media/audio), **send it when pressing Enter**"
+        completed: true
+        time: "19:52"
+      - feature: "Add **safety mechanism for API requests** per user per minute/hour"
+        completed: true
+        time: "23:57"
+    bugfixes:
+      - bug: "Message preview status would not update live."
+        fixed: true
+        time: "01:12"
+      - bug: "Replied message preview text was not decrypted."
+        fixed: true
+        time: "01:41"
+      - bug: "Media preview on replied messages was not broken."
+        fixed: true
+        time: "02:18"
+      - bug: "Hyperlinks would not open in a **new tab**"
+        fixed: true
+        time: "03:51"
+      - bug: "Scrolling at the top of the chat to load more messages would some times result in a duplicated messages."
+        fixed: true
+        time: "17:28"
+      - bug: "Message would keep getting marked as 'read' on every scroll when opening a Room with unread messages."
+        fixed: true
+        time: "17:41"
+      - bug: "Incorrect **RoomMember joined-at time**."
+        fixed: true
+        time: "18:10"
+
 wishlist:
   - "Only **Invited emails** can register"
-  - "Fix **CSS for SmartPhones**"
+  - "See-once media messages"
+  - "Room settings: **commit all changes at once**"
+  - "Archive / remove rooms (**DMs too**)"
+  - "Pin rooms"
+  - "Favourite users"
+  - "Navigate to **previous/next image** within the room"
+  - "Allow upload of files (**pdf, csv, etc.**)"
+  - "Tag **@all** within a room"
+  - "When tagging in a muted room, show a **new count indicator for mentions**"
+  - "Send **system message on call end**"
+  - "Add **system welcome message**"
+  - "Option to keep rooms that the user left, up to the **last message they were part of** (read-only)"
 
 bugs:
   - "When switching rooms, the user disconnects from an existing voice/videocall but others can still listen/watch them"
+  - "Fix preview of messages that **failed to decrypt**"
+  - "Fix **general channel**"

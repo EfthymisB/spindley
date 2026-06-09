@@ -152,7 +152,7 @@
   right: 0;
   bottom: 0;
   background: rgba(0, 0, 0, 0.5);
-  backdrop-filter: blur(4px);
+  backdrop-filter: blur(2px);
   display: flex;
   align-items: center;
   justify-content: center;
@@ -430,6 +430,101 @@
     height: 26px;
     font-size: var(--font-size-xs);
   }
+}
+
+/* Thread List Styles */
+.room-container {
+  display: flex;
+  flex-direction: column;
+}
+
+.threads-section {
+  margin-left: var(--spacing-md);
+  margin-top: var(--spacing-xxs);
+  margin-bottom: var(--spacing-xs);
+  border-left: 2px solid var(--border);
+  padding-left: var(--spacing-sm);
+}
+
+.threads-header {
+  display: flex;
+  align-items: center;
+  gap: var(--spacing-xs);
+  padding: var(--spacing-xxs) var(--spacing-xs);
+  cursor: pointer;
+  border-radius: var(--radius-sm);
+  transition: var(--transition-base);
+  color: var(--text-secondary);
+  font-size: var(--font-size-xs);
+  font-weight: var(--font-weight-medium);
+  user-select: none;
+}
+
+.threads-header:hover {
+  background: var(--bg-surface);
+  color: var(--text-primary);
+}
+
+.threads-label {
+  flex: 1;
+}
+
+.threads-list {
+  display: flex;
+  flex-direction: column;
+  gap: var(--spacing-xxs);
+  margin-top: var(--spacing-xs);
+}
+
+.thread-item {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--spacing-xs);
+  padding: var(--spacing-xs);
+  border-radius: var(--radius-sm);
+  cursor: pointer;
+  transition: var(--transition-base);
+  background: var(--bg-base);
+  border: 1px solid var(--border);
+}
+
+.thread-item:hover {
+  background: var(--bg-surface);
+  border-color: var(--button-primary);
+}
+
+.thread-content {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--spacing-xxs);
+}
+
+.thread-preview {
+  font-size: var(--font-size-xs);
+  color: var(--text-primary);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  line-height: 1.4;
+}
+
+.thread-meta {
+  display: flex;
+  align-items: center;
+  gap: var(--spacing-sm);
+  font-size: var(--font-size-xs);
+  color: var(--text-secondary);
+}
+
+.thread-replies {
+  font-weight: var(--font-weight-medium);
+}
+
+.thread-time {
+  opacity: 0.8;
+  margin-left: auto;
 }
 
 @media (min-width: 481px) and (max-width: 768px) {

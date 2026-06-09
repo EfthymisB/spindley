@@ -1,5 +1,18 @@
 import React, { useRef } from 'react'
-import { UserMinus2, UserPlus2, ImagePlus, Pencil } from 'lucide-react'
+import {
+  FileDigit,
+  FilePieChart,
+  FileSpreadsheet,
+  FileText,
+  FolderArchive,
+  ImagePlus,
+  Pencil,
+  ShieldCheck,
+  UserMinus2,
+  UserPlus2,
+  MessageSquare,
+  CornerDownRight
+} from 'lucide-react'
 import Avatar from './Avatar'
 import MessageActions from './MessageActions'
 import ProcessContent from './MentionUtils'
@@ -10,6 +23,7 @@ import Utils from './Utils'
 const ChatMessageItem = React.memo(
   ({
     msg,
+    msg_user_color,
     index,
     messages,
     currentRoomData,
@@ -19,8 +33,9 @@ const ChatMessageItem = React.memo(
     lastReadMessageId,
     onEdit,
     onReply,
-    onDelete,
-    onRepliedMesssageClick
+    onStartThread,
+    onOpenThread,
+    setToast
   }) => {
     const messageActionsRef = useRef(null)
 
@@ -69,6 +84,14 @@ const ChatMessageItem = React.memo(
       return message.message_type.split('.')[1]
     }
 
+    let mediaFileFormat
+    let replyToMediaFileFormat
+    if (msg.media_url) {
+      mediaFileFormat = msg.media_url.split('.').reverse()[1]
+    }
+    if (msg.reply_to?.media_url) {
+      replyToMediaFileFormat = msg.reply_to.media_url.split('.').reverse()[1]
+    }
     return (
       <React.Fragment>
         {shouldShowNewMessagesDivider(index) && (
@@ -86,20 +109,20 @@ const ChatMessageItem = React.memo(
             className={`message-header ${
               msg.sender_id === userId ? 'own-message' : ''
             }`}
-          >
-            <span className='message-username'>{msg.sender_username}</span>
-          </div>
+          ></div>
         ) : null}
 
         <div
           className={[
             'message-container',
             msg.sender_id === userId ? 'own-message' : '',
-            Utils.isSystemMessage(msg) && msg.message_type.split('.').join(' ')
+            Utils.isSystemMessage(msg) && msg.message_type.split('.').join(' '),
+            msg.is_thread_parent && 'thread-parent'
           ]
             .filter(Boolean)
             .join(' ')}
           onMouseLeave={handleMouseLeave}
+          data-message-id={msg.id}
         >
           {msg.sender_id !== userId && !Utils.isSystemMessage(msg) ? (
             <div className='message-avatar'>
@@ -122,132 +145,184 @@ const ChatMessageItem = React.memo(
               msg.message_type === 'deleted' && 'deleted-message',
               Object.keys(msg.reactions ?? {}).length > 0
                 ? 'with-reactions'
-                : ''
+                : '',
+              msg.is_thread_parent && 'thread-parent'
             ]
               .filter(Boolean)
               .join(' ')}
             id={`message-${msg.id}`}
           >
-            <div className={'message-content'}>
-              {/* Message is a reply to another message */}
-              {msg.reply_to && msg.message_type !== 'deleted' && (
-                <div
-                  className='message-reply-to'
-                  onClick={() => onRepliedMesssageClick(msg.reply_to.id)}
-                >
-                  <div className='message-reply-to-header'>
-                    Replying to {msg.reply_to.sender_username}
-                  </div>
-                  <div className='message-reply-to-content'>
-                    {msg.reply_to.message_type === 'voice_memo' ? (
-                      <VoiceMemoPlayer
-                        voiceMemoUrl={msg.reply_to.voice_memo_url}
-                        duration={msg.reply_to.voice_memo_duration}
-                        isOwnMessage={msg.reply_to.sender_id === userId}
-                        isReply={true}
-                        roomName={msg.room}
-                      />
-                    ) : ['image', 'video', 'gif'].includes(
-                        msg.reply_to.message_type
-                      ) ? (
-                      <MediaDisplay
-                        mediaUrl={msg.reply_to.media_url}
-                        mediaType={msg.reply_to.message_type}
-                        thumbnailUrl={msg.reply_to.media_thumbnail_url}
-                        width={msg.reply_to.media_width}
-                        height={msg.reply_to.media_height}
-                        filename={msg.reply_to.media_filename}
-                        isReply={true}
-                        roomName={msg.room}
-                      />
-                    ) : msg.reply_to.message_type === 'video' ? (
-                      '🎥 Video'
-                    ) : (
-                      msg.reply_to.content
-                    )}
-                  </div>
-                </div>
-              )}
-
-              {/* Message content rendering */}
-              {msg.message_type === 'deleted' ? (
-                <div className='deleted-message-content'>
-                  <em>This message was deleted</em>
-                </div>
-              ) : Utils.isSystemMessage(msg) ? (
-                <div
-                  className={`system-message-content ${getSystemMessageSubType(
-                    msg
-                  )}`}
-                >
-                  {getSystemMessageSubType(msg) === 'member_removed' ? (
-                    <UserMinus2 size={20} />
-                  ) : getSystemMessageSubType(msg) === 'member_added' ? (
-                    <UserPlus2 size={20} />
-                  ) : getSystemMessageSubType(msg) === 'avatar_changed' ? (
-                    <ImagePlus size={20} />
-                  ) : getSystemMessageSubType(msg) === 'name_changed' ? (
-                    <Pencil size={20} />
-                  ) : null}
-                  <em>{msg.message || msg.content}</em>
-                </div>
-              ) : msg.message_type === 'voice_memo' ? (
-                <VoiceMemoPlayer
-                  voiceMemoUrl={msg.voice_memo_url}
-                  duration={msg.voice_memo_duration}
-                  isOwnMessage={msg.sender_id === userId}
-                  roomName={msg.room}
-                />
-              ) : ['image', 'video', 'gif'].includes(msg.message_type) ? (
-                <MediaDisplay
-                  mediaUrl={msg.media_url}
-                  mediaType={msg.message_type}
-                  thumbnailUrl={msg.media_thumbnail_url}
-                  width={msg.media_width}
-                  height={msg.media_height}
-                  filename={msg.media_filename}
-                  roomName={msg.room}
-                />
-              ) : (
-                <ProcessContent
-                  content={msg.message || msg.content}
-                  currentUser={username}
-                  mentionedUsers={allUsers
-                    .filter(user => msg.mentioned_user_ids.includes(user.id))
-                    .map(user => user.username)}
-                />
-              )}
-              {/* Message reactions */}
-              {msg.message_type !== 'deleted' &&
-                Object.keys(msg.reactions ?? {}).length > 0 && (
+            <div className='message-wrapper'>
+              <div className={'message-content'}>
+                {/* Message is a reply to another message */}
+                {msg.reply_to && msg.message_type !== 'deleted' && (
                   <div
-                    className={`message-reactions ${
-                      msg.sender_id === userId ? 'own-message' : ''
-                    }`}
+                    className='message-reply-to'
+                    onClick={() => Utils.handleMessageClick(msg.reply_to.id)}
                   >
-                    {Object.entries(msg.reactions).map(
-                      ([reaction_type, user_ids]) => (
-                        <div
-                          className={`reaction ${
-                            user_ids.includes(userId) ? 'reacted' : ''
-                          }`}
-                          key={reaction_type}
-                          title={reaction_type.replaceAll('_', ' ')}
-                          // onClick={() => onReactionClick(reaction_type)}
-                        >
-                          <span>{Utils.reactions[reaction_type]}</span>
-                          <span>{user_ids.length}</span>
-                        </div>
-                      )
-                    )}
+                    <div className='message-reply-to-header'>
+                      {msg.reply_to.sender_username}
+                    </div>
+                    <div className='message-reply-to-content'>
+                      {msg.reply_to.message_type === 'voice_memo' ? (
+                        <VoiceMemoPlayer
+                          voiceMemoUrl={msg.reply_to.voice_memo_url}
+                          duration={msg.reply_to.voice_memo_duration}
+                          isOwnMessage={msg.reply_to.sender_id === userId}
+                          isReply={true}
+                          roomName={msg.room.name}
+                        />
+                      ) : ['image', 'video', 'gif'].includes(
+                          msg.reply_to.message_type
+                        ) ? (
+                        <MediaDisplay
+                          mediaUrl={msg.reply_to.media_url}
+                          mediaType={msg.reply_to.message_type}
+                          thumbnailUrl={msg.reply_to.media_thumbnail_url}
+                          width={msg.reply_to.media_width}
+                          height={msg.reply_to.media_height}
+                          filename={msg.reply_to.media_filename}
+                          isReply={true}
+                          roomName={msg.room.name}
+                        />
+                      ) : msg.reply_to.message_type === 'document' ? (
+                        ['xls', 'xlsx'].includes(replyToMediaFileFormat) ? (
+                          <FileSpreadsheet />
+                        ) : ['doc', 'docx', 'txt'].includes(
+                            replyToMediaFileFormat
+                          ) ? (
+                          <FileText />
+                        ) : replyToMediaFileFormat === 'pdf' ? (
+                          <FilePieChart />
+                        ) : replyToMediaFileFormat === 'zip' ? (
+                          <FolderArchive />
+                        ) : (
+                          <FileDigit />
+                        )
+                      ) : (
+                        msg.reply_to.content
+                      )}
+                    </div>
                   </div>
+                )}
+                {/* Message content rendering */}
+                {msg.message_type === 'deleted' ? (
+                  <div className='deleted-message-content'>
+                    <span>This message was deleted</span>
+                  </div>
+                ) : Utils.isSystemMessage(msg) ? (
+                  <div
+                    className={`system-message-content ${getSystemMessageSubType(
+                      msg
+                    )}`}
+                  >
+                    {getSystemMessageSubType(msg) === 'member_removed' ? (
+                      <UserMinus2 size={20} />
+                    ) : getSystemMessageSubType(msg) === 'member_added' ? (
+                      <UserPlus2 size={20} />
+                    ) : getSystemMessageSubType(msg) === 'avatar_changed' ? (
+                      <ImagePlus size={20} />
+                    ) : getSystemMessageSubType(msg) === 'name_changed' ? (
+                      <Pencil size={20} />
+                    ) : getSystemMessageSubType(msg) === 'room_keys_rotated' ? (
+                      <ShieldCheck size={20} />
+                    ) : null}
+                    <em>{msg.content}</em>
+                  </div>
+                ) : msg.message_type === 'voice_memo' ? (
+                  <VoiceMemoPlayer
+                    voiceMemoUrl={msg.voice_memo_url}
+                    duration={msg.voice_memo_duration}
+                    isOwnMessage={msg.sender_id === userId}
+                    roomName={msg.room.name}
+                  />
+                ) : ['image', 'video', 'gif', 'document'].includes(
+                    msg.message_type
+                  ) ? (
+                  <MediaDisplay
+                    mediaUrl={msg.media_url}
+                    mediaType={msg.message_type}
+                    thumbnailUrl={msg.media_thumbnail_url}
+                    width={msg.media_width}
+                    height={msg.media_height}
+                    pages={msg.media_pages}
+                    mediaSize={msg.media_size}
+                    timestamp={msg.timestamp}
+                    filename={msg.media_filename}
+                    roomName={msg.room.name}
+                  />
+                ) : (
+                  <>
+                    {isFirstInGroup(messages, index) &&
+                    msg.sender_id !== userId ? (
+                      <span
+                        className='message-username'
+                        style={{ color: msg_user_color }}
+                      >
+                        {msg.sender_username}
+                      </span>
+                    ) : null}
+                    <ProcessContent
+                      content={msg.content}
+                      currentUser={username}
+                      mentionedUsers={allUsers
+                        .filter(user =>
+                          msg.mentioned_user_ids.includes(user.id)
+                        )
+                        .map(user => user.username)}
+                    />
+                  </>
+                )}
+                {/* Message reactions */}
+                {msg.message_type !== 'deleted' &&
+                  Object.keys(msg.reactions ?? {}).length > 0 && (
+                    <div
+                      className={`message-reactions ${
+                        msg.sender_id === userId ? 'own-message' : ''
+                      }`}
+                    >
+                      {Object.entries(msg.reactions).map(
+                        ([reaction_type, user_ids]) => (
+                          <div
+                            className={`reaction ${
+                              user_ids.includes(userId) ? 'reacted' : ''
+                            }`}
+                            key={reaction_type}
+                            title={reaction_type.replaceAll('_', ' ')}
+                            // onClick={() => onReactionClick(reaction_type)}
+                          >
+                            <span>{Utils.reactions[reaction_type]}</span>
+                            <span>{user_ids.length}</span>
+                          </div>
+                        )
+                      )}
+                    </div>
+                  )}
+              </div>
+              {/* Thread indicator */}
+              {msg.is_thread_parent &&
+                msg.thread_reply_count > 0 &&
+                onOpenThread && (
+                  <button
+                    className='thread-indicator'
+                    onClick={() => onOpenThread(msg)}
+                    title='View thread'
+                  >
+                    <CornerDownRight size={16} />
+                    <MessageSquare size={16} />
+                    <span>
+                      {`${msg.thread_reply_count} ${
+                        msg.thread_reply_count === 1 ? 'reply' : 'replies'
+                      }`}
+                    </span>
+                  </button>
                 )}
             </div>
           </div>
 
           <div className='message-info-container'>
             {msg.sender_id === userId && (
-              <span className='message-status'>
+              <span className='message-status' title={msg.status}>
                 {Utils.getMessageReceiptIcon(msg)}
               </span>
             )}
@@ -258,7 +333,8 @@ const ChatMessageItem = React.memo(
                 currentUserId={userId}
                 onEdit={onEdit}
                 onReply={onReply}
-                onDelete={onDelete}
+                onStartThread={onStartThread}
+                setToast={setToast}
               />
             )}
             <span className='message-timestamp'>
@@ -280,7 +356,8 @@ const ChatMessageItem = React.memo(
       prevProps.msg.status === nextProps.msg.status &&
       prevProps.msg.is_edited === nextProps.msg.is_edited &&
       prevProps.msg.reactions === nextProps.msg.reactions &&
-      prevProps.index === nextProps.index
+      prevProps.index === nextProps.index &&
+      prevProps.index !== prevProps.messages.length - 1 // Always re-render if it's the second to last message
     )
   }
 )

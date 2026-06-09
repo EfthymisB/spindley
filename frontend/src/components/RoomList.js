@@ -3,24 +3,27 @@ import React, {
   useEffect,
   useImperativeHandle,
   useRef,
-  useState
+  useState,
+  useCallback,
+  useMemo
 } from 'react'
 
-import { getRooms, createRoom, getAllUsersStatus } from '../services/api'
 import {
-  AudioLines,
-  BellOff,
+  getRooms,
+  createRoom,
+  getAllUsersStatus,
+  getRoomThreads
+} from '../services/api'
+import {
   Check,
-  Image as ImageIcon,
   PlusSquare,
-  Trash2,
-  Video,
   X
 } from 'lucide-react'
 import './RoomList.css'
 import Avatar from './Avatar'
 import cryptoService from '../services/crypto'
 import Utils from './Utils'
+import RoomItem from './RoomItem'
 
 const RoomList = forwardRef(
   (
@@ -29,18 +32,18 @@ const RoomList = forwardRef(
       onRoomChange,
       userId,
       onRoomsLoaded,
-      rooms: externalRooms,
-      users
+      rooms,
+      users,
+      onThreadClick
     },
     ref
   ) => {
-    const [rooms, setRooms] = useState([])
-    // const [users, setUsers] = useState([])
     const [showNewGroup, setShowNewGroup] = useState(false)
     const [selectedUsers, setSelectedUsers] = useState([])
     const [groupName, setGroupName] = useState('')
-    const [loading, setLoading] = useState(true)
-    const [decryptedPreviews, setDecryptedPreviews] = useState({})
+    const [decryptedThreadPreviews, setDecryptedThreadPreviews] = useState({})
+    const [roomThreads, setRoomThreads] = useState({})
+    const [expandedThreads, setExpandedThreads] = useState({})
 
     const isLoadingRef = useRef(false)
     const roomsContainerRef = useRef(null)
@@ -49,44 +52,53 @@ const RoomList = forwardRef(
       loadRooms()
     }, [])
 
-    const decryptMessagePreview = async (message, room) => {
-      try {
-        return await cryptoService.decryptGroupMessage(
-          message.content,
-          room.name
+    // Decrypt thread previews only
+    useEffect(() => {
+      const decryptThreadPreviews = async () => {
+        const decrypted = {}
+        console.log('🧵 Decrypting thread previews...')
+
+        await Promise.all(
+          rooms.flatMap(room =>
+            (roomThreads[room.name] || []).map(async thread => {
+              if (thread.message_type === 'text' && thread.content) {
+                try {
+                  const decryptedMessage = await cryptoService.decryptGroupMessage(thread)
+                  decrypted[thread.id] = decryptedMessage.content
+                } catch (error) {
+                  console.error(
+                    `Failed to decrypt thread preview for thread ${thread.id}:`,
+                    error
+                  )
+                  decrypted[thread.id] = '[Encrypted]'
+                }
+              } else {
+                decrypted[thread.id] = 'NOTHING'
+              }
+            })
+          )
         )
-      } catch (error) {
-        console.error('Failed to decrypt preview:', error)
-        return '[Encrypted]'
+
+        setDecryptedThreadPreviews(decrypted)
       }
-    }
 
-    const decryptAllPreviews = async roomsList => {
-      const decrypted = {}
+      decryptThreadPreviews()
+    }, [rooms, roomThreads])
 
-      await Promise.all(
-        roomsList.map(async room => {
-          if (room.last_message.type === 'text') {
-            try {
-              decrypted[room.name] = await decryptMessagePreview(
-                room.last_message,
-                room
-              )
-            } catch (error) {
-              console.error(
-                `Failed to decrypt preview for ${room.name}:`,
-                error
-              )
-              decrypted[room.name] = '[Encrypted]'
-            }
-          } else {
-            // Non-text messages or no preview
-            decrypted[room.name] = room.last_message?.content || 'NOTHING'
-          }
-        })
-      )
-
-      setDecryptedPreviews(decrypted)
+    const loadThreadsForRoom = async roomName => {
+      try {
+        const response = await getRoomThreads(roomName)
+        setRoomThreads(prev => ({
+          ...prev,
+          [roomName]: response.data.threads || []
+        }))
+      } catch (err) {
+        console.error(`Failed to load threads for ${roomName}:`, err)
+        setRoomThreads(prev => ({
+          ...prev,
+          [roomName]: []
+        }))
+      }
     }
 
     const loadRooms = async () => {
@@ -97,74 +109,26 @@ const RoomList = forwardRef(
         const response = await getRooms()
         const roomsList = response.data.rooms
 
-        setRooms(response.data.rooms)
-        setLoading(false)
-
+        // Notify parent to update its state
         if (onRoomsLoaded) {
-          onRoomsLoaded(response.data.rooms)
+          onRoomsLoaded(roomsList)
         }
 
-        await decryptAllPreviews(roomsList)
+        // Load threads for all rooms
+        console.log(`🧵 Loading threads for all rooms...`)
+
+        roomsList.forEach(room => {
+          loadThreadsForRoom(room.name)
+        })
       } catch (err) {
         console.error('Failed to load rooms:', err)
-        setLoading(false)
       } finally {
         isLoadingRef.current = false
       }
     }
 
-    const updateRoomPreview = (
-      roomName,
-      preview,
-      timestamp,
-      status,
-      sender
-    ) => {
-      setRooms(prev => {
-        const updated = prev.map(room =>
-          room.name === roomName
-            ? {
-                ...room,
-                last_message: {
-                  preview: preview,
-                  timestamp: timestamp,
-                  sender: sender,
-                  status: status
-                }
-              }
-            : room
-        )
-
-        if (onRoomsLoaded) {
-          onRoomsLoaded(updated)
-        }
-
-        return updated
-      })
-    }
-
-    const updateUnreadCount = (roomName, count) => {
-      setRooms(prev => {
-        const updated = prev.map(room =>
-          room.name === roomName ? { ...room, unread_count: count } : room
-        )
-
-        if (onRoomsLoaded) {
-          onRoomsLoaded(updated)
-        }
-
-        return updated
-      })
-    }
-
-    const displayRooms = externalRooms || rooms
-
-    // Expose loadRooms AND rooms data to parent
+    // Expose refresh function to parent
     useImperativeHandle(ref, () => ({
-      updateRoomPreview,
-      updateUnreadCount,
-      loadRooms,
-      getRooms: () => rooms,
       refreshRooms: loadRooms
     }))
 
@@ -195,19 +159,36 @@ const RoomList = forwardRef(
       )
     }
 
-    if (loading) {
-      return <div className='room-list-loading'>Loading chats...</div>
+    const toggleThreadsExpanded = roomName => {
+      setExpandedThreads(prev => ({
+        ...prev,
+        [roomName]: !prev[roomName]
+      }))
     }
 
-    const sortedRooms = [...displayRooms].sort((a, b) => {
-      const aTime = a.last_message_timestamp
-        ? new Date(a.last_message_timestamp)
-        : new Date(0)
-      const bTime = b.last_message_timestamp
-        ? new Date(b.last_message_timestamp)
-        : new Date(0)
-      return bTime - aTime
-    })
+    const handleThreadClick = (e, thread) => {
+      e.stopPropagation() // Prevent room selection
+      if (onThreadClick) {
+        onThreadClick(thread)
+      }
+    }
+
+    // Memoize sorted rooms - only resort when rooms array changes
+    const sortedRooms = useMemo(() => {
+      return [...rooms].sort((a, b) => {
+        const aTime = a.last_message?.time
+          ? new Date(a.last_message.time)
+          : new Date(0)
+        const bTime = b.last_message?.time
+          ? new Date(b.last_message.time)
+          : new Date(0)
+        return bTime - aTime
+      })
+    }, [rooms])
+
+    if (isLoadingRef.current) {
+      return <div className='room-list-loading'>Loading chats...</div>
+    }
 
     const sortedUsers = [...users]
       .filter(user => user.id !== userId)
@@ -242,89 +223,18 @@ const RoomList = forwardRef(
               </div>
             ) : (
               sortedRooms.map(room => (
-                <div
+                <RoomItem
                   key={room.id}
-                  className={`room-item ${
-                    currentRoom === room.name ? 'active' : ''
-                  } ${room.notifications_muted ? 'muted' : ''}`}
-                  onClick={() => onRoomChange(room)}
-                >
-                  <div className='room-icon-wrapper'>
-                    <div className='room-avatar'>
-                      <Avatar
-                        avatarUrl={room.avatar_url}
-                        username={room.display_name || room.name}
-                        size='medium'
-                      />
-                    </div>
-                    {room.has_online_members && (
-                      <div
-                        className='online-indicator'
-                        title='Members online'
-                      ></div>
-                    )}
-                  </div>
-
-                  <div className='room-content'>
-                    <div className='room-header'>
-                      <span className='room-name'>{room.display_name}</span>
-                      {room.last_message.time && (
-                        <span className='room-timestamp'>
-                          {Utils.formatTimestamp(room.last_message.time)}
-                        </span>
-                      )}
-                    </div>
-
-                    <div className='room-preview'>
-                      {room.last_message.content ? (
-                        <span className='preview-text'>
-                          {room.last_message.type === 'deleted'
-                            ? 'Deleted message'
-                            : room.room_type === 'group'
-                            ? `${
-                                room.last_message.sender_id === userId
-                                  ? 'You'
-                                  : room.last_message.sender_username
-                              }: ${
-                                decryptedPreviews[room.name] ||
-                                room.last_message?.preview ||
-                                ''
-                              }`
-                            : decryptedPreviews[room.name] ||
-                              room.last_message?.preview ||
-                              ''}
-                          {room.last_message.type === 'deleted' ? (
-                            <Trash2 size={18} />
-                          ) : room.last_message.type === 'voice_memo' ? (
-                            <AudioLines size={18} />
-                          ) : room.last_message.type === 'image' ? (
-                            <ImageIcon size={18} />
-                          ) : room.last_message.type === 'video' ? (
-                            <Video size={18} />
-                          ) : null}
-                        </span>
-                      ) : (
-                        <span className='preview-text empty'>
-                          No messages yet
-                        </span>
-                      )}
-                      {room.notifications_muted ? (
-                        <BellOff
-                          size={16}
-                          className='mute-indicator'
-                          style={{ verticalAlign: 'middle' }}
-                        />
-                      ) : room.unread_count > 0 ? (
-                        <span className='unread-badge'>
-                          {room.unread_count}
-                        </span>
-                      ) : (
-                        room.last_message.sender_id === userId &&
-                        Utils.getMessageReceiptIcon(room.last_message)
-                      )}
-                    </div>
-                  </div>
-                </div>
+                  room={room}
+                  currentRoom={currentRoom}
+                  userId={userId}
+                  onRoomChange={onRoomChange}
+                  threads={roomThreads[room.name] || []}
+                  isExpanded={expandedThreads[room.name]}
+                  onToggleThreads={toggleThreadsExpanded}
+                  onThreadClick={handleThreadClick}
+                  decryptedThreadPreviews={decryptedThreadPreviews}
+                />
               ))
             )}
           </div>

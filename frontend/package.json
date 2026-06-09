@@ -3,6 +3,8 @@
   "version": "0.1.0",
   "private": true,
   "dependencies": {
+    "@embedpdf/core": "^2.1.1",
+    "@embedpdf/react-pdf-viewer": "^2.1.1",
     "@emoji-mart/data": "^1.2.1",
     "@emoji-mart/react": "^1.1.1",
     "@testing-library/dom": "^10.4.1",
@@ -17,6 +19,7 @@
     "js-yaml": "^4.1.1",
     "lodash.debounce": "^4.0.8",
     "lucide-react": "^0.562.0",
+    "pdfjs-dist": "^5.4.530",
     "process": "^0.11.10",
     "qrcode": "^1.5.4",
     "react": "^19.2.3",

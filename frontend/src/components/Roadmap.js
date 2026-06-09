@@ -154,8 +154,7 @@ function Roadmap () {
         onClick={() => setShowRoadmap(true)}
         title='View Roadmap'
       >
-        <Map size={20} />
-        Roadmap
+        <Map size={24} />
       </button>
 
       {showRoadmap && (

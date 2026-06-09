@@ -1,11 +1,8 @@
 import axios from 'axios'
-
-// Detect environment
-const isDevelopment = window.location.hostname === 'localhost'
-const API_URL = isDevelopment ? 'http://localhost:8000/api' : '/api'
+import { getApiUrl } from '../config'
 
 const api = axios.create({
-  baseURL: API_URL
+  baseURL: getApiUrl()
 })
 
 // Store the current session token (for unverified sessions)
@@ -39,6 +36,8 @@ export const login = (username, password) => {
   formData.append('password', password)
   return api.post('/token', formData)
 }
+
+export const getMediaTypes = () => api.get('/media-config')
 
 // ENCRYPTION ENDPOINTS
 export const updatePublicKey = publicKey =>
@@ -159,10 +158,14 @@ export const uploadRoomAvatar = (roomName, file) => {
   })
 }
 
-export const uploadMedia = (room, file) => {
+export const uploadMedia = (room, file, thumbnail = null) => {
   const formData = new FormData()
   formData.append('file', file)
   formData.append('room', room)
+
+  if (thumbnail) {
+    formData.append('thumbnail', thumbnail)
+  }
 
   return api.post('/upload-media', formData, {
     params: { room },
@@ -237,6 +240,24 @@ export const addMessageReaction = (messageId, reactionType) => {
 
 export const getMessageReactions = messageId => {
   return api.get(`/messages/${messageId}/reactions`)
+}
+
+// Thread endpoints
+export const createThread = (messageId, firstReply = '') => {
+  return api.post('/threads/create', {
+    message_id: messageId,
+    first_reply: firstReply
+  })
+}
+
+export const getThreadMessages = (messageId, limit = 50, before = null) => {
+  const params = { limit }
+  if (before) params.before = before
+  return api.get(`/threads/${messageId}/messages`, { params })
+}
+
+export const getRoomThreads = roomName => {
+  return api.get(`/rooms/${roomName}/threads`)
 }
 
 export default api

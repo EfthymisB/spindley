@@ -149,33 +149,66 @@ function Login ({ onLogin }) {
       if (!cryptoService.keyPair || !cryptoService.keyPair.privateKey) {
         console.log('🔑 Generating RSA key pair for new user...')
 
-        // Generate key pair
-        await cryptoService.generateKeyPair()
+        try {
+          // Generate key pair
+          await cryptoService.generateKeyPair()
+          console.log('✅ Key pair generated')
+        } catch (err) {
+          console.error('❌ Key generation failed:', err)
+          throw new Error('Key generation failed: ' + err.message)
+        }
 
-        // Save to IndexedDB (ensureDB() is called internally)
-        await cryptoService.savePrivateKey(pendingAuth.user_id)
+        try {
+          // Save to IndexedDB (ensureDB() is called internally)
+          await cryptoService.savePrivateKey(pendingAuth.user_id)
+          console.log('✅ Private key saved to IndexedDB')
+        } catch (err) {
+          console.error('❌ IndexedDB save failed:', err)
+          throw new Error('Failed to save keys. Is private browsing enabled? ' + err.message)
+        }
 
-        // Upload public key to server
-        const publicKeyBase64 = await cryptoService.exportPublicKey()
-        await updatePublicKey(publicKeyBase64)
-        console.log('✅ RSA key pair generated and uploaded')
+        try {
+          // Upload public key to server
+          const publicKeyBase64 = await cryptoService.exportPublicKey()
+          await updatePublicKey(publicKeyBase64)
+          console.log('✅ Public key uploaded to server')
+        } catch (err) {
+          console.error('❌ Public key upload failed:', err)
+          throw new Error('Failed to upload public key: ' + err.message)
+        }
       }
 
-      // Derive master key from recovery phrase
-      const masterKey = await cryptoService.deriveMasterKeyFromPhrase(
-        recoveryPhrase
-      )
-
-      // Encrypt private key with master key
-      const privateKey = cryptoService.keyPair.privateKey
-      const encryptedPrivateKey =
-        await cryptoService.encryptPrivateKeyWithMasterKey(
-          privateKey,
-          masterKey
+      try {
+        // Derive master key from recovery phrase
+        const masterKey = await cryptoService.deriveMasterKeyFromPhrase(
+          recoveryPhrase
         )
+        console.log('✅ Master key derived from recovery phrase')
+      } catch (err) {
+        console.error('❌ Master key derivation failed:', err)
+        throw new Error('Failed to derive master key: ' + err.message)
+      }
 
-      // Upload to server
-      await uploadEncryptedPrivateKey(encryptedPrivateKey)
+      try {
+        // Encrypt private key with master key
+        const privateKey = cryptoService.keyPair.privateKey
+        const masterKey = await cryptoService.deriveMasterKeyFromPhrase(
+          recoveryPhrase
+        )
+        const encryptedPrivateKey =
+          await cryptoService.encryptPrivateKeyWithMasterKey(
+            privateKey,
+            masterKey
+          )
+        console.log('✅ Private key encrypted with master key')
+
+        // Upload to server
+        await uploadEncryptedPrivateKey(encryptedPrivateKey)
+        console.log('✅ Encrypted private key uploaded to server')
+      } catch (err) {
+        console.error('❌ Encryption or upload failed:', err)
+        throw new Error('Failed to encrypt/upload private key: ' + err.message)
+      }
 
       console.log('✅ Recovery setup completed successfully')
 
@@ -183,7 +216,7 @@ function Login ({ onLogin }) {
       setShowTOTPSetup(true)
     } catch (err) {
       console.error('Failed to save recovery setup:', err)
-      setError('Failed to save recovery setup. Please try again.')
+      setError(err.message || 'Failed to save recovery setup. Please try again.')
       setShowRecoverySetup(false)
       setPendingAuth(null)
     }

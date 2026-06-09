@@ -9,10 +9,43 @@ function RecoveryPhraseSetup({ recoveryPhrase, onConfirmed, onSkip }) {
 
   const words = recoveryPhrase.split(' ')
 
-  const handleCopy = () => {
-    navigator.clipboard.writeText(recoveryPhrase)
-    setCopied(true)
-    setTimeout(() => setCopied(false), 2000)
+  const handleCopy = async () => {
+    try {
+      // Try modern Clipboard API first (works on most browsers)
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        await navigator.clipboard.writeText(recoveryPhrase)
+        setCopied(true)
+        setTimeout(() => setCopied(false), 2000)
+        return
+      }
+
+      // Fallback for older browsers and iOS Safari
+      const textArea = document.createElement('textarea')
+      textArea.value = recoveryPhrase
+      textArea.style.position = 'fixed'
+      textArea.style.left = '-999999px'
+      textArea.style.top = '-999999px'
+      document.body.appendChild(textArea)
+      textArea.focus()
+      textArea.select()
+
+      try {
+        const successful = document.execCommand('copy')
+        if (successful) {
+          setCopied(true)
+          setTimeout(() => setCopied(false), 2000)
+        } else {
+          alert('Could not copy. Please manually select and copy the text.')
+        }
+      } catch (err) {
+        alert('Could not copy. Please manually select and copy the text.')
+      } finally {
+        document.body.removeChild(textArea)
+      }
+    } catch (err) {
+      console.error('Copy failed:', err)
+      alert('Could not copy. Please manually select and copy the text.')
+    }
   }
 
   const handleContinue = () => {
