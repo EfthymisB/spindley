@@ -4,6 +4,32 @@ import rehypeRaw from 'rehype-raw'
 import DOMPurify from 'dompurify'
 import EmojiConvertor from 'emoji-js'
 
+// Extract URLs from text
+export const extractUrls = (text) => {
+  if (!text) return []
+
+  // Regex to match URLs (http, https, www)
+  // Stops at common markdown/punctuation characters
+  const urlRegex = /(https?:\/\/[^\s<>\[\]()]+)|(www\.[^\s<>\[\]()]+)/gi
+  const matches = text.match(urlRegex)
+
+  if (!matches) return []
+
+  // Normalize URLs and clean up trailing punctuation
+  return matches.map(url => {
+    // Remove trailing punctuation that's not part of the URL
+    url = url.replace(/[.,!?;:)\]]+$/, '')
+
+    if (url.startsWith('www.')) {
+      return 'https://' + url
+    }
+    return url
+  }).filter((url, index, self) => {
+    // Remove duplicates
+    return self.indexOf(url) === index
+  })
+}
+
 const emoji = new EmojiConvertor()
 emoji.replace_mode = 'unified' // output Unicode emojis
 emoji.allow_native = true // keep native emojis

@@ -80,6 +80,8 @@
   --button-media-hover: #9b59b6;
   --button-mute: hsl(30, 80%, 50%);
   --button-mute-hover: hsl(30, 80%, 40%);
+  --button-poll: hsl(30, 70%, 50%);
+  --button-poll-hover: hsl(30, 70%, 60%);
 
   /* Voice message colors */
   --voice-message-bg: #2c3350;
@@ -117,13 +119,13 @@
   /* ==========================================================================
      SPACING SCALE
      ========================================================================== */
-  --spacing-xs: 0.25rem;    /* 4px */
-  --spacing-sm: 0.5rem;     /* 8px */
-  --spacing-md: 0.75rem;    /* 12px */
-  --spacing-lg: 1rem;       /* 16px */
-  --spacing-xl: 1.5rem;     /* 24px */
-  --spacing-xxl: 2rem;      /* 32px */
-  --spacing-xxxl: 3rem;     /* 48px */
+  --spacing-xs: 0.25rem; /* 4px */
+  --spacing-sm: 0.5rem; /* 8px */
+  --spacing-md: 0.75rem; /* 12px */
+  --spacing-lg: 1rem; /* 16px */
+  --spacing-xl: 1.5rem; /* 24px */
+  --spacing-xxl: 2rem; /* 32px */
+  --spacing-xxxl: 3rem; /* 48px */
 
   /* ==========================================================================
      BORDER RADIUS SCALE
@@ -181,14 +183,14 @@
   /* ==========================================================================
      TYPOGRAPHY
      ========================================================================== */
-  --font-size-xs: 0.75rem;    /* 12px */
-  --font-size-sm: 0.875rem;   /* 14px */
-  --font-size-base: 1rem;     /* 16px */
-  --font-size-lg: 1.125rem;   /* 18px */
-  --font-size-xl: 1.25rem;    /* 20px */
-  --font-size-2xl: 1.5rem;    /* 24px */
-  --font-size-3xl: 1.875rem;  /* 30px */
-  --font-size-4xl: 2.25rem;   /* 36px */
+  --font-size-xs: 0.75rem; /* 12px */
+  --font-size-sm: 0.875rem; /* 14px */
+  --font-size-base: 1rem; /* 16px */
+  --font-size-lg: 1.125rem; /* 18px */
+  --font-size-xl: 1.25rem; /* 20px */
+  --font-size-2xl: 1.5rem; /* 24px */
+  --font-size-3xl: 1.875rem; /* 30px */
+  --font-size-4xl: 2.25rem; /* 36px */
 
   --font-weight-normal: 400;
   --font-weight-medium: 500;
@@ -234,33 +236,64 @@
 }
 
 @keyframes fadeIn {
-  from { opacity: 0; }
-  to { opacity: 1; }
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
 }
 
 @keyframes bounce {
-  0%, 100% { transform: translateY(0); }
-  50% { transform: translateY(-5px); }
+  0%,
+  100% {
+    transform: translateY(0);
+  }
+  50% {
+    transform: translateY(-5px);
+  }
 }
 
 @keyframes spin {
-  from { transform: rotate(0deg); }
-  to { transform: rotate(360deg); }
+  from {
+    transform: rotate(0deg);
+  }
+  to {
+    transform: rotate(360deg);
+  }
 }
 
 /* ==========================================================================
    GLOBAL UTILITY CLASSES
    ========================================================================== */
-.text-primary { color: var(--text-primary); }
-.text-secondary { color: var(--text-secondary); }
-.text-muted { color: var(--text-muted); }
-.text-success { color: var(--success); }
-.text-warning { color: var(--warning); }
-.text-error { color: var(--error); }
+.text-primary {
+  color: var(--text-primary);
+}
+.text-secondary {
+  color: var(--text-secondary);
+}
+.text-muted {
+  color: var(--text-muted);
+}
+.text-success {
+  color: var(--success);
+}
+.text-warning {
+  color: var(--warning);
+}
+.text-error {
+  color: var(--error);
+}
 
-.bg-surface { background: var(--bg-surface); }
-.bg-elevated { background: var(--bg-elevated); }
-.bg-accent { background: var(--bg-accent); }
+.bg-surface {
+  background: var(--bg-surface);
+}
+.bg-elevated {
+  background: var(--bg-elevated);
+}
+.bg-accent {
+  background: var(--bg-accent);
+}
 
 /* ==========================================================================
    MOBILE-FIRST RESPONSIVE UTILITIES
@@ -272,9 +305,9 @@
     --spacing-lg: 0.875rem;
     --spacing-xl: 1.25rem;
     --spacing-xxl: 1.5rem;
-    --font-size-base: 0.9375rem;  /* 15px */
-    --font-size-lg: 1rem;          /* 16px */
-    --font-size-xl: 1.125rem;      /* 18px */
+    --font-size-base: 0.9375rem; /* 15px */
+    --font-size-lg: 1rem; /* 16px */
+    --font-size-xl: 1.125rem; /* 18px */
   }
 }
 

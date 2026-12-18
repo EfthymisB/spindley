@@ -8,7 +8,9 @@ from sqlalchemy import (
     Text,
     UniqueConstraint,
 )
+from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.ext.declarative import declarative_base
+from sqlalchemy.ext.mutable import MutableDict
 from sqlalchemy.orm import relationship
 from datetime import datetime, timezone
 
@@ -101,14 +103,24 @@ class Message(Base):
     reply_to_message_id = Column(Integer, ForeignKey("messages.id"), nullable=True)
 
     # Thread support
-    thread_id = Column(Integer, nullable=True)  # ID of the parent message that started this thread
-    is_thread_parent = Column(Boolean, default=False)  # True if this message has a thread
+    thread_id = Column(
+        Integer, nullable=True
+    )  # ID of the parent message that started this thread
+    is_thread_parent = Column(
+        Boolean, default=False
+    )  # True if this message has a thread
     thread_reply_count = Column(Integer, default=0)  # Number of replies in the thread
-    thread_last_reply_at = Column(DateTime(timezone=True), nullable=True)  # When the last reply was sent
+    thread_last_reply_at = Column(
+        DateTime(timezone=True), nullable=True
+    )  # When the last reply was sent
 
     # Edit tracking
     edited_at = Column(DateTime(timezone=True), nullable=True)
     is_edited = Column(Boolean, default=False)
+
+    # Poll data (unencrypted) - stores votes and metadata
+    # Format: {"votes": {"0": [user_id1, user_id2], "1": [user_id3]}, "expires_at": "ISO timestamp", "allow_multiple": bool}
+    poll_data = Column(MutableDict.as_mutable(JSONB), nullable=True)
 
     sender = relationship("User", back_populates="messages")
     reply_to = relationship(

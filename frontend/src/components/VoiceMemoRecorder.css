@@ -1,4 +1,4 @@
-@import './theme.css';
+@import "./theme.css";
 
 .voice-memo-container {
   position: relative;
@@ -90,7 +90,6 @@ button:hover {
 
 .recording-time {
   min-width: 50px;
-  font-family: monospace;
   font-size: var(--font-size-lg);
 }
 
@@ -108,7 +107,6 @@ button:hover {
 .duration {
   color: var(--text-primary);
   font-weight: var(--font-weight-medium);
-  font-family: monospace;
   min-width: 50px;
   text-align: center;
 }
@@ -127,7 +125,6 @@ button:hover {
 
 .voice-memo-duration {
   font-size: var(--font-size-base);
-  font-family: monospace;
 }
 
 /* Mobile responsiveness */

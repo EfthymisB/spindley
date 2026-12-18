@@ -928,7 +928,10 @@ function Chat ({ username, userId, token, onLogout, onE2EEVerified }) {
           let possiblyDecryptedMessage = { ...data }
 
           // Only decrypt if NOT our own message AND it's a text message
-          if (data.sender_id !== userId && data.message_type === 'text') {
+          if (
+            (data.sender_id !== userId && data.message_type === 'text') ||
+            data.message_type === 'poll'
+          ) {
             possiblyDecryptedMessage = await cryptoService.decryptGroupMessage(
               data
             )
@@ -1102,12 +1105,35 @@ function Chat ({ username, userId, token, onLogout, onE2EEVerified }) {
       })
     }
 
+    // const handlePollVoteUpdate = data => {
+    //   console.debug('📊 Poll vote update received')
+    //   setMessages(prev => {
+    //     return prev.map(msg => {
+    //       if (msg.id === data.pollId) {
+    //         return {
+    //           ...msg,
+    //           poll_data: {
+    //             ...msg.poll_data,
+    //             votes: data.votes
+    //           }
+    //         }
+    //       }
+    //       return msg
+    //     })
+    //   })
+    // }
+
+    console.log('Setting up reaction and poll listeners')
+
     socket.on('reaction_added', handleReactionAdded)
     socket.on('reaction_removed', handleReactionRemoved)
+    // socket.on('poll_vote_update', handlePollVoteUpdate)
 
     return () => {
+      console.log('Removing reaction and poll listeners')
       socket.off('reaction_added', handleReactionAdded)
       socket.off('reaction_removed', handleReactionRemoved)
+      // socket.off('poll_vote_update', handlePollVoteUpdate)
     }
   }, [socket])
 

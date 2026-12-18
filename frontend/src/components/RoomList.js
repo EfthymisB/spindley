@@ -14,11 +14,7 @@ import {
   getAllUsersStatus,
   getRoomThreads
 } from '../services/api'
-import {
-  Check,
-  PlusSquare,
-  X
-} from 'lucide-react'
+import { Check, PlusSquare, X } from 'lucide-react'
 import './RoomList.css'
 import Avatar from './Avatar'
 import cryptoService from '../services/crypto'
@@ -63,7 +59,8 @@ const RoomList = forwardRef(
             (roomThreads[room.name] || []).map(async thread => {
               if (thread.message_type === 'text' && thread.content) {
                 try {
-                  const decryptedMessage = await cryptoService.decryptGroupMessage(thread)
+                  const decryptedMessage =
+                    await cryptoService.decryptGroupMessage(thread)
                   decrypted[thread.id] = decryptedMessage.content
                 } catch (error) {
                   console.error(
@@ -282,7 +279,7 @@ const RoomList = forwardRef(
                     </div>
                     <div>{user.username}</div>
                     {selectedUsers.includes(user.id) && (
-                      <Check size={20} className='checkmark' />
+                      <Check size={20} className='included-checkmark' />
                     )}
                   </div>
                 ))}

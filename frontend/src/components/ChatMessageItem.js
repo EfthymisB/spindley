@@ -15,9 +15,11 @@ import {
 } from 'lucide-react'
 import Avatar from './Avatar'
 import MessageActions from './MessageActions'
-import ProcessContent from './MentionUtils'
+import ProcessContent, { extractUrls } from './MentionUtils'
 import VoiceMemoPlayer from './VoiceMemoPlayer'
 import MediaDisplay from './MediaDisplay'
+import PollMessage from './PollMessage'
+import LinkPreview from './LinkPreview'
 import Utils from './Utils'
 
 const ChatMessageItem = React.memo(
@@ -35,7 +37,9 @@ const ChatMessageItem = React.memo(
     onReply,
     onStartThread,
     onOpenThread,
-    setToast
+    setToast,
+    socket,
+    currentRoom
   }) => {
     const messageActionsRef = useRef(null)
 
@@ -229,6 +233,24 @@ const ChatMessageItem = React.memo(
                     ) : null}
                     <em>{msg.content}</em>
                   </div>
+                ) : msg.message_type === 'poll' ? (
+                  (console.log(msg.content),
+                  (
+                    <PollMessage
+                      poll={{
+                        ...JSON.parse(msg.content),
+                        votes: msg.poll_data?.votes || {},
+                        allowMultipleAnswers:
+                          msg.poll_data?.allow_multiple || false,
+                        expiresAt: msg.poll_data?.expires_at,
+                        id: msg.id
+                      }}
+                      userId={userId}
+                      socket={socket}
+                      currentRoom={currentRoom}
+                      allUsers={allUsers}
+                    />
+                  ))
                 ) : msg.message_type === 'voice_memo' ? (
                   <VoiceMemoPlayer
                     voiceMemoUrl={msg.voice_memo_url}
@@ -262,15 +284,29 @@ const ChatMessageItem = React.memo(
                         {msg.sender_username}
                       </span>
                     ) : null}
-                    <ProcessContent
-                      content={msg.content}
-                      currentUser={username}
-                      mentionedUsers={allUsers
-                        .filter(user =>
-                          msg.mentioned_user_ids.includes(user.id)
+                    {/* Only show text if message is not just a URL */}
+                    {(() => {
+                      const urls = extractUrls(msg.content)
+                      const isOnlyUrl =
+                        urls.length === 1 && msg.content.trim() === urls[0]
+                      return (
+                        !isOnlyUrl && (
+                          <ProcessContent
+                            content={msg.content}
+                            currentUser={username}
+                            mentionedUsers={allUsers
+                              .filter(user =>
+                                msg.mentioned_user_ids.includes(user.id)
+                              )
+                              .map(user => user.username)}
+                          />
                         )
-                        .map(user => user.username)}
-                    />
+                      )
+                    })()}
+                    {/* Link previews */}
+                    {extractUrls(msg.content).map((url, idx) => (
+                      <LinkPreview key={idx} url={url} />
+                    ))}
                   </>
                 )}
                 {/* Message reactions */}
@@ -357,7 +393,9 @@ const ChatMessageItem = React.memo(
       prevProps.msg.is_edited === nextProps.msg.is_edited &&
       prevProps.msg.reactions === nextProps.msg.reactions &&
       prevProps.index === nextProps.index &&
-      prevProps.index !== prevProps.messages.length - 1 // Always re-render if it's the second to last message
+      prevProps.index !== prevProps.messages.length - 1 && // Always re-render if it's the second to last message
+      JSON.stringify(prevProps.msg.poll_data) ===
+        JSON.stringify(nextProps.msg.poll_data)
     )
   }
 )

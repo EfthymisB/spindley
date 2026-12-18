@@ -106,19 +106,6 @@
   box-sizing: border-box;
 }
 
-.gif-grid::-webkit-scrollbar {
-  width: 6px;
-}
-
-.gif-grid::-webkit-scrollbar-track {
-  background: transparent;
-}
-
-.gif-grid::-webkit-scrollbar-thumb {
-  background: var(--border-strong);
-  border-radius: var(--radius-sm);
-}
-
 .gif-item {
   cursor: pointer;
   border-radius: var(--radius-lg);

@@ -1,4 +1,5 @@
 import io
+import json
 import mimetypes
 import os
 import uuid
@@ -2312,6 +2313,7 @@ async def get_messages(
                     [r for r in msg.receipts if r.status == "delivered"]
                 ),
                 "reactions": group_message_reactions(msg.reactions or []),
+                "poll_data": msg.poll_data if msg.message_type == "poll" else None,
             }
             for msg in reversed(messages)
         ],
@@ -2974,6 +2976,7 @@ async def send_message(sid, data):
     thread_id = data.get("thread_id")  # Thread support
     room_name = data.get("room", "general")
     client_message_id = data.get("client_message_id")
+    poll_metadata = data.get("poll_metadata")
 
     # Messages arrive ALREADY ENCRYPTED from client (E2EE)
     # no server-side encryption/decryption needed
@@ -3008,6 +3011,23 @@ async def send_message(sid, data):
                 ) + 1
                 thread_parent.thread_last_reply_at = datetime.now(timezone.utc)
 
+        # Initialize poll_data if this is a poll message
+        poll_data_dict = None
+        if message_type == "poll":
+            # For polls, content is encrypted question/options
+            # poll_data stores unencrypted votes and metadata
+            poll_data_dict = {
+                "votes": {},
+                "expires_at": (
+                    poll_metadata.get("expires_at") if poll_metadata else None
+                ),
+                "allow_multiple": (
+                    poll_metadata.get("allow_multiple", False)
+                    if poll_metadata
+                    else False
+                ),
+            }
+
         msg = Message(
             content=message_content,
             sender_id=user_data["user_id"],
@@ -3028,6 +3048,7 @@ async def send_message(sid, data):
             ),
             reply_to_message_id=reply_to_message_id,
             thread_id=thread_id,  # Thread support
+            poll_data=poll_data_dict,
         )
         session.add(msg)
         await session.commit()
@@ -3128,6 +3149,7 @@ async def send_message(sid, data):
                 "status": "sent",
                 "reactions": {},
                 "thread_id": thread_id,  # Thread support
+                "poll_data": msg.poll_data if message_type == "poll" else None,
             },
         )
 
@@ -3400,6 +3422,7 @@ async def get_thread_messages(
             "media_pages": msg.media_pages,
             "edited_at": msg.edited_at.isoformat() if msg.edited_at else None,
             "is_edited": msg.is_edited,
+            "poll_data": msg.poll_data if msg.message_type == "poll" else None,
         }
         for msg in thread_messages
     ]
@@ -3481,6 +3504,74 @@ async def get_room_threads(
     ]
 
     return {"threads": formatted_threads}
+
+
+@sio.event
+async def poll_vote(sid, data):
+    """Handle poll voting"""
+    user_data = active_users.get(sid)
+    if not user_data:
+        logger.warning(f"❌ User not found for sid: {sid}")
+        return
+
+    room_name = data.get("room")
+    poll_id = message_id = data.get("pollId")
+    option_indices = data.get("optionIndices", [])
+    user_id = data.get("userId")
+
+    logger.debug(f"📊 Poll vote from {user_data['username']} in {room_name}")
+
+    from database import async_session_maker
+
+    async with async_session_maker() as session:
+        # Get the poll message
+        message_result = await session.execute(
+            select(Message).where(Message.id == message_id)
+        )
+        message = message_result.scalar_one_or_none()
+
+        if not message or message.message_type != "poll":
+            logger.warning(f"❌ Poll message not found: {message_id}")
+            return
+
+        # Get poll_data (unencrypted votes) - content stays encrypted
+        poll_data = message.poll_data or {"votes": {}, "allow_multiple": False}
+        votes = poll_data.get("votes", {})
+        allow_multiple = poll_data.get("allow_multiple", False)
+
+        # Remove user's previous votes if not allowing multiple answers
+        if not allow_multiple:
+            for option_idx in list(votes.keys()):
+                if user_id in votes[option_idx]:
+                    votes[option_idx].remove(user_id)
+                if not votes[option_idx]:
+                    del votes[option_idx]
+
+        for option_key, voter_list in votes.items():
+            if int(option_key) in option_indices:
+                if user_id not in voter_list:
+                    voter_list.append(user_id)
+            else:
+                if user_id in voter_list:
+                    voter_list.remove(user_id)
+
+        # Add user's vote
+        for option_idx in map(str, option_indices):
+            if option_idx not in votes:
+                votes[option_idx] = [user_id]
+            else:
+                if user_id not in votes[option_idx]:
+                    votes[option_idx].append(user_id)
+
+        # Update poll_data (not content - content stays encrypted)
+        poll_data["votes"] = votes
+        message.poll_data = poll_data
+        await session.commit()
+
+        # Broadcast updated votes to all users in the room
+        await sio.emit("poll_vote_update", {"pollId": poll_id, "votes": votes})
+
+        logger.debug(f"✅ Poll vote recorded for message {message_id}")
 
 
 @sio.event
@@ -3779,6 +3870,134 @@ async def leave_call(sid, data):
             )
 
         logger.info(f"✅ {username} left call")
+
+
+# ==================== LINK PREVIEW ====================
+
+
+@api.get("/link-preview")
+@handle_errors
+async def get_link_preview(url: str):
+    """Fetch link preview metadata from a URL"""
+    import httpx
+    from bs4 import BeautifulSoup
+    from urllib.parse import urlparse
+
+    try:
+        logger.debug(f"🔗 Fetching link preview for: {url}")
+
+        import re
+
+        # Special handling for X/Twitter links
+        if "twitter.com" in url or "x.com" in url:
+            logger.debug(f"🐦 Detected Twitter/X link, using microlink API")
+
+            async with httpx.AsyncClient(timeout=10.0) as client:
+                try:
+                    # Use microlink.io API for Twitter previews (free tier)
+                    microlink_url = f"https://api.microlink.io?url={url}"
+                    response = await client.get(microlink_url)
+
+                    if response.status_code == 200:
+                        data = response.json()
+
+                        if data.get("status") == "success" and "data" in data:
+                            preview_data = data["data"]
+
+                            # Extract image URL (handle both dict and string formats)
+                            image = None
+                            if isinstance(preview_data.get("image"), dict):
+                                image = preview_data["image"].get("url")
+                            elif isinstance(preview_data.get("image"), str):
+                                image = preview_data["image"]
+
+                            result = {
+                                "title": preview_data.get("title", "Twitter Post"),
+                                "description": preview_data.get("description", "")[
+                                    :200
+                                ],
+                                "image": image,
+                                "siteName": "X (formerly Twitter)",
+                                "url": url,
+                            }
+
+                            logger.debug(
+                                f"✅ Microlink result: title={result['title'][:50]}, image={bool(result['image'])}"
+                            )
+                            return result
+                except Exception as e:
+                    logger.warning(
+                        f"Microlink API failed for Twitter: {e}, falling back to standard scraping"
+                    )
+
+        # Fetch the URL with a timeout
+        async with httpx.AsyncClient(timeout=10.0, follow_redirects=True) as client:
+            response = await client.get(
+                url,
+                headers={
+                    "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36",
+                    "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,image/webp,*/*;q=0.8",
+                    "Accept-Language": "en-US,en;q=0.9",
+                    "Accept-Encoding": "gzip, deflate",
+                    "DNT": "1",
+                    "Connection": "keep-alive",
+                    "Upgrade-Insecure-Requests": "1",
+                },
+            )
+            response.raise_for_status()
+
+            # Parse HTML
+            soup = BeautifulSoup(response.text, "html.parser")
+
+            # Extract metadata
+            def get_meta_content(property_name, name_attr="property"):
+                tag = soup.find("meta", attrs={name_attr: property_name})
+                if not tag:
+                    tag = soup.find("meta", attrs={"name": property_name})
+                return tag.get("content") if tag else None
+
+            # Try multiple image sources
+            image = (
+                get_meta_content("og:image")
+                or get_meta_content("twitter:image")
+                or get_meta_content("twitter:image:src")
+            )
+
+            # Try multiple title sources
+            title = (
+                get_meta_content("og:title")
+                or get_meta_content("twitter:title")
+                or (soup.find("title") and soup.find("title").string)
+                or url
+            )
+
+            # Try multiple description sources
+            description = (
+                get_meta_content("og:description")
+                or get_meta_content("twitter:description")
+                or get_meta_content("description")
+            )
+
+            site_name = get_meta_content("og:site_name")
+            if not site_name:
+                site_name = urlparse(url).hostname
+
+            result = {
+                "title": title.strip() if title else url,
+                "description": description.strip()[:200] if description else "",
+                "image": image,
+                "siteName": site_name,
+                "url": url,
+            }
+
+            logger.debug(
+                f"✅ Link preview result: title={result['title'][:50]}, image={bool(image)}"
+            )
+            return result
+
+    except Exception as e:
+        logger.warning(f"❌ Failed to fetch link preview for {url}: {e}")
+        raise HTTPException(status_code=400, detail="Failed to fetch link preview")
 
 
 app.include_router(api)

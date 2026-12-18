@@ -13,6 +13,8 @@ import GifAndEmojiPicker from './GifAndEmpjiPicker'
 import MediaUpload from './MediaUpload'
 import MentionInput from './MentionInput'
 import VoiceMemoRecorder from './VoiceMemoRecorder'
+import PollButton from './PollButton'
+import PollCreator from './PollCreator'
 import cryptoService from '../services/crypto'
 import { parseMentions } from './MentionUtils'
 import {
@@ -45,6 +47,7 @@ const ChatInput = React.memo(
     const [replyingTo, setReplyingTo] = useState(null)
     const [editingMessage, setEditingMessage] = useState(null)
     const [showInputActions, setShowInputActions] = useState(false)
+    const [showPollCreator, setShowPollCreator] = useState(false)
 
     // Refs
     const mentionInputRef = useRef(null)
@@ -457,6 +460,44 @@ const ChatInput = React.memo(
       }
     }
 
+    // Handle poll creation
+    const handleCreatePoll = async pollData => {
+      if (!socket) return
+
+      try {
+        // Encrypt poll question and options only
+        const pollContent = {
+          question: pollData.question,
+          options: pollData.options
+        }
+        const encryptedPollData = await cryptoService.encryptForGroup(
+          JSON.stringify(pollContent),
+          currentRoom
+        )
+
+        // Send poll with metadata for backend
+        socket.emit('send_message', {
+          content: encryptedPollData,
+          user_id: userId,
+          room: currentRoom,
+          message_type: 'poll',
+          thread_id: threadId,
+          poll_metadata: {
+            expires_at: pollData.expiresAt,
+            allow_multiple: pollData.allowMultipleAnswers
+          }
+        })
+
+        console.debug('✅ Poll created and sent')
+      } catch (err) {
+        console.error('Failed to create poll:', err)
+        setToast({
+          message: err.response?.data?.detail || 'Failed to create poll',
+          type: 'error'
+        })
+      }
+    }
+
     const currentRoomDisplay =
       currentRoomData?.display_name || currentRoom || 'room'
 
@@ -532,6 +573,10 @@ const ChatInput = React.memo(
               onSend={handleSendVoiceMemo}
               disabled={!socket}
             />
+            <PollButton
+              onClick={() => setShowPollCreator(true)}
+              disabled={!socket}
+            />
           </div>
 
           <MentionInput
@@ -552,6 +597,13 @@ const ChatInput = React.memo(
             <Send size={20} />
           </button>
         </div>
+
+        {showPollCreator && (
+          <PollCreator
+            onClose={() => setShowPollCreator(false)}
+            onCreatePoll={handleCreatePoll}
+          />
+        )}
       </div>
     )
   })
