@@ -33,12 +33,12 @@
 }
 
 .video-call-btn {
-  background: var(--accent-primary);
+  background: var(--button-primary);
   color: var(--text-primary);
 }
 
 .video-call-btn:hover {
-  background: var(--accent-hover);
+  background: var(--button-primary-hover);
 }
 
 .call-interface {
@@ -353,7 +353,7 @@
 .settings-toggle {
   width: 100%;
   padding: var(--spacing-sm);
-  background: var(--accent-primary);
+  background: var(--button-primary);
   border: none;
   border-radius: var(--radius-md);
   cursor: pointer;
@@ -364,7 +364,7 @@
 }
 
 .settings-toggle:hover {
-  background: var(--accent-hover);
+  background: var(--button-primary-hover);
 }
 
 .quality-dropdown {

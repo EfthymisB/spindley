@@ -178,7 +178,7 @@ const MentionInput = forwardRef(
           value={value}
           onChange={onChange}
           onKeyDown={handleKeyDown}
-          placeholder={placeholder}
+          aria-label='Message' placeholder={placeholder}
           rows='1'
         />
 

@@ -35,6 +35,15 @@ function MediaDisplay ({
   const [arrayBuffer, setArrayBuffer] = useState(null)
   const [fileContent, setFileContent] = useState('')
 
+  useEffect(() => {
+    if (!lightboxOpen) return
+    const close = event => {
+      if (event.key === 'Escape') setLightboxOpen(false)
+    }
+    document.addEventListener('keydown', close)
+    return () => document.removeEventListener('keydown', close)
+  }, [lightboxOpen])
+
   const isExternalUrl =
     mediaUrl?.startsWith('http://') || mediaUrl?.startsWith('https://')
 
@@ -142,7 +151,16 @@ function MediaDisplay ({
       <>
         <div
           className={`media-message ${isReply ? 'reply' : ''}`}
-          {...(!isReply && { onClick: () => setLightboxOpen(true) })}
+          {...(!isReply && {
+            role: 'button', tabIndex: 0, 'aria-label': 'View full image',
+            onClick: () => setLightboxOpen(true),
+            onKeyDown: event => {
+              if (event.key === 'Enter' || event.key === ' ') {
+                event.preventDefault()
+                setLightboxOpen(true)
+              }
+            }
+          })}
         >
           <img src={fullThumbnailUrl} alt='Image' />
         </div>
@@ -155,12 +173,12 @@ function MediaDisplay ({
             >
               <div className='lightbox-btns'>
                 <button
-                  className='lightbox-close'
+                  className='lightbox-close' aria-label='Close preview'
                   onClick={() => setLightboxOpen(false)}
                 >
                   <X size={24} />
                 </button>
-                <button className='lightbox-download' onClick={handleDownload}>
+                <button className='lightbox-download' aria-label='Download file' onClick={handleDownload}>
                   <Download size={20} />
                 </button>
               </div>
@@ -253,7 +271,7 @@ function MediaDisplay ({
               <div className='lightbox-btns'>
                 {fileHelpers.supportsPreview(filename) && (
                   <button
-                    className='lightbox-download'
+                    className='lightbox-download' aria-label='Download file'
                     onClick={handleDownload}
                   >
                     <Download size={20} />
@@ -261,7 +279,7 @@ function MediaDisplay ({
                   </button>
                 )}
                 <button
-                  className='lightbox-close'
+                  className='lightbox-close' aria-label='Close preview'
                   onClick={() => setLightboxOpen(false)}
                 >
                   <X size={24} />

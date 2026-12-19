@@ -1,3 +1,4 @@
+import ResizablePanel from './ResizablePanel'
 import { verifyMembers } from '../services/fingerprints'
 import React, {
   useState,
@@ -22,6 +23,8 @@ import {
   Users,
   X,
   Plus,
+  MessagesSquare,
+  Ellipsis,
   MessageSquareLock,
   PanelRightOpen,
   PanelRightClose
@@ -104,7 +107,9 @@ function Chat ({ username, userId, onLogout }) {
   const [activeThread, setActiveThread] = useState(null)
   const [threads, setThreads] = useState({})
 
-  const loadingMoreRef = useRef(false) // Synchronous flag to prevent race conditions
+  const historyRequest = useRef(null)
+  const [loadingOlder, setLoadingOlder] = useState(false)
+  const historyAnchor = useRef(null)
   const scrollTimeoutRef = useRef(null)
   const lastMarkedMessagesRef = useRef(new Set())
   const markingInProgressRef = useRef(new Set())
@@ -113,7 +118,6 @@ function Chat ({ username, userId, onLogout }) {
   const messagesContainerRef = useRef(null)
   const roomListRef = useRef(null)
   const voiceCallRef = useRef(null)
-  const previousScrollHeightRef = useRef(0)
   const isInitialLoadRef = useRef(true)
   const notificationSoundRef = useRef(null)
   const onlineUsersRef = useRef(null)
@@ -1071,6 +1075,9 @@ function Chat ({ username, userId, onLogout }) {
 
   // Load messages when room changes
   useEffect(() => {
+    setLoadingOlder(false)
+    historyAnchor.current = null
+    let disposed = false
     if (!currentRoom || !e2eeReady) return
 
     const setupRoom = async () => {
@@ -1081,16 +1088,23 @@ function Chat ({ username, userId, onLogout }) {
       try {
         await loadRoomKeys()
       } catch {
+        if (disposed) return
         setToast({ type: 'error', message: 'Room keys unavailable. Please reopen the room.' })
         return
       }
 
+      if (disposed) return
       // Then load messages
       isInitialLoadRef.current = true
       await loadMessages(null, true)
     }
 
     setupRoom()
+    return () => {
+      disposed = true
+      historyRequest.current?.abort()
+      historyRequest.current = null
+    }
   }, [currentRoom, e2eeReady, loadRoomKeys])
 
   // Auto-scroll to bottom for new messages
@@ -1098,16 +1112,26 @@ function Chat ({ username, userId, onLogout }) {
     const currentCount = messages.length
     const previousCount = previousMessageCountRef.current
 
+    const anchor = historyAnchor.current
+    if (anchor) {
+      historyAnchor.current = null
+      if (anchor.node.isConnected) {
+        anchor.container.scrollTop += anchor.node.getBoundingClientRect().top - anchor.top
+      }
+      previousMessageCountRef.current = currentCount
+      return
+    }
+
     // Initial load - scroll to bottom instantly
     if (isInitialLoadRef.current && currentCount > 0) {
-      setTimeout(() => {
+      const timer = setTimeout(() => {
         messagesEndRef.current?.scrollIntoView({ behavior: 'instant' })
         isInitialLoadRef.current = false
         previousMessageCountRef.current = currentCount
         const inputArea = document.querySelector('.input-area textarea')
         inputArea?.focus()
       }, 200)
-      return
+      return () => clearTimeout(timer)
     }
 
     // Only scroll if new messages were added (not just updates like reactions/status)
@@ -1324,8 +1348,12 @@ function Chat ({ username, userId, onLogout }) {
   // Filter rooms based on search
   const filteredRooms = rooms.filter(room => {
     const displayName = (room.display_name || room.name).toLowerCase()
-    return displayName.includes(roomSearch.toLowerCase())
+    return displayName.includes(roomSearch.trim().toLowerCase())
   })
+
+  const visiblePeople = allUsers.filter(person =>
+    person.id !== userId && person.username.toLowerCase().includes(userSearch.trim().toLowerCase())
+  )
 
   const handleStartDM = async otherUserId => {
     try {
@@ -1368,40 +1396,35 @@ function Chat ({ username, userId, onLogout }) {
 
   const loadMessages = useCallback(
     async (beforeMessageId = null, isInitial = false) => {
-      if (loadingMoreRef.current) return
-
-      loadingMoreRef.current = true
-
+      if (!currentRoom || historyRequest.current || (!isInitial && (!beforeMessageId || !hasMoreMessages))) return
+      const request = new AbortController()
+      historyRequest.current = request
+      if (!isInitial) setLoadingOlder(true)
       try {
-        const response = await getMessages(
-          currentRoomData.name,
-          MESSAGES_CHUNK_SIZE,
-          beforeMessageId
-        )
-
-        console.debug('🔓 Decrypting messages for room:', currentRoomData.name)
-        const decryptedMessages = await cryptoService.decryptGroupMessages(
-          response.data.messages
-        )
+        const { data } = await getMessages(currentRoom, MESSAGES_CHUNK_SIZE, beforeMessageId, request.signal)
+        const page = await cryptoService.decryptGroupMessages(data.messages)
+        if (request.signal.aborted) return
 
         if (isInitial) {
-          setMessages(decryptedMessages)
-        } else {
-          setMessages(prev => [...decryptedMessages, ...prev])
+          setMessages(page)
+          setLastReadMessageId(data.last_read_message_id)
+        } else if (page.length) {
+          const container = messagesContainerRef.current
+          const node = container?.querySelector('[data-message-id]')
+          if (node) historyAnchor.current = { container, node, top: node.getBoundingClientRect().top }
+          setMessages(prev => [...page, ...prev])
         }
-
-        setLastReadMessageId(response.data.last_read_message_id)
-        setHasMoreMessages(decryptedMessages.length === MESSAGES_CHUNK_SIZE)
-
+        setHasMoreMessages(Boolean(data.has_more && page.length && page[0].id !== beforeMessageId))
         if (isInitial) {
-          await markRoomAsRead(currentRoomData.name)
-          if (roomListRef.current) {
-            roomListRef.current.refreshRooms()
-          }
+          markRoomAsRead(currentRoom).then(() => {
+            roomListRef.current?.refreshRooms()
+          }).catch(() => console.warn('Could not update read status'))
         }
       } catch (err) {
-        console.error('Failed to load messages:', err)
-
+        if (request.signal.aborted) return
+        if (err.response?.status !== 401) {
+          setToast({ type: 'error', message: 'Could not load messages. Please try again.' })
+        }
         if (err.response?.status === 401) {
           setToast({
             message:
@@ -1413,67 +1436,14 @@ function Chat ({ username, userId, onLogout }) {
           window.location.reload()
           cryptoService.clearMessageCache()
         }
-      }
-
-      loadingMoreRef.current = false
-    },
-    [currentRoomData]
-  )
-
-  const loadMoreMessages = useCallback(
-    async beforeMessageId => {
-      // Synchronous check using ref to prevent race conditions
-      if (loadingMoreRef.current) {
-        return
-      }
-
-      // Set both ref (synchronous) and state (for UI)
-      loadingMoreRef.current = true
-
-      const container = messagesContainerRef.current
-      if (!container) {
-        console.error('TODO: Messages container not found')
-        loadingMoreRef.current = false
-        return
-      }
-
-      previousScrollHeightRef.current = container.scrollHeight
-
-      try {
-        const response = await getMessages(
-          currentRoom,
-          MESSAGES_CHUNK_SIZE,
-          beforeMessageId
-        )
-
-        if (response.data.messages.length > 0) {
-          console.debug('🔓 Decrypting messages for room:', currentRoom)
-          const decryptedMessages = await cryptoService.decryptGroupMessages(
-            response.data.messages
-          )
-          setMessages(prev => [...decryptedMessages, ...prev])
-          setHasMoreMessages(decryptedMessages.length === MESSAGES_CHUNK_SIZE)
-
-          setTimeout(() => {
-            const newScrollHeight = container.scrollHeight
-            const heightDifference =
-              newScrollHeight - previousScrollHeightRef.current
-            container.scrollTop = heightDifference
-          }, 0)
-        } else {
-          setHasMoreMessages(false)
-        }
-      } catch (err) {
-        console.error('Failed to load more messages:', err)
-        setToast({
-          message: err.response?.data?.detail || 'Failed to load more messages',
-          type: 'error'
-        })
       } finally {
-        loadingMoreRef.current = false
+        if (historyRequest.current === request) {
+          historyRequest.current = null
+          setLoadingOlder(false)
+        }
       }
     },
-    [currentRoom]
+    [currentRoom, hasMoreMessages]
   )
 
   const handleScrollEvent = useCallback(() => {
@@ -1483,7 +1453,7 @@ function Chat ({ username, userId, onLogout }) {
     // Use ref instead of state for synchronous check
     if (
       container.scrollTop < 50 &&
-      !loadingMoreRef.current &&
+      !historyRequest.current &&
       hasMoreMessages
     ) {
       const oldestMessageId = messages.length > 0 ? messages[0].id : null
@@ -1528,9 +1498,8 @@ function Chat ({ username, userId, onLogout }) {
     }, 2000)
   }, [
     messages,
-    loadingMoreRef,
     hasMoreMessages,
-    loadMoreMessages,
+    loadMessages,
     currentRoom,
     userId,
     messagesContainerRef
@@ -1556,6 +1525,9 @@ function Chat ({ username, userId, onLogout }) {
   }, [handleScrollEvent])
 
   const handleRoomChange = async room => {
+    setActiveThread(null)
+    setShowRoomSettings(false)
+    setRoomSidebarOpen(false)
     setCurrentRoomData(room)
     setCurrentRoom(room?.name ?? null)
     if (!room) setMessages([])
@@ -1576,6 +1548,8 @@ function Chat ({ username, userId, onLogout }) {
   const handleStartThread = async message => {
     try {
       await createThread(message.id, '')
+      setShowRoomSettings(false)
+      setRoomSidebarOpen(false)
       setActiveThread(message)
       setToast({
         message: 'Thread created',
@@ -1596,6 +1570,8 @@ function Chat ({ username, userId, onLogout }) {
       handleRoomChangeMobile(messageRoom)
     }
     const decryptedMessage = await cryptoService.decryptGroupMessage(message)
+    setShowRoomSettings(false)
+    setRoomSidebarOpen(false)
     setActiveThread(decryptedMessage)
   }
 
@@ -1617,9 +1593,30 @@ function Chat ({ username, userId, onLogout }) {
   //   )
   // }
 
-  const toggleShowRoomActions = () => {
-    setShowRoomActions(!showRoomActions)
-  }
+  const roomActionsRef = useRef(null)
+  useEffect(() => {
+    setShowRoomActions(false)
+  }, [currentRoom])
+  useEffect(() => {
+    if (!showRoomActions) return
+    const dismiss = event => {
+      if (!roomActionsRef.current?.contains(event.target)) setShowRoomActions(false)
+    }
+    const escape = event => {
+      if (event.key === 'Escape') {
+        setShowRoomActions(false)
+        roomActionsRef.current?.querySelector('.chat-header-expand-actions-btn')?.focus()
+      }
+    }
+    document.addEventListener('pointerdown', dismiss)
+    document.addEventListener('focusin', dismiss)
+    document.addEventListener('keydown', escape)
+    return () => {
+      document.removeEventListener('pointerdown', dismiss)
+      document.removeEventListener('focusin', dismiss)
+      document.removeEventListener('keydown', escape)
+    }
+  }, [showRoomActions])
 
   return (
     <div
@@ -1635,22 +1632,21 @@ function Chat ({ username, userId, onLogout }) {
           onClick={() => setSidebarOpen(false)}
         />
       )}
-      {/* Sidebar */}
+      <ResizablePanel side='left' label='Navigation'>
       <div className={`sidebar ${sidebarOpen ? 'sidebar-open' : ''}`}>
         {/* Mobile close button */}
         <button
-          className='sidebar-close-btn mobile-only'
+          className='sidebar-close-btn mobile-only' aria-label='Close navigation'
           onClick={() => setSidebarOpen(false)}
         >
           <X size={24} />
         </button>
 
         <div className='sidebar-header'>
-          <div className='logo' onClick={() => window.location.reload()}>
-            Spindley
-          </div>
+          <button className='logo' onClick={() => { handleRoomChange(null); setSidebarOpen(false) }}
+            aria-label='Spindley home'><MessagesSquare /> Spindley</button>
           <div className='sidebar-header-e2ee'>
-            <MessageSquareLock size={16} /> Full End-to-End Encrypted
+            <MessageSquareLock size={16} /> End-to-end encrypted
           </div>
         </div>
         <div className='user-info'>
@@ -1661,7 +1657,7 @@ function Chat ({ username, userId, onLogout }) {
               onUpload={handleAvatarUpload}
               setToast={setToast}
             />
-            <div className='user-details'></div>
+
             <p>
               <strong>{username}</strong>
             </p>
@@ -1691,25 +1687,28 @@ function Chat ({ username, userId, onLogout }) {
             onClick={() => setSidebarTab('users')}
           >
             <Users size={20} />
-            Users
+            People
           </button>
         </div>
 
         {/* Tab Content */}
         {sidebarTab === 'rooms' ? (
           <div className='tab-content'>
-            {/* Search bar for rooms */}
+            <button className='new-group-btn' title='Create a Room' aria-haspopup='dialog'
+              onClick={() => roomListRef.current?.openCreateRoom()}>
+              <Plus size={18} aria-hidden /> Create room
+            </button>
             <div className='search-bar'>
               <Search size={16} />
               <input
                 type='text'
-                placeholder='Search rooms...'
+                aria-label='Search rooms' placeholder='Search rooms'
                 value={roomSearch}
                 onChange={e => setRoomSearch(e.target.value)}
               />
               {roomSearch && (
                 <button
-                  className='clear-search'
+                  className='clear-search' aria-label='Clear search'
                   onClick={() => setRoomSearch('')}
                 >
                   <X size={16} />
@@ -1720,9 +1719,13 @@ function Chat ({ username, userId, onLogout }) {
             <RoomList
               ref={roomListRef}
               currentRoom={currentRoom}
-              onRoomChange={handleRoomChangeMobile}
+              onRoomChange={room => {
+                setRoomSearch('')
+                handleRoomChangeMobile(room)
+              }}
               userId={userId}
               onRoomsLoaded={setRooms}
+              searching={Boolean(roomSearch.trim())}
               rooms={filteredRooms}
               users={allUsers}
               onThreadClick={handleOpenThread}
@@ -1737,13 +1740,13 @@ function Chat ({ username, userId, onLogout }) {
               <Search size={16} />
               <input
                 type='text'
-                placeholder='Search users...'
+                aria-label='Search people' placeholder='Search people'
                 value={userSearch}
                 onChange={e => setUserSearch(e.target.value)}
               />
               {userSearch && (
                 <button
-                  className='clear-search'
+                  className='clear-search' aria-label='Clear search'
                   onClick={() => setUserSearch('')}
                 >
                   <X size={16} />
@@ -1751,19 +1754,11 @@ function Chat ({ username, userId, onLogout }) {
               )}
             </div>
 
-            {/* <h4>
-              <Users
-                size={18}
-                style={{
-                  marginRight: '0.5rem',
-                  marginLeft: '0.5rem',
-                  verticalAlign: 'middle'
-                }}
-              />
-              {onlineCount - 1}/{allUsers.length - 1} online
-            </h4> */}
             <div className='online-users' ref={onlineUsersRef}>
-              {allUsers
+              {!visiblePeople.length && <p className='no-rooms' role='status'>
+                {userSearch.trim() ? 'No matching people' : 'Other members will appear here when they join.'}
+              </p>}
+              {visiblePeople
                 .sort((a, b) => {
                   if (a.is_online === b.is_online) {
                     return a.username.localeCompare(b.username)
@@ -1774,13 +1769,7 @@ function Chat ({ username, userId, onLogout }) {
                   user.username === username ? null : (
                     <div
                       key={`${user.id}-${user.avatar_url || 'default'}`}
-                      className={`user-item ${
-                        user.id !== userId ? 'clickable' : ''
-                      }`}
-                      onClick={() => handleStartDM(user.id)}
-                      title={
-                        user.id !== userId ? `Message ${user.username}` : ''
-                      }
+                      className='user-item'
                     >
                       <div className='user-icon-wrapper'>
                         <Avatar
@@ -1795,14 +1784,14 @@ function Chat ({ username, userId, onLogout }) {
                           title={user.is_online ? 'Online' : 'Offline'}
                         ></span>
                       </div>
-                      <span
-                        className={user.is_online ? '' : 'offline-username'}
-                      >
+                      <button className={user.is_online ? 'person-name' : 'person-name offline-username'}
+                        onClick={() => handleStartDM(user.id)}
+                        title={`Message ${user.username}`}>
                         {user.username}
-                      </span>
+                      </button>
 
                       {user.is_online ? (
-                        <div
+                        <button
                           className='user-call-icon'
                           onClick={e => {
                             e.stopPropagation()
@@ -1811,12 +1800,12 @@ function Chat ({ username, userId, onLogout }) {
                           title={`Call ${user.username}`}
                         >
                           <PhoneOutgoing size={16} />
-                        </div>
+                        </button>
                       ) : user.last_login ? (
-                        <div className='user-last-seen'>
-                          {`Last seen
-                            ${Utils.formatTimestamp(user.last_login)} ago`}
-                        </div>
+                        <time className='user-last-seen' dateTime={user.last_login}
+                          title={new Date(user.last_login).toLocaleString()}>
+                          {Utils.lastSeen(user.last_login)}
+                        </time>
                       ) : null}
                     </div>
                   )
@@ -1858,6 +1847,7 @@ function Chat ({ username, userId, onLogout }) {
         </div>
       </div>
 
+      </ResizablePanel>
       <div className='chat-main'>
         {showKeyWarning && (
           <KeyWarning
@@ -1869,6 +1859,10 @@ function Chat ({ username, userId, onLogout }) {
           <WelcomePage
             username={username}
             stats={activityStats}
+            openSidebar={tab => {
+              setSidebarTab(tab)
+              if (window.innerWidth <= 768) setSidebarOpen(true)
+            }}
             onRoomSelect={handleRoomChangeMobile}
             rooms={rooms}
           />
@@ -1877,7 +1871,7 @@ function Chat ({ username, userId, onLogout }) {
             <div className='chat-header'>
               {/* Mobile menu button */}
               <button
-                className='mobile-menu-btn mobile-only'
+                className='mobile-menu-btn mobile-only' aria-label='Open navigation'
                 onClick={() => setSidebarOpen(true)}
               >
                 <Menu size={24} />
@@ -1893,7 +1887,7 @@ function Chat ({ username, userId, onLogout }) {
                         }
                         size='medium'
                       />
-                      <span>{currentRoomData.display_name}</span>
+                      <span>{currentRoomData.display_name || currentRoomData.name}</span>
                     </div>
                     {/* {currentRoomTyping.length > 0 &&
                       (currentRoomData.room_type === 'dm' ? (
@@ -1909,9 +1903,20 @@ function Chat ({ username, userId, onLogout }) {
                       ))} */}
                   </div>
                 </div>
-                <div className='chat-header-actions-container'>
-                  {showRoomActions && (
-                    <div className='chat-header-actions'>
+                <div className='chat-header-actions-container' ref={roomActionsRef}>
+                  {currentRoom !== 'general' && (
+                    <button className='chat-header-expand-actions-btn'
+                      title='Room actions' aria-expanded={showRoomActions}
+                      aria-controls='room-actions'
+                      onClick={() => setShowRoomActions(open => !open)}>
+                      <Ellipsis size={20} />
+                    </button>
+                  )}
+                  <div id='room-actions' role='group' aria-label='Room controls'
+                    className={`chat-header-actions${showRoomActions ? ' expanded' : ''}`}
+                    onClick={event => {
+                      if (event.target.closest('button')) setShowRoomActions(false)
+                    }}>
                       {currentRoom !== 'general' && socket && (
                         <GroupVideoCall
                           socket={socket}
@@ -1943,7 +1948,12 @@ function Chat ({ username, userId, onLogout }) {
                       {currentRoom !== 'general' && (
                         <button
                           className='room-settings-btn'
-                          onClick={() => setShowRoomSettings(true)}
+                          aria-expanded={showRoomSettings}
+                          onClick={() => {
+                            setActiveThread(null)
+                            setRoomSidebarOpen(false)
+                            setShowRoomSettings(open => !open)
+                          }}
                           title='Room settings'
                         >
                           <Settings
@@ -1952,31 +1962,11 @@ function Chat ({ username, userId, onLogout }) {
                           />
                         </button>
                       )}
-                      {false ? (
-                        <span className='message-count-container'>
-                          <div className='message-count'>
-                            {messages.length} message
-                            {messages.length !== 1 ? 's' : ''}
-                          </div>
-                          {!hasMoreMessages && messages.length > 0 && (
-                            <div className='message-count'>(all loaded)</div>
-                          )}
-                        </span>
-                      ) : null}
-                    </div>
-                  )}
-                  <button
-                    className={`chat-header-expand-actions-btn ${
-                      showRoomActions ? 'expanded' : ''
-                    }`}
-                    onClick={toggleShowRoomActions}
-                  >
-                    <Plus size={18} />
-                  </button>
+                  </div>
                 </div>
                 <button
                   className='room-sidebar-toggle-btn'
-                  onClick={() => setRoomSidebarOpen(!roomSidebarOpen)}
+                  onClick={() => { setActiveThread(null); setShowRoomSettings(false); setRoomSidebarOpen(!roomSidebarOpen) }}
                   title={
                     roomSidebarOpen ? 'Close room sidebar' : 'Open room sidebar'
                   }
@@ -1998,7 +1988,7 @@ function Chat ({ username, userId, onLogout }) {
 
             <ChatMessages
               messages={messages}
-              loadingMoreRef={loadingMoreRef}
+              loadingOlder={loadingOlder}
               chatInputRef={chatInputRef}
               hasMoreMessages={hasMoreMessages}
               currentRoomData={currentRoomData}
@@ -2033,27 +2023,25 @@ function Chat ({ username, userId, onLogout }) {
           </>
         )}
       </div>
-      {showRoomSettings && (
-        <RoomSettings
-          roomData={currentRoomData}
-          allUsers={allUsers}
-          setToast={setToast}
-          onClose={() => setShowRoomSettings(false)}
-          onAvatarUpdate={(roomName, avatarUrl) => {
-            setRooms(prev =>
-              prev.map(r =>
-                r.name === roomName ? { ...r, avatar_url: avatarUrl } : r
-              )
-            )
-          }}
-          onDisplayNameUpdate={(roomName, displayName) => {
-            setRooms(prev =>
-              prev.map(r =>
-                r.name === roomName ? { ...r, display_name: displayName } : r
-              )
-            )
-          }}
-        />
+      {currentRoom && currentRoomData && showRoomSettings && (
+        <ResizablePanel side='right' label='Room settings'>
+          <RoomSettings
+            key={currentRoom}
+            roomData={currentRoomData}
+            allUsers={allUsers}
+            setToast={setToast}
+            onClose={() => {
+              setShowRoomSettings(false)
+              const trigger = document.querySelector('.room-settings-btn')
+              if (trigger?.offsetWidth) trigger.focus()
+              else document.querySelector('.chat-header-expand-actions-btn')?.focus()
+            }}
+            onRoomUpdate={(name, change) => {
+              setCurrentRoomData(room => room?.name === name ? { ...room, ...change } : room)
+              setRooms(prev => prev.map(room => room.name === name ? { ...room, ...change } : room))
+            }}
+          />
+        </ResizablePanel>
       )}
 
       {toast && (
@@ -2071,18 +2059,22 @@ function Chat ({ username, userId, onLogout }) {
         currentAttempt={e2eeSetupAttempt}
         maxAttempts={3}
       />
-      {currentRoom && (
+      {currentRoom && roomSidebarOpen && (
+        <ResizablePanel side='right' label='Room details'>
         <RoomSidebar
           isOpen={roomSidebarOpen}
           onClose={() => setRoomSidebarOpen(false)}
           messages={messages}
           hasMoreMessages={hasMoreMessages}
+          loadingOlder={loadingOlder}
           onLoadMoreMessages={loadMessages}
           currentRoom={currentRoom}
           allUsers={allUsers}
         />
+        </ResizablePanel>
       )}
       {activeThread && (
+        <ResizablePanel side='right' label='Thread'>
         <ThreadView
           parentMessage={activeThread}
           currentRoom={currentRoom}
@@ -2096,6 +2088,7 @@ function Chat ({ username, userId, onLogout }) {
           socket={socket}
           onClose={handleCloseThread}
         />
+        </ResizablePanel>
       )}
     </div>
   )

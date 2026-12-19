@@ -195,12 +195,12 @@
 }
 
 .btn-primary {
-  background: var(--accent-primary);
+  background: var(--button-primary);
   color: var(--text-primary);
 }
 
 .btn-primary:hover:not(:disabled) {
-  background: var(--accent-hover);
+  background: var(--button-primary-hover);
 }
 
 .btn-primary:disabled {

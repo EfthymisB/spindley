@@ -196,7 +196,7 @@
 
 .thread-input:focus {
   outline: none;
-  border-color: var(--button-primary);
+  border-color: var(--accent-primary);
   box-shadow: 0 0 0 3px var(--button-primary-alpha);
 }
 

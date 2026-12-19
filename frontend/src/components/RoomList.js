@@ -14,7 +14,7 @@ import {
   getAllUsersStatus,
   getRoomThreads
 } from '../services/api'
-import { Check, PlusSquare, X } from 'lucide-react'
+import { Check, X } from 'lucide-react'
 import './RoomList.css'
 import Avatar from './Avatar'
 import cryptoService from '../services/crypto'
@@ -28,13 +28,16 @@ const RoomList = forwardRef(
       onRoomChange,
       userId,
       onRoomsLoaded,
+      searching,
       rooms,
       users,
       onThreadClick
     },
     ref
   ) => {
-    const [showNewGroup, setShowNewGroup] = useState(false)
+    const groupDialog = useRef(null)
+    const [creating, setCreating] = useState(false)
+    const [groupError, setGroupError] = useState('')
     const [selectedUsers, setSelectedUsers] = useState([])
     const [groupName, setGroupName] = useState('')
     const [decryptedThreadPreviews, setDecryptedThreadPreviews] = useState({})
@@ -126,25 +129,31 @@ const RoomList = forwardRef(
 
     // Expose refresh function to parent
     useImperativeHandle(ref, () => ({
-      refreshRooms: loadRooms
+      refreshRooms: loadRooms,
+      openCreateRoom: () => {
+        setGroupError('')
+        groupDialog.current.showModal()
+        groupDialog.current.querySelector('input').focus()
+      }
     }))
 
     const handleCreateGroup = async () => {
-      if (!groupName.trim() || selectedUsers.length === 0) {
-        alert('Please enter a group name and select at least one member')
-        return
-      }
-
+      if (creating || !groupName.trim() || !selectedUsers.length) return
+      setCreating(true)
+      setGroupError('')
       try {
-        const response = await createRoom(groupName, 'group', selectedUsers)
+        const response = await createRoom(groupName.trim(), 'group', selectedUsers)
         await loadRooms()
         onRoomChange(response.data)
-        setShowNewGroup(false)
+        groupDialog.current?.close()
         setGroupName('')
         setSelectedUsers([])
       } catch (err) {
         console.error('Failed to create group:', err)
-        alert(err.response?.data?.detail || 'Failed to create group')
+        const detail = err.response?.data?.detail
+        setGroupError(typeof detail === 'string' ? detail : 'Could not create the room. Please try again.')
+      } finally {
+        setCreating(false)
       }
     }
 
@@ -183,10 +192,6 @@ const RoomList = forwardRef(
       })
     }, [rooms])
 
-    if (isLoadingRef.current) {
-      return <div className='room-list-loading'>Loading chats...</div>
-    }
-
     const sortedUsers = [...users]
       .filter(user => user.id !== userId)
       .sort((a, b) => {
@@ -196,27 +201,12 @@ const RoomList = forwardRef(
 
     return (
       <>
-        <div className='room-list' ref={roomsContainerRef}>
-          <div className='room-list-header'>
-            <h3>Chats</h3>
-            <div className='room-actions'>
-              <button
-                className='new-group-btn'
-                onClick={() => setShowNewGroup(!showNewGroup)}
-                title='Create a Room'
-              >
-                <PlusSquare size={24} />
-              </button>
-            </div>
-          </div>
-
+        <div className='room-list'>
           <div className='rooms' ref={roomsContainerRef}>
             {sortedRooms.length === 0 ? (
               <div className='no-rooms'>
-                <p>No chats yet</p>
-                <p className='no-rooms-hint'>
-                  Start a conversation using the buttons above
-                </p>
+                <p>{searching ? 'No matching rooms' : 'No chats yet'}</p>
+                <p className='no-rooms-hint'>{searching ? 'Try another search.' : 'Create a room above or message someone in People.'}</p>
               </div>
             ) : (
               sortedRooms.map(room => (
@@ -237,31 +227,33 @@ const RoomList = forwardRef(
           </div>
         </div>
 
-        {showNewGroup && (
-          <div
-            className='new-group-overlay'
-            onClick={() => setShowNewGroup(false)}
-          >
-            <div className='new-group-modal' onClick={e => e.stopPropagation()}>
+        <dialog ref={groupDialog} className='room-dialog' aria-labelledby='room-dialog-title'
+          onCancel={event => { if (creating) event.preventDefault() }}>
+          <form className='new-group-modal' onSubmit={event => {
+            event.preventDefault()
+            handleCreateGroup()
+          }}>
               <div className='new-group-header'>
-                <h2>New Group Chat</h2>
+                <h2 id='room-dialog-title'>Create a room</h2>
                 <button
-                  onClick={() => setShowNewGroup(false)}
-                  className='close-panel-btn'
+                  type='button' disabled={creating} onClick={() => groupDialog.current.close()}
+                  className='close-panel-btn' aria-label='Close'
                 >
                   <X size={24} />
                 </button>
               </div>
               <input
                 type='text'
-                placeholder='Group name'
+                placeholder='Group name' aria-label='Group name' required
                 value={groupName}
                 onChange={e => setGroupName(e.target.value)}
                 className='group-name-input'
               />
+              <strong>Members ({selectedUsers.length} selected)</strong>
               <div className='user-list'>
+                {!sortedUsers.length && <p>Another person needs to join before you can create a room.</p>}
                 {sortedUsers.map(user => (
-                  <div
+                  <button type='button' aria-pressed={selectedUsers.includes(user.id)}
                     key={user.id}
                     className={`user-item-selectable ${
                       selectedUsers.includes(user.id) ? 'selected' : ''
@@ -269,7 +261,7 @@ const RoomList = forwardRef(
                     onClick={() => toggleUserSelection(user.id)}
                   >
                     <div className='user-avatar-wrapper'>
-                      <Avatar avatarUrl={user.avatar_url} size='medium' />
+                      <Avatar username={user.username} avatarUrl={user.avatar_url} size='medium' />
                       {user.is_online && (
                         <div
                           className='online-indicator'
@@ -277,27 +269,27 @@ const RoomList = forwardRef(
                         ></div>
                       )}
                     </div>
-                    <div>{user.username}</div>
+                    <span className='member-option-name'>{user.username}</span>
                     {selectedUsers.includes(user.id) && (
                       <Check size={20} className='included-checkmark' />
                     )}
-                  </div>
+                  </button>
                 ))}
               </div>
+              {groupError && <div role='alert'>{groupError}</div>}
               <div className='group-actions'>
-                <button onClick={handleCreateGroup} className='create-btn'>
-                  Create Group
+                <button type='submit' disabled={creating || !groupName.trim() || !selectedUsers.length} className='create-btn'>
+                  {creating ? 'Creating...' : 'Create room'}
                 </button>
                 <button
-                  onClick={() => setShowNewGroup(false)}
+                  type='button' disabled={creating} onClick={() => groupDialog.current.close()}
                   className='cancel-btn'
                 >
                   Cancel
                 </button>
               </div>
-            </div>
-          </div>
-        )}
+          </form>
+        </dialog>
       </>
     )
   }

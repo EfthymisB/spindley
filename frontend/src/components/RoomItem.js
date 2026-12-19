@@ -66,6 +66,13 @@ const RoomItem = memo(
           className={`room-item ${currentRoom === room.name ? 'active' : ''} ${
             room.notifications_muted ? 'muted' : ''
           }`}
+          role='button' tabIndex={0} aria-current={currentRoom === room.name ? 'true' : undefined}
+          onKeyDown={event => {
+            if (event.target === event.currentTarget && ['Enter', ' '].includes(event.key)) {
+              event.preventDefault()
+              onRoomChange(room)
+            }
+          }}
           onClick={() => onRoomChange(room)}
         >
           <div className='room-icon-wrapper'>

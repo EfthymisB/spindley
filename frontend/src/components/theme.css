@@ -6,13 +6,16 @@
   /* ==========================================================================
      COLOR PALETTE - Backgrounds
      ========================================================================== */
-  --bg-app: #0f1115;
-  --bg-sidebar: #161a22;
-  --bg-surface: #1e2430;
-  --bg-elevated: #262c3a;
-  --bg-accent: #2c3350;
-  --bg-hover: #1a1f2e;
-  --bg-active: #222938;
+  --bg-app: #10121a;
+  --bg-base: var(--bg-app);
+  --icon-control: 20px;
+  --font-ui: 15px;
+  --bg-sidebar: #171a25;
+  --bg-surface: #202433;
+  --bg-elevated: #262b3c;
+  --bg-accent: #33395b;
+  --bg-hover: #222738;
+  --bg-active: #2b3045;
 
   /* Light backgrounds for modal overlays */
   --bg-light: #f8f9fa;
@@ -22,9 +25,9 @@
   /* ==========================================================================
      COLOR PALETTE - Text
      ========================================================================== */
-  --text-primary: #e6e8eb;
-  --text-secondary: #b2b7c2;
-  --text-muted: #7c8290;
+  --text-primary: #f3f4fb;
+  --text-secondary: #bbc1d3;
+  --text-muted: #aeb8cf;
   --text-disabled: #4a5060;
 
   /* Light theme text (for modals with light backgrounds) */
@@ -35,19 +38,36 @@
   /* ==========================================================================
      COLOR PALETTE - Borders
      ========================================================================== */
-  --border-subtle: #262c3a;
-  --border-strong: #2f3747;
-  --border-accent: #667eea;
+  --border-subtle: #262b3c;
+  --border-strong: #394056;
+  --border-accent: #818cf8;
   --border-light: #dee2e6;
   --border-light-strong: #adb5bd;
 
   /* ==========================================================================
      COLOR PALETTE - Accent Colors
      ========================================================================== */
-  --accent-primary: #667eea;
-  --accent-hover: #6a93ff;
-  --accent-muted: #1a2440;
-  --accent-purple: #764ba2;
+  --accent-primary: #b3baff;
+  --button-primary: #5253ca;
+  --button-primary-hover: #5c5cd6;
+  --button-primary-alpha: #989bff40;
+  --border: var(--border-strong);
+  --border-default: var(--border-strong);
+  --border-color: var(--border-strong);
+  --border-hover: var(--border-accent);
+  --font-size-md: var(--font-ui);
+  --spacing-xxs: 2px;
+  --spacing-2xl: var(--spacing-xxl);
+  --spacing-3xl: var(--spacing-xxxl);
+  --bg-secondary: var(--bg-surface);
+  --bg-tertiary: var(--bg-elevated);
+  --text-tertiary: var(--text-muted);
+  --text-danger: #ffa0aa;
+  --bg-danger: var(--error-bg);
+  --warning-hover: #ffda80;
+  --accent-hover: #d2d6ff;
+  --accent-muted: #303964;
+  --accent-purple: #5957cc;
 
   /* ==========================================================================
      COLOR PALETTE - Status Colors
@@ -84,21 +104,21 @@
   --button-poll-hover: hsl(30, 70%, 60%);
 
   /* Voice message colors */
-  --voice-message-bg: #2c3350;
+  --voice-message-bg: #33395b;
   --voice-green: #27ae60;
   --voice-green-hover: #2ecc71;
   --voice-red: #c0392b;
   --voice-red-hover: #e74c3c;
 
   /* Mention/Tag colors */
-  --mention-bg: #1a2440;
-  --mention-text: #6a93ff;
+  --mention-bg: #303964;
+  --mention-text: #a5afff;
   --mention-bg-light: #e3f2fd;
   --mention-text-light: #1976d2;
 
   /* Online status */
   --status-online: #27ae60;
-  --status-offline: #7c8290;
+  --status-offline: #9ca6bd;
   --status-away: #f4c152;
 
   /* Roadmap status colors */
@@ -110,7 +130,7 @@
   /* ==========================================================================
      GRADIENTS
      ========================================================================== */
-  --gradient-primary: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+  --gradient-primary: linear-gradient(135deg, #6065d8, #504cb1);
   --gradient-secondary: linear-gradient(135deg, #2e3863 0%, #563274 100%);
   --gradient-progress: linear-gradient(90deg, #4facfe 0%, #00f2fe 100%);
   --gradient-success: linear-gradient(135deg, #3ddc97 0%, #229954 100%);

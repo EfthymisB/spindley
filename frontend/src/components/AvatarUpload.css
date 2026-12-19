@@ -368,7 +368,7 @@
   width: 18px;
   height: 18px;
   border-radius: var(--radius-full);
-  background: var(--accent-primary);
+  background: var(--button-primary);
   cursor: pointer;
   border: 2px solid var(--bg-elevated);
   box-shadow: var(--shadow-sm);
@@ -384,7 +384,7 @@
   width: 18px;
   height: 18px;
   border-radius: var(--radius-full);
-  background: var(--accent-primary);
+  background: var(--button-primary);
   cursor: pointer;
   border: 2px solid var(--bg-elevated);
   box-shadow: var(--shadow-sm);

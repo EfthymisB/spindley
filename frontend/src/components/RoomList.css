@@ -8,39 +8,23 @@
   overflow-y: auto;
 }
 
-.room-list-header {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  padding: var(--spacing-sm);
-}
-
-.room-list-header h3 {
-  margin: 0;
-  padding: 0;
-}
-
-.room-actions {
-  display: flex;
-  gap: var(--spacing-sm);
-  align-items: center;
-}
-
 .new-group-btn {
-  background: none;
-  color: var(--text-secondary);
-  border: none;
-  padding: var(--spacing-xs);
-  border-radius: var(--radius-md);
-  cursor: pointer;
-  transition: var(--transition-slow);
   display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  min-height: 42px;
+  margin: 0 var(--spacing-sm) 10px;
+  border: 1px solid transparent;
+  border-radius: 12px;
+  color: var(--accent-primary);
+  background: var(--accent-muted);
+  font-size: 14px;
+  font-weight: 600;
+  cursor: pointer;
 }
-
-.new-group-btn:hover {
-  background: none;
-  color: var(--text-primary);
-}
+.new-group-btn:hover { color: white; border-color: var(--border-accent); }
 
 .room-item {
   display: flex;
@@ -145,37 +129,33 @@
 
 /* MODAL STYLES */
 
-.new-group-overlay {
-  position: fixed;
-  top: 0;
-  left: 0;
-  right: 0;
-  bottom: 0;
-  background: rgba(0, 0, 0, 0.5);
-  backdrop-filter: blur(2px);
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  z-index: var(--z-toast);
-}
-
-.new-group-modal {
-  /* padding: var(--spacing-lg); */
-  /* border-bottom: 1px solid var(--border-subtle); */
-
-  background: var(--bg-surface);
-  border-radius: var(--radius-xl);
+.room-dialog {
+  width: min(420px, 92vw);
   border: 1px solid var(--border-strong);
-  border-color: var(--border-accent);
-  box-shadow: var(--shadow-input);
-  width: 60%;
-  max-width: 300px;
-  max-height: 70vh;
-  display: flex;
-  flex-direction: column;
-  padding: var(--spacing-lg);
-  gap: var(--spacing-lg);
+  border-radius: 20px;
+  background: var(--bg-sidebar);
+  color: var(--text-primary);
+  box-shadow: 0 18px 80px #0006;
+  padding: 0;
 }
+.room-dialog::backdrop { background: #050815aa; backdrop-filter: blur(5px); }
+.room-dialog .new-group-modal {
+  display: flex; flex-direction: column; gap: 14px;
+  padding: 22px; width: 100%; max-height: 85dvh; box-sizing: border-box; overflow: auto;
+}
+.room-dialog .new-group-header { margin: 0; padding: 0; border: none; }
+.room-dialog .new-group-header h2 { margin: 0; font-size: 21px; }
+.room-dialog .group-name-input { margin: 0; min-height: 44px; }
+.room-dialog .user-list { overflow-y: auto; min-height: 68px; min-width: 0; }
+.room-dialog .member-option-name { min-width: 0; overflow-wrap: anywhere; text-align: left; }
+.room-dialog .user-avatar-wrapper, .room-dialog .included-checkmark { flex: none; }
+.room-dialog .user-item-selectable:focus-visible { outline-offset: -2px; }
+.room-dialog .user-item-selectable { width: 100%; background: var(--bg-surface); color: inherit; padding: 8px; margin-bottom: 5px; font-size: 15px; }
+.room-dialog .user-item-selectable.selected { background: var(--accent-muted); }
+.room-dialog .create-btn { background: #5858d9; color: white; }
+.room-dialog .create-btn:disabled { opacity: .55; cursor: default; transform: none; }
+.room-dialog .cancel-btn { background: var(--bg-elevated); }
+.room-dialog [role=alert] { color: #ffa5ae; }
 
 .new-group-header {
   display: flex;
@@ -271,7 +251,7 @@
   align-items: center;
   gap: var(--spacing-sm);
   padding: var(--spacing-xs);
-  margin-right: var(--spacing-xs);
+  box-sizing: border-box;
   border-radius: var(--radius-lg);
   cursor: pointer;
   transition: var(--transition-base);
@@ -283,7 +263,7 @@
 }
 
 .user-item-selectable.selected {
-  /* background: var(--accent-primary); */
+  /* background: var(--button-primary); */
   border-radius: var(--radius-xl);
   border: 1px solid var(--border-strong);
   border-color: var(--border-accent);
@@ -291,7 +271,7 @@
 
 .user-item-selectable.selected svg {
   color: var(--success);
-  margin-right: var(--spacing-md);
+  margin-left: auto;
 }
 
 .room-list-loading {
@@ -354,19 +334,6 @@
 
 /* Mobile responsiveness */
 @media (max-width: 480px) {
-  .room-list-header {
-    padding: var(--spacing-xs);
-  }
-
-  .room-actions {
-    gap: var(--spacing-xs);
-  }
-
-  .new-group-btn {
-    padding: var(--spacing-xs);
-    font-size: var(--font-size-xs);
-  }
-
   .room-item {
     padding: var(--spacing-xs);
   }
@@ -467,7 +434,7 @@
 
 .thread-item:hover {
   background: var(--bg-surface);
-  border-color: var(--button-primary);
+  border-color: var(--accent-primary);
 }
 
 .thread-content {

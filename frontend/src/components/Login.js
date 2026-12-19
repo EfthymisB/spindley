@@ -1,3 +1,4 @@
+import { Eye, EyeOff, MessagesSquare, LockKeyhole } from 'lucide-react'
 import React, { useState, useEffect } from 'react'
 import {
   login,
@@ -19,6 +20,8 @@ function Login ({ onLogin }) {
   useEffect(() => {
     getMediaTypes().then(({ data }) => setRegistrationOpen(data.registration_open)).catch(() => {})
   }, [])
+  const [visible, setVisible] = useState(false)
+  const [busy, setBusy] = useState(false)
   const [isRegister, setIsRegister] = useState(false)
   const [username, setUsername] = useState('')
   const [invitation, setInvitation] = useState('')
@@ -40,6 +43,8 @@ function Login ({ onLogin }) {
 
   const handleSubmit = async e => {
     e.preventDefault()
+    if (busy) return
+    setBusy(true)
     setError('')
 
     try {
@@ -88,6 +93,8 @@ function Login ({ onLogin }) {
       }
     } catch (err) {
       setError(err.response?.data?.detail || 'Authentication failed')
+    } finally {
+      setBusy(false)
     }
   }
 
@@ -244,53 +251,49 @@ function Login ({ onLogin }) {
   return (
     <div className='login-container'>
       <div className='login-box'>
-        <h2>{isRegister ? 'Register' : 'Login'}</h2>
-        <form onSubmit={handleSubmit}>
-          <input
-            type='text'
-            placeholder='Username'
-            value={username}
-            onChange={e => setUsername(e.target.value)}
-            required
-          />
-          {isRegister && (
-            <input
-              type='email'
-              placeholder='Email'
-              value={email}
-              onChange={e => setEmail(e.target.value)}
-              required
-            />
-          )}
-          {isRegister && (
-            <input
-              placeholder='Invitation code'
-              value={invitation}
-              onChange={e => setInvitation(e.target.value)}
-              autoComplete='off'
-              required
-            />
-          )}
-          <input
-            type='password'
-            placeholder={isRegister ? 'Password (12+ characters)' : 'Password'}
-            minLength={isRegister ? 12 : undefined}
-            value={password}
-            onChange={e => setPassword(e.target.value)}
-            required
-          />
-          {error && <div className='error'>{error}</div>}
-          <button type='submit'>{isRegister ? 'Register' : 'Login'}</button>
+        <div className='brand'><MessagesSquare aria-hidden /> Spindley</div>
+        <h1>{isRegister ? 'Create your account' : 'Welcome back'}</h1>
+        <p>{isRegister ? 'Use the email address from your invitation.' : 'Sign in to continue your conversations.'}</p>
+        <form onSubmit={handleSubmit} aria-busy={busy}>
+          <label>Username
+            <input placeholder='Username' autoComplete='username' autoCapitalize='none' required
+              value={username} onChange={e => setUsername(e.target.value)} />
+          </label>
+          {isRegister && <>
+            <label>Email
+              <input type='email' placeholder='Email' autoComplete='email' required
+                value={email} onChange={e => setEmail(e.target.value)} />
+            </label>
+            <label>Invitation code
+              <input placeholder='Invitation code' autoComplete='off' required
+                value={invitation} onChange={e => setInvitation(e.target.value)} />
+            </label>
+          </>}
+          <label htmlFor='login-password'>Password</label>
+          <div className='password-field'>
+            <input id='login-password' type={visible ? 'text' : 'password'}
+              autoComplete={isRegister ? 'new-password' : 'current-password'}
+              placeholder={isRegister ? 'At least 12 characters' : 'Password'}
+              minLength={isRegister ? 12 : undefined} value={password}
+              onChange={e => setPassword(e.target.value)} required />
+            <button type='button' aria-label={visible ? 'Hide password' : 'Show password'}
+              onClick={() => setVisible(!visible)}>
+              {visible ? <EyeOff size={18} /> : <Eye size={18} />}
+            </button>
+          </div>
+          {error && <div role='alert' className='error'>{error}</div>}
+          <button type='submit' disabled={busy}>{busy ? 'Please wait...' : isRegister ? 'Create account' : 'Sign in'}</button>
         </form>
-        {registrationOpen && <p>
-          {isRegister ? 'Already have an account?' : "Don't have an account?"}
-          <button
-            onClick={() => setIsRegister(!isRegister)}
-            className='link-button'
-          >
-            {isRegister ? 'Login' : 'Register'}
-          </button>
+        {registrationOpen && <p className='login-switch'>
+          {isRegister ? 'Already registered?' : 'Have an invitation?'}{' '}
+          <button disabled={busy} onClick={() => {
+            setIsRegister(!isRegister)
+            setPassword('')
+            setVisible(false)
+            setError('')
+          }} className='link-button'>{isRegister ? 'Sign in' : 'Create account'}</button>
         </p>}
+        <small><LockKeyhole size={14} /> End-to-end encrypted messages</small>
       </div>
 
       {/* Setup wizards for registration */}

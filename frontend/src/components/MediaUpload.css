@@ -163,13 +163,18 @@
 }
 
 .media-message img {
-  width: 100%;
+  width: auto;
+  max-width: 100%;
+  max-height: min(32dvh, 280px);
+  object-fit: contain;
   display: block;
 }
 
 .media-message.reply {
   max-width: 100px;
 }
+
+.media-message.reply img { max-height: 80px; }
 
 .media-message.reply:hover {
   transform: none;
