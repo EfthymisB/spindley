@@ -1,7 +1,7 @@
 import React, { useState, useEffect } from 'react'
 import './RecoveryPhraseSetup.css'
 
-function RecoveryPhraseSetup({ recoveryPhrase, onConfirmed, onSkip }) {
+function RecoveryPhraseSetup({ recoveryPhrase, onConfirmed, onCancel }) {
   const [step, setStep] = useState(1) // 1 = show phrase, 2 = verify
   const [verificationInput, setVerificationInput] = useState('')
   const [error, setError] = useState('')
@@ -67,14 +67,15 @@ function RecoveryPhraseSetup({ recoveryPhrase, onConfirmed, onSkip }) {
   return (
     <div className="recovery-phrase-overlay">
       <div className="recovery-phrase-modal">
+        {onCancel && <button className="back-button" onClick={onCancel}>Cancel replacement</button>}
         {step === 1 ? (
           <>
             <div className="recovery-phrase-header">
               <div className="shield-icon">🛡️</div>
               <h2>Save Your Recovery Phrase</h2>
               <p>
-                This 24-word phrase is the ONLY way to recover your encrypted
-                messages if you lose access to this device.
+                Keep these 24 words safe to recover your encryption key on another device.
+                {onCancel && ' The new phrase takes effect after you confirm your account password.'}
               </p>
             </div>
 

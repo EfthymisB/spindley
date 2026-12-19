@@ -1,0 +1,208 @@
+"""Run directly with the backend venv. Requires PostgreSQL tools on PATH."""
+import asyncio
+import os
+import secrets
+import socket
+import subprocess
+import tempfile
+from pathlib import Path
+from unittest.mock import AsyncMock, patch
+
+import httpx
+import pyotp
+from cryptography.fernet import Fernet
+
+
+async def exercise():
+    import main
+    from database import init_db, engine
+    await init_db()
+    async with httpx.AsyncClient(transport=httpx.ASGITransport(app=main.socket_app),
+                                 base_url="http://localhost/api/") as api:
+        api.headers.update({"Origin": "http://localhost", "X-Chat-Request": "1"})
+        def headers(token):
+            return {"Cookie": f"{main.SESSION_COOKIE}={token or ''}"}
+
+        async def connect(sid, token, uid=1, origin="http://localhost"):
+            return await main.connect(sid, {"HTTP_ORIGIN": origin, "HTTP_COOKIE": headers(token)["Cookie"]},
+                                      {"userId": uid})
+
+        async def request(method, path, token=None, expected=200, **kwargs):
+            api.cookies.clear()
+            res = await api.request(method, path, headers=headers(token), **kwargs)
+            assert res.status_code == expected, (path, res.status_code, res.text[:150])
+            result = res.json()
+            if res.cookies.get(main.SESSION_COOKIE):
+                assert "access_token" not in result
+                assert "HttpOnly" in res.headers["set-cookie"]
+                assert "samesite=strict" in res.headers["set-cookie"].lower()
+                result["_cookie"] = res.cookies.get(main.SESSION_COOKIE)
+            return result
+
+        health = await api.get("health")
+        assert health.headers["X-Content-Type-Options"] == "nosniff"
+        assert "frame-ancestors 'none'" in health.headers["Content-Security-Policy"]
+        assert "no-store" in health.headers["Cache-Control"]
+        assert (await api.post("token", content=b"x" * 1048577)).status_code == 413
+        async def chunks():
+            yield b"x" * 1048576
+            yield b"x"
+        assert (await api.post("register", content=chunks())).status_code == 413
+        async with main.async_session_maker() as db:
+            code = await main.invitations.issue(db, "guest@test.invalid")
+            assert not await main.invitations.consume(db, "other@test.invalid", code)
+            assert await main.invitations.consume(db, "guest@test.invalid", code)
+            await db.commit()
+            assert not await main.invitations.consume(db, "guest@test.invalid", code)
+            expired = await main.invitations.issue(db, "guest@test.invalid", -1)
+            assert not await main.invitations.consume(db, "guest@test.invalid", expired)
+        password = secrets.token_urlsafe(16)
+        async def register(name, expected=200):
+            async with main.async_session_maker() as db:
+                invite = await main.invitations.issue(db, name+"@test.invalid")
+            return await request("POST", "register", expected=expected,
+                                 json=dict(username=name, email=name+"@test.invalid", password=password, invitation=invite))
+
+        assert (await api.post("logout",headers={"Origin":"https://other.invalid"})).status_code == 403
+        assert (await api.post("logout",headers={"X-Chat-Request":""})).status_code == 403
+        await register("closed", 403)
+        os.environ["ALLOW_REGISTRATION"] = "true"
+        a, b = await register("alice"), await register("bob")
+        ta, tb = a["_cookie"], b["_cookie"]
+        await request("POST", "users/me/encrypted-private-key", tb, json={"encrypted_private_key":"original"})
+        await request("POST", "users/me/encrypted-private-key", tb, 403, json={"encrypted_private_key":"other"})
+        await request("POST", "rooms", ta, json=dict(name="private", room_type="group", member_ids=[]))
+        await request("GET", "messages?room=private", tb, 403)
+        await request("GET", "rooms/private/members", tb, 403)
+        await request("POST", "rooms/private/keys", tb, 403, json={"encrypted_keys":{}})
+        assert not await connect("bad", "invalid")
+        assert not await connect("other", ta, 2)
+        assert not await connect("wrong-origin", ta, origin="https://other.invalid")
+        assert (await api.get("avatars/missing.jpg", headers=headers(None))).status_code == 401
+        assert await connect("a", ta)
+        assert await connect("b", tb, 2)
+        with patch.object(main.sio, "emit", new_callable=AsyncMock) as emit:
+            await main.user_connected("a", {"username":"bob","user_id":b["user_id"]})
+            assert main.active_users["a"]["username"] == "alice"
+            emit.reset_mock()
+            await main.send_message("b", {"room":"private","content":"denied"})
+            assert not emit.called
+            await request("POST","rooms/private/keys",ta,json={"encrypted_keys":{"1":"test"}})
+            key = (await request("GET","rooms/private/keys",ta))["key_version"]
+            emit.reset_mock()
+            await main.send_message("a", {"room":"private","content":"opaque","key_version":key})
+            assert emit.await_args_list[0].kwargs["to"] == "a"
+            history = await request("GET","messages?room=private",ta)
+            assert len(history["messages"]) == 2
+            message_id = history["messages"][-1]["id"]
+            await request("GET", f"messages/{message_id}/receipts", tb, 403)
+            await request("GET", f"messages/{message_id}/reactions", tb, 403)
+            await request("PUT", f"messages/{message_id}", ta, 409,
+                          json={"new_content":"updated","key_version":"stale"})
+            await request("PUT", f"messages/{message_id}", ta,
+                          json={"new_content":"updated","key_version":key})
+            assert await main.join_call("b", {"roomName":"private","userId":1}) is False
+            assert not main.active_calls
+            with tempfile.TemporaryDirectory() as folder, patch.object(main, "VOICE_MEMOS_DIR", Path(folder)):
+                files = {"file": ("voice.webm", b"ciphertext", "audio/webm")}
+                await request("POST","upload-voice-memo?room=private",tb,403,files=files)
+                with patch.object(main, "USER_STORAGE_BYTES", 2):
+                    await request("POST","upload-voice-memo?room=private",ta,413,files=files)
+                assert not list(Path(folder).iterdir())
+                uploaded = await request("POST","upload-voice-memo?room=private",ta,files=files)
+                url = uploaded["url"]
+                await main.send_message("a", {"room":"private","content":"voice","key_version":key,
+                                             "message_type":"voice_memo","voice_memo_url":url})
+                assert (await api.get("http://localhost"+url)).status_code == 401
+                assert (await api.get("http://localhost"+url,headers=headers(tb))).status_code == 404
+                assert (await api.get("http://localhost"+url,headers=headers(ta))).content == b"ciphertext"
+                saved = await request("GET","messages?room=private",ta)
+                voice_id = saved["messages"][-1]["id"]
+                await request("DELETE",f"messages/{voice_id}",ta)
+                assert not list(Path(folder).iterdir())
+            payload = {"room_name":"private","username":"bob"}
+            await request("POST","rooms/members/add",ta,json=payload)
+            await request("GET","messages?room=private",tb)
+            await request("POST","rooms/private/keys",ta,409,json={"encrypted_keys":{"1":"incomplete"}})
+            await request("POST","rooms/private/keys",ta,json={"encrypted_keys":{"1":"a","2":"b"}})
+            await request("POST","rooms/members/remove",ta,json=payload)
+            await request("GET","messages?room=private",tb,403)
+            await request("POST","rooms/private/keys",ta,json={"encrypted_keys":{"1":"new"}})
+            assert await main.send_message("a", {"room":"private","content":"stale","key_version":key}) is False
+            await main.disconnect("a")
+            await main.disconnect("b")
+
+        secret = (await request("POST","users/me/totp/setup",ta))["secret"]
+        async with main.async_session_maker() as db:
+            user = await db.get(main.User, 1)
+            assert secret not in user.totp_secret
+            user.totp_secret = secret  # Simulate a legacy row, then rerun the migration.
+            await db.commit()
+        await init_db()
+        await init_db()
+        async with main.async_session_maker() as db:
+            stored = (await db.get(main.User, 1)).totp_secret
+            assert stored.startswith("v1.") and main.unseal(1, stored) == secret
+        otp = pyotp.TOTP(secret)
+        enabled = await request("POST","users/me/totp/enable",ta,json={"token":otp.now()})
+        await request("GET","users/me",ta,401)
+        await request("POST","users/me/totp/setup",enabled["_cookie"],409)
+        pending = await request("POST","token",data={"username":"alice","password":password})
+        challenge = pending["_cookie"]
+        assert pending["requires_totp"]
+        await request("GET","users/me",challenge,401)
+        assert not await connect("pending", challenge)
+        # Simulate the next authenticator interval without sleeping.
+        async with main.async_session_maker() as db:
+            state = await db.get(main.LoginChallenge,a["user_id"])
+            state.last_step -= 1
+            await db.commit()
+        code = {"token":otp.now()}
+        full = await request("POST","users/me/totp/verify",challenge,json=code)
+        await request("GET","users/me",full["_cookie"])
+        await request("POST","users/me/totp/verify",challenge,401,json=code)
+        await request("POST","users/me/public-key",full["_cookie"],json={"public_key":"original"})
+        await request("POST","users/me/public-key",full["_cookie"],403,json={"public_key":"replacement"})
+        await request("POST","users/me/public-key",full["_cookie"],403,
+                      json={"public_key":"replacement","password":password})
+        await request("POST","logout",full["_cookie"])
+        await request("GET","users/me",full["_cookie"],401)
+        assert not await connect("revoked", full["_cookie"])
+        second = await request("POST","token",data={"username":"bob","password":password})
+        await request("POST","logout?all_devices=true",tb)
+        await request("GET","users/me",second["_cookie"],401)
+        await request("GET","link-preview",expected=404)
+    await engine.dispose()
+    print("Security checks passed")
+
+
+def run(check=exercise):
+    with tempfile.TemporaryDirectory() as folder:
+        root = Path(folder)
+        data = str(root / "cluster")
+        password = secrets.token_urlsafe(32)
+        pw = root / "password"
+        pw.write_text(password)
+        with socket.socket() as sock:
+            sock.bind(("127.0.0.1",0))
+            port = sock.getsockname()[1]
+        subprocess.run(["initdb","-D",data,"-U","tester","-A","scram-sha-256",
+                        "--pwfile="+str(pw),"--no-sync","--locale=C","-E","UTF8"],
+                        stdout=subprocess.DEVNULL, check=True)
+        pw.unlink()
+        subprocess.run(["pg_ctl","-D",data,"-l",str(root/"db.log"),"-o",
+                        f"-h 127.0.0.1 -p {port}","-w","start"],check=True)
+        try:
+            with patch.dict(os.environ, dict(
+                DATABASE_URL=f"postgresql+asyncpg://tester:{password}@127.0.0.1:{port}/postgres",
+                TOTP_ENCRYPTION_KEY=Fernet.generate_key().decode(), SECRET_KEY=secrets.token_urlsafe(48), CHAT_ENV="", DEV_MODE="true", ENABLE_ENCRYPTION="false",
+                ALLOW_REGISTRATION="false", AUTO_CREATE_SCHEMA="true", ALLOWED_HOSTS="localhost", VERBOSE_LOGGING="false",
+                ALLOWED_ORIGINS="http://localhost", LOG_LEVEL="WARNING", PYTHON_DOTENV_DISABLED="1"
+            )):
+                asyncio.run(check())
+        finally:
+            subprocess.run(["pg_ctl","-D",data,"-m","fast","-w","stop"],check=True)
+
+
+if __name__ == "__main__":
+    run()

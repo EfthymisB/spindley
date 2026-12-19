@@ -1,5 +1,9 @@
+import hashlib
+import asyncio
+import time
 import io
 import json
+import re
 import mimetypes
 import os
 import uuid
@@ -11,13 +15,22 @@ from pathlib import Path
 from typing import Dict, List
 
 import pyotp
+import invitations
 
 from dotenv import load_dotenv
 
-load_dotenv()
+environment = os.getenv("CHAT_ENV", "")
+if environment not in ("", "development", "production"):
+    raise RuntimeError("Unknown CHAT_ENV")
+config_path = Path(__file__).with_name(f".env.{environment}" if environment else ".env")
+if environment and not config_path.is_file():
+    raise RuntimeError(f"Missing {config_path.name}")
+load_dotenv(config_path, encoding="utf-8-sig")
 
+from totp_storage import seal, unseal
 from encryption import is_encryption_enabled
 from logger import logger
+from http_security import HttpSecurity
 
 import socketio
 import aiofiles
@@ -33,6 +46,7 @@ from fastapi import (
     File,
     UploadFile,
     Request,
+    Response,
 )
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.middleware.trustedhost import TrustedHostMiddleware
@@ -50,9 +64,10 @@ from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
-from database import init_db, get_session
-from models import User, Message, MessageReceipt, Room, RoomMember, MessageReaction
+from database import init_db, get_session, async_session_maker
+from models import Attachment, LoginSession, LoginChallenge, User, Message, MessageReceipt, Room, RoomMember, MessageReaction
 from auth import (
+    decode_session, session_cookie, SESSION_COOKIE, SECURE_COOKIE,
     get_password_hash,
     verify_password,
     create_access_token,
@@ -75,13 +90,19 @@ MEDIA_DIR.mkdir(exist_ok=True)
 # Get settings from environment
 MAX_FILE_SIZE_MB = int(os.getenv("MAX_FILE_SIZE_MB", "50"))
 MAX_FILE_SIZE_BYTES = MAX_FILE_SIZE_MB * 1024 * 1024
+USER_STORAGE_BYTES = int(os.getenv("USER_STORAGE_MB", "1024")) * 1024 * 1024
 
 ALLOWED_IMAGE_TYPES = set(os.getenv("ALLOWED_IMAGE_TYPES", "").split(","))
 ALLOWED_VIDEO_TYPES = set(os.getenv("ALLOWED_VIDEO_TYPES", "").split(","))
 ALLOWED_DOCUMENT_TYPES = set(os.getenv("ALLOWED_DOCUMENT_TYPES", "").split(","))
 
 # Environment configuration
-ALLOWED_ORIGINS = os.getenv("ALLOWED_ORIGINS").split(",")
+ALLOWED_ORIGINS = [origin.strip().rstrip("/") for origin in os.environ["ALLOWED_ORIGINS"].split(",")]
+if "*" in ALLOWED_ORIGINS or "null" in ALLOWED_ORIGINS:
+    raise RuntimeError("List trusted origins explicitly")
+if SECURE_COOKIE and any(not origin.startswith(("https://", "http://127.0.0.1:", "http://localhost:"))
+                         for origin in ALLOWED_ORIGINS):
+    raise RuntimeError("Production origins must use HTTPS")
 ALLOWED_HOSTS = os.getenv("ALLOWED_HOSTS").split(",")
 
 # Setup logging based on environment
@@ -90,8 +111,16 @@ VERBOSE_LOGGING = os.getenv("VERBOSE_LOGGING", "false").lower() == "true"
 
 
 # Initialize FastAPI
-api = APIRouter(prefix="/api")
-app = FastAPI(title="Chat App API")
+def verify_browser_request(request: Request):
+    if request.method not in {"GET", "HEAD", "OPTIONS"}:
+        if (request.headers.get("origin") not in ALLOWED_ORIGINS or
+                request.headers.get("x-chat-request") != "1"):
+            raise HTTPException(403, "Untrusted request")
+
+
+api = APIRouter(prefix="/api", dependencies=[Depends(verify_browser_request)])
+app = FastAPI(title="Chat App API", docs_url=None, redoc_url=None, openapi_url=None)
+mimetypes.add_type("text/javascript", ".mjs")
 
 app.add_middleware(
     TrustedHostMiddleware,
@@ -104,7 +133,7 @@ app.add_middleware(
     allow_origins=ALLOWED_ORIGINS,
     allow_credentials=True,
     allow_methods=["GET", "POST", "PUT", "DELETE"],
-    allow_headers=["Authorization", "Content-Type"],
+    allow_headers=["X-Chat-Request", "Content-Type"],
 )
 
 limiter = Limiter(key_func=get_remote_address)
@@ -172,15 +201,159 @@ RATE_LIMITS = {
 sio = socketio.AsyncServer(
     async_mode="asgi",
     cors_allowed_origins=ALLOWED_ORIGINS,
-    logger=VERBOSE_LOGGING,
-    engineio_logger=VERBOSE_LOGGING,
+    logger=False,
+    engineio_logger=False,
 )
-socket_app = socketio.ASGIApp(sio, app)
 
 # In-memory storage
 active_users: Dict[str, dict] = {}  # sid -> {username, user_id}
 active_calls = {}  # { roomName: { userId: { username, stream_type } } }
 user_last_message_time = {}
+direct_calls = {}  # caller sid -> recipient sid
+
+
+def authenticated_event(handler):
+    @wraps(handler)
+    async def checked(sid, data=None):
+        identity = active_users.get(sid)
+        if not identity or identity["expires"] <= time.time() or not isinstance(data, dict):
+            return False
+        now = time.monotonic()
+        if now - identity.get("window", -60) >= 60:
+            identity.update(window=now, events=0, sends=0)
+        identity["events"] += 1
+        if handler.__name__ == "send_message":
+            identity["sends"] += 1
+            if identity["sends"] > 60:
+                return False
+        if identity["events"] > 600:
+            return False
+        try:
+            return await handler(sid, data)
+        except HTTPException:
+            return False
+    return sio.event(checked)
+
+
+
+async def bounded_read(file, limit):
+    content = await file.read(limit + 1)
+    if len(content) > limit:
+        raise HTTPException(413, "Upload too large")
+    return content
+
+
+def safe_file(directory, filename):
+    if not filename or len(filename) > 200 or not re.fullmatch(r"[\w .-]+", filename) or filename.endswith((".", " ")):
+        raise HTTPException(404, "File not found")
+    path = (directory / filename).resolve()
+    if path.parent != directory or not path.is_file():
+        raise HTTPException(404, "File not found")
+    return path
+
+
+def remove_attachment_files(urls):
+    # Only unlink server-generated names from the attachment registry.
+    for url in urls:
+        match = re.fullmatch(r"/api/(voice-memos|media)/((?:thumb_)?[0-9a-f]{32}\.[a-zA-Z0-9]+\.enc)", url)
+        if not match:
+            continue
+        directory = MEDIA_DIR if match[1] == "media" else VOICE_MEMOS_DIR
+        try:
+            (directory / match[2]).unlink(missing_ok=True)
+        except OSError:
+            logger.warning("Could not remove attachment %s", match[2])
+
+
+async def drop_unreferenced(session, condition):
+    linked = select(Message.id).where(or_(
+        Message.media_url == Attachment.url, Message.media_thumbnail_url == Attachment.url,
+        Message.voice_memo_url == Attachment.url
+    )).exists()
+    return list(await session.scalars(
+        delete(Attachment).where(condition, ~linked).returning(Attachment.url)
+        .execution_options(synchronize_session=False)
+    ))
+
+
+async def store_upload(session, user_id, room_id, files):
+    # Serialize quota decisions per account, including concurrent uploads.
+    await session.scalar(select(User.id).where(User.id == user_id).with_for_update())
+    expired = await drop_unreferenced(session, and_(
+        Attachment.uploader_id == user_id,
+        Attachment.created_at < datetime.now(timezone.utc) - timedelta(days=1),
+    ))
+    used = await session.scalar(select(func.sum(Attachment.byte_size)).where(
+        Attachment.uploader_id == user_id
+    )) or 0
+    if used + sum(len(content) for content in files.values()) > USER_STORAGE_BYTES:
+        await session.commit()
+        remove_attachment_files(expired)
+        raise HTTPException(413, "Attachment storage quota exceeded")
+    created = []
+    try:
+        for url, content in files.items():
+            directory = VOICE_MEMOS_DIR if url.startswith("/api/voice-memos/") else MEDIA_DIR
+            path = directory / url.rsplit("/", 1)[1]
+            async with aiofiles.open(path, "xb") as target:
+                created.append(url)
+                await target.write(content)
+            session.add(Attachment(url=url, room_id=room_id, uploader_id=user_id, byte_size=len(content)))
+        await session.commit()
+    except BaseException:
+        remove_attachment_files(created)
+        raise
+    remove_attachment_files(expired)
+
+
+async def download(session, user, directory, prefix, filename):
+    url = prefix + filename
+    # Existing attachments predate the upload table. Require a live message
+    # in a current room for both legacy and new files.
+    authorized = await session.scalar(
+        select(Message.id).join(Room, Room.name == Message.room)
+        .join(RoomMember, RoomMember.room_id == Room.id)
+        .where(RoomMember.user_id == user.id,
+               or_(Message.media_url == url, Message.media_thumbnail_url == url,
+                   Message.voice_memo_url == url)).limit(1)
+    )
+    if not authorized or not filename.endswith(".enc"):
+        raise HTTPException(404, "File not found")
+    return FileResponse(safe_file(directory, filename), media_type="application/octet-stream",
+                        headers={"Cache-Control": "private, no-store", "X-Content-Type-Options": "nosniff"})
+
+
+def key_version(room):
+    if not room.encrypted_keys:
+        return None
+    return hashlib.sha256(room.encrypted_keys.encode()).hexdigest()
+
+
+async def require_member(session, room_name, user_id):
+    member = await session.scalar(
+        select(RoomMember.room_id).join(Room, Room.id == RoomMember.room_id)
+        .where(Room.name == room_name, RoomMember.user_id == user_id)
+    )
+    if member is None:
+        raise HTTPException(403, "Room membership required")
+    return member
+
+
+async def emit_users(ids, event, payload, skip_sid=None):
+    for sid, identity in list(active_users.items()):
+        if (identity["user_id"] in ids and sid != skip_sid
+                and identity["expires"] > time.time()):
+            await sio.emit(event, payload, to=sid)
+
+
+async def emit_room(room_name, event, payload, skip_sid=None):
+    # Recheck membership at delivery, including for already connected devices.
+    async with async_session_maker() as db:
+        ids = set(await db.scalars(
+            select(RoomMember.user_id).join(Room, Room.id == RoomMember.room_id)
+            .where(Room.name == room_name)
+        ))
+    await emit_users(ids, event, payload, skip_sid)
 
 
 # helper functions
@@ -297,11 +470,35 @@ class UserCreate(BaseModel):
     username: str
     email: str
     password: str
+    invitation: str = ""
+
+
+async def login_response(response, session, user, challenge=None):
+    claims = {"sub": user.username, "purpose": "access", "mfa": bool(user.totp_enabled)}
+    if challenge:
+        claims = {"sub": user.username, "purpose": "totp", "nonce": challenge}
+    else:
+        claims["jti"] = uuid.uuid4().hex
+        await session.execute(delete(LoginSession).where(LoginSession.expires <= func.now()))
+        session.add(LoginSession(
+            id=claims["jti"], user_id=user.id,
+            expires=datetime.now(timezone.utc) + timedelta(minutes=ACCESS_TOKEN_EXPIRE_MINUTES),
+        ))
+        await session.commit()
+    minutes = 5 if challenge else ACCESS_TOKEN_EXPIRE_MINUTES
+    response.set_cookie(
+        SESSION_COOKIE, create_access_token(claims, timedelta(minutes=minutes)),
+        max_age=minutes * 60, path="/", secure=SECURE_COOKIE, httponly=True, samesite="strict",
+    )
+    return {
+        "user_id": user.id,
+        "username": user.username,
+        "requires_totp": bool(challenge),
+    }
 
 
 class Token(BaseModel):
-    access_token: str
-    token_type: str
+    requires_totp: bool
     user_id: int
     username: str
 
@@ -318,6 +515,7 @@ class DMCreate(BaseModel):
 
 class MessageEdit(BaseModel):
     new_content: str
+    key_version: str
 
 
 class AddUserToRoom(BaseModel):
@@ -348,16 +546,21 @@ class UpdateRoomDisplayName(BaseModel):
     display_name: str
 
 
-class PublicKeyUpdate(BaseModel):
+class KeyChange(BaseModel):
+    password: str = ""
+    otp: str = ""
+
+
+class PublicKeyUpdate(KeyChange):
     public_key: str
 
 
 class RoomKeyRequest(BaseModel):
-    encrypted_keys: dict  # {user_id: encrypted_group_key}
+    encrypted_keys: dict[str, str]  # {user_id: encrypted_group_key}
 
 
 # E2EE Key Recovery Models
-class EncryptedPrivateKeyUpload(BaseModel):
+class EncryptedPrivateKeyUpload(KeyChange):
     encrypted_private_key: str
 
 
@@ -378,16 +581,24 @@ class TOTPEnableRequest(BaseModel):
 @limiter.limit(RATE_LIMITS["register"])
 @handle_errors
 async def register(
+    response: Response,
     request: Request,
     user_data: UserCreate,
     session: AsyncSession = Depends(get_session),
 ):
+    if os.getenv("ALLOW_REGISTRATION", "false").lower() != "true":
+        raise HTTPException(403, "Registration is closed")
+    user_data.email = invitations.normalize(user_data.email)
+    if not await invitations.consume(session, user_data.email, user_data.invitation):
+        raise HTTPException(403, "An unexpired invitation for this email is required")
+    if not re.fullmatch(r"[\w.-]{1,50}", user_data.username) or len(user_data.email) > 100:
+        raise ValueError("Invalid username or email")
     result = await session.execute(
         select(User).where(
-            (User.username == user_data.username) | (User.email == user_data.email)
+            (User.username == user_data.username) | (func.lower(User.email) == user_data.email)
         )
     )
-    if result.scalar_one_or_none():
+    if result.first():
         raise ValueError("Username or email already registered")
 
     # try:
@@ -405,56 +616,14 @@ async def register(
     await session.commit()
     await session.refresh(new_user)
 
-    # Check if this is the first user and create general room if needed
-    user_count_result = await session.execute(select(func.count(User.id)))
-    user_count = user_count_result.scalar()
-    # TODO: If first user, create an Adminc user, then create the general room
-    # with Admin as creator and add it to it, then add the new user. We need to
-    # do this using the API Endpoints to ensure all relevant singals are fired
-
-    # if user_count == 1:
-    # First user - create general room
-    # create_room_result = await create_room(
-    #     session=session,
-    #     name="general",
-    #     room_type="group",
-    #     created_by=new_user.id,
-    # )
-    # general_room = Room(
-    #     name="general", room_type="group", created_by=new_user.id
-    # )
-    # session.add(general_room)
-    # await session.commit()
-    # await session.refresh(general_room)
-    # logger.info("✅ Created default 'general' room (first user)")
-
-    # Add user to general room
-    # result = await session.execute(select(Room).where(Room.name == "general"))
-    # general_room = result.scalar_one_or_none()
-    # if general_room:
-    #     room_member = RoomMember(room_id=general_room.id, user_id=new_user.id)
-    #     session.add(room_member)
-    #     await session.commit()
-
-    access_token_expires = timedelta(minutes=ACCESS_TOKEN_EXPIRE_MINUTES)
-    access_token = create_access_token(
-        data={"sub": new_user.username}, expires_delta=access_token_expires
-    )
-
-    logger.info(f"✅ New user registered: {new_user.username}")
-
-    return {
-        "access_token": access_token,
-        "token_type": "bearer",
-        "user_id": new_user.id,
-        "username": new_user.username,
-    }
+    return await login_response(response, session, new_user)
 
 
 @api.post("/token", response_model=Token)
 @limiter.limit(RATE_LIMITS["auth"])
 @handle_errors
 async def login(
+    response: Response,
     request: Request,
     form_data: OAuth2PasswordRequestForm = Depends(),
     session: AsyncSession = Depends(get_session),
@@ -471,21 +640,38 @@ async def login(
             headers={"WWW-Authenticate": "Bearer"},
         )
 
-    # Update last login time
+    if user.totp_enabled:
+        nonce = uuid.uuid4().hex
+        await session.execute(insert(LoginChallenge).values(user_id=user.id, nonce=nonce)
+                              .on_conflict_do_update(index_elements=["user_id"], set_={"nonce": nonce}))
+        await session.commit()
+        return await login_response(response, session, user, nonce)
     user.last_login = datetime.now(timezone.utc)
     await session.commit()
+    return await login_response(response, session, user)
 
-    access_token_expires = timedelta(minutes=ACCESS_TOKEN_EXPIRE_MINUTES)
-    access_token = create_access_token(
-        data={"sub": user.username}, expires_delta=access_token_expires
-    )
 
-    return {
-        "access_token": access_token,
-        "token_type": "bearer",
-        "user_id": user.id,
-        "username": user.username,
-    }
+@api.post("/logout")
+async def logout(
+    response: Response,
+    all_devices: bool = False,
+    token: str = Depends(session_cookie),
+    current_user: User = Depends(get_current_user),
+    session: AsyncSession = Depends(get_session),
+):
+    session_id = decode_session(token)["jti"]
+    target = LoginSession.user_id == current_user.id if all_devices else LoginSession.id == session_id
+    await session.execute(delete(LoginSession).where(target))
+    if all_devices:
+        await session.execute(update(LoginChallenge).where(
+            LoginChallenge.user_id == current_user.id
+        ).values(nonce=None))
+    await session.commit()
+    for sid, identity in list(active_users.items()):
+        if identity["user_id"] == current_user.id and (all_devices or identity["session"] == session_id):
+            await sio.disconnect(sid)
+    response.delete_cookie(SESSION_COOKIE, path="/", secure=SECURE_COOKIE, httponly=True, samesite="strict")
+    return {"signed_out": True}
 
 
 @api.get("/users/me")
@@ -502,6 +688,7 @@ async def read_users_me(current_user: User = Depends(get_current_user)):
 @api.get("/media-config")
 async def get_allowed_files():
     return {
+        "registration_open": os.getenv("ALLOW_REGISTRATION", "false").lower() == "true",
         "env": {
             "image_types": ALLOWED_IMAGE_TYPES,
             "video_types": ALLOWED_VIDEO_TYPES,
@@ -515,14 +702,34 @@ async def get_allowed_files():
 ##########################################
 
 
+async def reauthenticate(session, user, data):
+    if not data.password or not verify_password(data.password, user.hashed_password):
+        raise HTTPException(403, "Confirm your password before replacing a key")
+    if user.totp_enabled:
+        state = await session.get(LoginChallenge, user.id, with_for_update=True)
+        now = datetime.now(timezone.utc)
+        step = int(now.timestamp()) // 30
+        if (not state or (state.last_step or 0) >= step or not data.otp
+                or not pyotp.TOTP(unseal(user.id, user.totp_secret)).verify(data.otp, for_time=now)):
+            raise HTTPException(403, "Confirm with a fresh authenticator code")
+        state.last_step = step
+
+
 @api.post("/users/me/public-key")
+@limiter.limit(RATE_LIMITS["totp"])
 @handle_errors
 async def update_public_key(
+    request: Request,
     data: PublicKeyUpdate,
     current_user: User = Depends(get_current_user),
     session: AsyncSession = Depends(get_session),
 ):
     """Store user's public key for E2EE"""
+    await session.refresh(current_user, with_for_update=True)
+    if current_user.public_key is not None:
+        await reauthenticate(session, current_user, data)
+    if not data.public_key or len(data.public_key) > 16384:
+        raise ValueError("Invalid key data")
     current_user.public_key = data.public_key
     await session.commit()
     logger.info(f"🔐 Public key updated for {current_user.username}")
@@ -552,15 +759,22 @@ async def get_user_public_key(
 
 # E2EE Key Recovery Endpoints
 @api.post("/users/me/encrypted-private-key")
+@limiter.limit(RATE_LIMITS["totp"])
 @handle_errors
 async def upload_encrypted_private_key(
+    request: Request,
     data: EncryptedPrivateKeyUpload,
     current_user: User = Depends(get_current_user),
     session: AsyncSession = Depends(get_session),
 ):
     """Upload encrypted private key for cloud backup (encrypted with master key derived from recovery phrase)"""
+    await session.refresh(current_user, with_for_update=True)
+    if current_user.encrypted_private_key is not None:
+        await reauthenticate(session, current_user, data)
+    if not data.encrypted_private_key or len(data.encrypted_private_key) > 16384:
+        raise ValueError("Invalid key data")
     current_user.encrypted_private_key = data.encrypted_private_key
-    current_user.key_version = 1
+    current_user.key_version = (current_user.key_version or 0) + 1
     current_user.key_created_at = datetime.now(timezone.utc)
     await session.commit()
     logger.info(f"🔐 Encrypted private key uploaded for {current_user.username}")
@@ -574,7 +788,7 @@ async def get_encrypted_private_key(
 ):
     """Get encrypted private key for recovery on new device"""
     if not current_user.encrypted_private_key:
-        return {"has_backup": False}
+        return {"has_backup": False, "has_public_key": bool(current_user.public_key)}
 
     return {
         "has_backup": True,
@@ -596,8 +810,12 @@ async def setup_totp(
     session: AsyncSession = Depends(get_session),
 ):
     """Generate TOTP secret and return QR code data"""
-    # Generate new TOTP secret
-    secret = pyotp.random_base32()
+    await session.refresh(current_user, with_for_update=True)
+    if current_user.totp_enabled:
+        raise HTTPException(409, "Two-factor authentication already enabled")
+    # Repeated setup requests must not invalidate an already displayed QR.
+    secret = (unseal(current_user.id, current_user.totp_secret)
+              if current_user.totp_secret else pyotp.random_base32())
 
     # Create TOTP URI for QR code
     totp_uri = pyotp.totp.TOTP(secret).provisioning_uri(
@@ -605,7 +823,7 @@ async def setup_totp(
     )
 
     # Store secret (but don't enable yet - user must verify first)
-    current_user.totp_secret = secret
+    current_user.totp_secret = seal(current_user.id, secret)
     await session.commit()
 
     logger.info(f"🔐 TOTP setup initiated for {current_user.username}")
@@ -621,46 +839,64 @@ async def setup_totp(
 @limiter.limit(RATE_LIMITS["totp"])
 @handle_errors
 async def enable_totp(
+    response: Response,
     request: Request,
     data: TOTPEnableRequest,
     current_user: User = Depends(get_current_user),
     session: AsyncSession = Depends(get_session),
 ):
     """Verify TOTP token and enable 2FA"""
+    await session.refresh(current_user, with_for_update=True)
+    if current_user.totp_enabled:
+        raise HTTPException(409, "Two-factor authentication already enabled")
     if not current_user.totp_secret:
         raise ValueError("TOTP not set up. Call /totp/setup first")
 
     # Verify token
-    totp = pyotp.TOTP(current_user.totp_secret)
+    totp = pyotp.TOTP(unseal(current_user.id, current_user.totp_secret))
     if not totp.verify(data.token):
         raise ValueError("Invalid TOTP token")
 
     # Enable 2FA
     current_user.totp_enabled = True
+    await session.execute(delete(LoginSession).where(LoginSession.user_id == current_user.id))
+    session.add(LoginChallenge(user_id=current_user.id, last_step=int(time.time()) // 30))
     await session.commit()
 
     logger.info(f"✅ TOTP 2FA enabled for {current_user.username}")
 
-    return {"message": "2FA enabled successfully"}
+    for sid, identity in list(active_users.items()):
+        if identity["user_id"] == current_user.id:
+            await sio.disconnect(sid)
+    return await login_response(response, session, current_user)
 
 
 @api.post("/users/me/totp/verify")
 @limiter.limit(RATE_LIMITS["totp"])
 @handle_errors
 async def verify_totp(
+    response: Response,
     request: Request,
     data: TOTPVerifyRequest,
-    current_user: User = Depends(get_current_user),
+    token: str = Depends(session_cookie),
+    session: AsyncSession = Depends(get_session),
 ):
-    """Verify TOTP token (for login or sensitive operations)"""
-    if not current_user.totp_enabled or not current_user.totp_secret:
-        raise ValueError("2FA not enabled")
-
-    totp = pyotp.TOTP(current_user.totp_secret)
-    if not totp.verify(data.token):
-        raise HTTPException(status_code=401, detail="Invalid 2FA token")
-
-    return {"verified": True}
+    claims = decode_session(token, "totp")
+    user = await session.scalar(select(User).where(User.username == claims["sub"]))
+    if not user or not user.totp_enabled or not user.totp_secret:
+        raise HTTPException(401, "Invalid challenge")
+    challenge = await session.get(LoginChallenge, user.id, with_for_update=True)
+    now = datetime.now(timezone.utc)
+    step = int(now.timestamp()) // 30
+    if (not challenge or not challenge.nonce or challenge.nonce != claims.get("nonce")
+            or (challenge.last_step or 0) >= step
+            or not pyotp.TOTP(unseal(user.id, user.totp_secret)).verify(data.token, for_time=now)):
+        raise HTTPException(401, "Invalid or already used code")
+    challenge.nonce = None
+    challenge.last_step = step
+    user.last_login = now
+    await session.commit()
+    return await login_response(response, session, user)
 
 
 @api.get("/users/me/totp/status")
@@ -700,20 +936,14 @@ async def update_room_keys(
     if not room:
         raise FileNotFoundError("Room not found")
 
-    # Check if keys already exist (another client won the race)
-    existing_keys = json.loads(room.encrypted_keys) if room.encrypted_keys else {}
-
-    # If keys already exist for all members, reject this update
-    # The first client to set keys wins
-    if existing_keys and not data.encrypted_keys.keys() - existing_keys.keys():
-        logger.info(
-            f"🔐 Room keys already initialized for {room_name} (race condition prevented)"
-        )
+    recipients = {str(m.user_id) for m in room.members}
+    if str(current_user.id) not in recipients:
+        raise HTTPException(403, "Room membership required")
+    if set(data.encrypted_keys) != recipients or not all(data.encrypted_keys.values()):
+        raise HTTPException(409, "Keys must cover exactly the current members")
+    if room.encrypted_keys:
         return {"message": "Room keys already set", "was_first": False}
-
-    # Merge with existing keys
-    existing_keys.update(data.encrypted_keys)
-    room.encrypted_keys = json.dumps(existing_keys)
+    room.encrypted_keys = json.dumps(data.encrypted_keys)
 
     system_message = Message(
         room=room_name,
@@ -731,7 +961,7 @@ async def update_room_keys(
 
     logger.info(f"🔐 Room keys updated for {room_name}")
 
-    await sio.emit(
+    await emit_room(room_name,
         "new_message",
         {
             "id": system_message.id,
@@ -786,21 +1016,20 @@ async def get_room_keys(
     encrypted_keys = json.loads(room.encrypted_keys) if room.encrypted_keys else {}
     user_key = encrypted_keys.get(str(current_user.id))
 
+    members_result = await session.execute(
+        select(User)
+        .join(RoomMember, RoomMember.user_id == User.id)
+        .where(RoomMember.room_id == room.id)
+    )
+    members = members_result.scalars().all()
+
+    member_keys = {
+        str(m.id): {"username": m.username, "public_key": m.public_key}
+        for m in members
+        if m.public_key
+    }
+
     if not user_key:
-        # Get all member public keys for key generation
-        members_result = await session.execute(
-            select(User)
-            .join(RoomMember, RoomMember.user_id == User.id)
-            .where(RoomMember.room_id == room.id)
-        )
-        members = members_result.scalars().all()
-
-        member_keys = {
-            str(m.id): {"username": m.username, "public_key": m.public_key}
-            for m in members
-            if m.public_key
-        }
-
         return {
             "room_name": room_name,
             "encrypted_key": None,
@@ -812,7 +1041,9 @@ async def get_room_keys(
     return {
         "room_name": room_name,
         "encrypted_key": user_key,
+        "key_version": key_version(room),
         "needs_setup": False,
+        "member_public_keys": member_keys,
         "room_type": room.room_type,
     }
 
@@ -971,7 +1202,11 @@ async def create_room(
     session: AsyncSession = Depends(get_session),
 ):
     """Create a new group chat room"""
-    if room_data.room_type not in ["group", "dm"]:
+    if (not room_data.name.strip() or len(room_data.name) > 50
+            or re.search(r"[/\\\x00-\x1f]", room_data.name)
+            or room_data.name in {".", "..", "__proto__", "constructor", "prototype"}):
+        raise ValueError("Invalid room name")
+    if room_data.room_type != "group" or room_data.name.lower().startswith("dm_"):
         raise ValueError(f"Invalid room type: {room_data.room_type}")
 
     # Check if room name already exists for group chats
@@ -999,6 +1234,9 @@ async def create_room(
 
     await session.commit()
     await session.refresh(new_room)
+    await emit_room(new_room.name, "room_membership_changed", {
+        "room_name": new_room.name, "action": "created", "username": current_user.username,
+    })
 
     return {
         "id": new_room.id,
@@ -1048,7 +1286,7 @@ async def update_room_settings(
     )
 
     # Broadcast settings change
-    await sio.emit(
+    await emit_room(room_name,
         "room_settings_updated",
         {
             "room_name": room_name,
@@ -1070,6 +1308,7 @@ async def get_room_settings(
     current_user: User = Depends(get_current_user),
     session: AsyncSession = Depends(get_session),
 ):
+    await require_member(session, room_name, current_user.id)
     """Get room settings"""
 
     result = await session.execute(select(Room).where(Room.name == room_name))
@@ -1095,10 +1334,11 @@ async def add_user_to_room(
     """Add a user to a room (owner only)"""
 
     # Get room
-    room_result = (
+    room_result = await session.execute(
         select(Room)
         .options(selectinload(Room.members))
         .where(Room.name == data.room_name)
+        .with_for_update()
     )
     room = room_result.scalar_one_or_none()
 
@@ -1141,8 +1381,10 @@ async def add_user_to_room(
         room=data.room_name,
         message_type="system.member_added",
     )
+    room.encrypted_keys = None
     session.add(system_message)
     await session.commit()
+    await session.refresh(room, ["members"])
     await session.refresh(system_message)
     await session.refresh(system_message, ["sender"])
 
@@ -1151,7 +1393,7 @@ async def add_user_to_room(
 
     logger.info(f"👥 {current_user.username} added {data.username} to {data.room_name}")
 
-    await sio.emit(
+    await emit_room(data.room_name,
         "room_key_rotation_needed",
         {
             "room_name": data.room_name,
@@ -1160,7 +1402,7 @@ async def add_user_to_room(
         },
     )
 
-    await sio.emit(
+    await emit_room(data.room_name,
         "new_message",
         {
             "id": system_message.id,
@@ -1186,7 +1428,7 @@ async def add_user_to_room(
         },
     )
 
-    await sio.emit(
+    await emit_room(data.room_name,
         "room_membership_changed",
         {
             "action": "added",
@@ -1210,10 +1452,11 @@ async def remove_user_from_room(
     """Remove a user from a room (owner only)"""
 
     # Get room
-    room_result = (
+    room_result = await session.execute(
         select(Room)
         .options(selectinload(Room.members))
         .where(Room.name == data.room_name)
+        .with_for_update()
     )
     room = room_result.scalar_one_or_none()
 
@@ -1261,8 +1504,14 @@ async def remove_user_from_room(
         room=data.room_name,
         message_type="system.member_removed",
     )
+    room.encrypted_keys = None
     session.add(system_message)
     await session.commit()
+    participant = active_calls.get(data.room_name, {}).get(user_to_remove.id)
+    if participant:
+        await sio.emit("call_revoked", to=participant["sid"])
+        await leave_call.__wrapped__(participant["sid"], {"roomName": data.room_name})
+    await session.refresh(room, ["members"])
     await session.refresh(system_message)
     await session.refresh(system_message, ["sender"])
 
@@ -1275,7 +1524,7 @@ async def remove_user_from_room(
     )
 
     # Emit key rotation event (security: removed users should not decrypt new messages)
-    await sio.emit(
+    await emit_room(data.room_name,
         "room_key_rotation_needed",
         {
             "room_name": data.room_name,
@@ -1285,7 +1534,7 @@ async def remove_user_from_room(
     )
 
     # Broadcast system message
-    await sio.emit(
+    await emit_room(data.room_name,
         "new_message",
         {
             "id": system_message.id,
@@ -1311,8 +1560,11 @@ async def remove_user_from_room(
         },
     )
 
-    # Notify the removed user to refresh their room list
-    await sio.emit(
+    await emit_users({user_to_remove.id}, "room_membership_changed", {
+        "action": "removed", "room_name": data.room_name,
+        "username": data.username, "removed_by": current_user.username,
+    })
+    await emit_room(data.room_name,
         "room_membership_changed",
         {
             "action": "removed",
@@ -1335,8 +1587,9 @@ async def leave_room(
     """Leave a room (any member can leave, except DM rooms)"""
 
     # Get room
-    room_result = (
+    room_result = await session.execute(
         select(Room).options(selectinload(Room.members)).where(Room.name == room_name)
+        .with_for_update()
     )
     room = room_result.scalar_one_or_none()
 
@@ -1371,8 +1624,14 @@ async def leave_room(
         room=room_name,
         message_type="system.member_left",
     )
+    room.encrypted_keys = None
     session.add(system_message)
     await session.commit()
+    participant = active_calls.get(room_name, {}).get(current_user.id)
+    if participant:
+        await sio.emit("call_revoked", to=participant["sid"])
+        await leave_call.__wrapped__(participant["sid"], {"roomName": room_name})
+    await session.refresh(room, ["members"])
     await session.refresh(system_message)
     await session.refresh(system_message, ["sender"])
 
@@ -1383,7 +1642,7 @@ async def leave_room(
     logger.info(f"👋 {current_user.username} left {room_name}")
 
     # Emit key rotation event (security)
-    await sio.emit(
+    await emit_room(room_name,
         "room_key_rotation_needed",
         {
             "room_name": room_name,
@@ -1393,7 +1652,7 @@ async def leave_room(
     )
 
     # Broadcast system message
-    await sio.emit(
+    await emit_room(room_name,
         "new_message",
         {
             "id": system_message.id,
@@ -1416,7 +1675,7 @@ async def leave_room(
     )
 
     # Notify room membership changed
-    await sio.emit(
+    await emit_room(room_name,
         "room_membership_changed",
         {
             "action": "left",
@@ -1439,7 +1698,7 @@ async def delete_room(
 ):
     """Delete a room (owner only) - removes all members and messages"""
     # Get room
-    room_result = await session.execute(select(Room).where(Room.name == room_name))
+    room_result = await session.execute(select(Room).where(Room.name == room_name).with_for_update())
     room = room_result.scalar_one_or_none()
 
     if not room:
@@ -1495,15 +1754,20 @@ async def delete_room(
     # Delete all room members
     await session.execute(delete(RoomMember).where(RoomMember.room_id == room.id))
 
+    obsolete = list(await session.scalars(select(Attachment.url).where(Attachment.room_id == room.id)))
     # Delete the room
     await session.execute(delete(Room).where(Room.id == room.id))
 
     await session.commit()
+    remove_attachment_files(obsolete)
 
     logger.info(f"🗑️  {current_user.username} deleted room {room_name}")
 
+    await sio.emit("call_revoked", room=f"call_{room_name}")
+    active_calls.pop(room_name, None)
+    await sio.close_room(f"call_{room_name}")
     # Notify all members that room was deleted
-    await sio.emit(
+    await emit_users({m.user_id for m in members},
         "room_deleted",
         {
             "room_name": room_name,
@@ -1521,6 +1785,7 @@ async def get_room_members(
     current_user: User = Depends(get_current_user),
     session: AsyncSession = Depends(get_session),
 ):
+    await require_member(session, room_name, current_user.id)
     """Get all members of a room"""
 
     # Get room
@@ -1563,6 +1828,7 @@ async def get_room_members(
             {
                 "id": member.User.id,
                 "username": member.User.username,
+                "public_key": member.User.public_key,
                 "avatar_url": member.User.avatar_url,
                 "is_online": member.User.id in online_user_ids,
                 "is_owner": member.User.id == room.created_by,
@@ -1616,7 +1882,7 @@ async def upload_room_avatar(
         raise ValueError(f"Invalid file type: {file.content_type}")
 
     # Read file
-    content = await file.read()
+    content = await bounded_read(file, 2 * 1024 * 1024)
     file_size = len(content)
 
     # Validate size (2MB for avatars)
@@ -1625,7 +1891,9 @@ async def upload_room_avatar(
         raise ValueError("File is too large (max 2MB)")
 
     # Process image
-    image = Image.open(io.BytesIO(content))
+    image = Image.open(io.BytesIO(content), formats=("JPEG", "PNG", "WEBP", "GIF"))
+    if image.width * image.height > 16000000:
+        raise HTTPException(413, "Avatar dimensions too large")
 
     # Crop to square
     width, height = image.size
@@ -1653,7 +1921,7 @@ async def upload_room_avatar(
         image = image.convert("RGB")
 
     # Save
-    unique_filename = f"room_avatar_{room.name}_{uuid.uuid4().hex}.jpg"
+    unique_filename = f"room_avatar_{room.id}_{uuid.uuid4().hex}.jpg"
     avatar_path = AVATARS_DIR / unique_filename
 
     image.save(avatar_path, "JPEG", quality=90)
@@ -1677,7 +1945,7 @@ async def upload_room_avatar(
     await session.refresh(system_message)
 
     # Broadcast system message
-    await sio.emit(
+    await emit_room(room_name,
         "new_message",
         {
             "id": system_message.id,
@@ -1699,7 +1967,7 @@ async def upload_room_avatar(
     )
 
     # Broadcast avatar update
-    await sio.emit(
+    await emit_room(room_name,
         "room_avatar_updated",
         {
             "room_name": room_name,
@@ -1736,6 +2004,8 @@ async def create_dm(
     if not target_user:
         raise FileNotFoundError(f"User with ID {dm_data.target_user_id} not found")
 
+    if current_user.id == target_user.id:
+        raise ValueError("Select another user")
     # Check if DM already exists
     existing_dm_query = (
         select(Room)
@@ -1781,8 +2051,6 @@ async def create_dm(
 
     # Add current user as member
     session.add(RoomMember(room_id=new_room.id, user_id=current_user.id))
-    await session.commit()
-    await session.refresh(new_room)
 
     # Add target user as member (this will emit the necessary signals)
     # Add the other user to the room
@@ -1795,7 +2063,7 @@ async def create_dm(
     )
 
     # Emit room key rotation signal for E2EE setup
-    await sio.emit(
+    await emit_room(new_room.name,
         "room_key_rotation_needed",
         {
             "room_name": new_room.name,
@@ -1805,7 +2073,7 @@ async def create_dm(
     )
 
     # Emit room membership changed signal
-    await sio.emit(
+    await emit_room(new_room.name,
         "room_membership_changed",
         {
             "action": "added",
@@ -1929,7 +2197,7 @@ async def update_room_display_name(
     await session.refresh(system_message)
 
     # Broadcast system message
-    await sio.emit(
+    await emit_room(room_name,
         "new_message",
         {
             "id": system_message.id,
@@ -1951,7 +2219,7 @@ async def update_room_display_name(
     )
 
     # Broadcast display name update
-    await sio.emit(
+    await emit_room(room_name,
         "room_display_name_updated",
         {
             "room_name": room_name,
@@ -2041,6 +2309,7 @@ async def get_activity_stats(
     unread_mentions_result = await session.execute(
         select(func.count(Message.id)).where(
             and_(
+                Message.room.in_([room.name for room in user_rooms]),
                 Message.mentioned_user_ids.contains(str(current_user.id)),
                 Message.sender_id != current_user.id,
             )
@@ -2108,28 +2377,26 @@ async def get_activity_stats(
 
 # Add new endpoint for voice memo upload
 @api.post("/upload-voice-memo")
+@limiter.limit(RATE_LIMITS["media_upload"])
 @handle_errors
 async def upload_voice_memo(
+    request: Request,
     room: str,
     file: UploadFile = File(...),
     current_user: User = Depends(get_current_user),
+    session: AsyncSession = Depends(get_session),
 ):
+    room_id = await require_member(session, room, current_user.id)
     """Upload a voice memo"""
 
     # Generate unique filename
-    file_extension = file.filename.split(".")[-1] if "." in file.filename else "webm"
-    unique_filename = f"{uuid.uuid4()}.{file_extension}"
-    encrypted_filename = f"{unique_filename}.enc"
-    file_path = VOICE_MEMOS_DIR / encrypted_filename
+    encrypted_filename = f"{uuid.uuid4().hex}.webm.enc"
 
-    content = await file.read()
+    content = await bounded_read(file, MAX_FILE_SIZE_BYTES)
 
-    # Voice memos arrive ALREADY ENCRYPTED from client (E2EE)
-    # Just save the encrypted content as-is
-    async with aiofiles.open(file_path, "wb") as f:
-        await f.write(content)
-    logger.info(f"🔐 Voice memo uploaded (E2EE): {current_user.username} → {room}")
-
+    await store_upload(session, current_user.id, room_id, {
+        f"/api/voice-memos/{encrypted_filename}": content
+    })
     return {
         "filename": encrypted_filename,
         "url": f"/api/voice-memos/{encrypted_filename}",
@@ -2140,23 +2407,9 @@ async def upload_voice_memo(
 # Add endpoint to serve voice memos
 @api.get("/voice-memos/{filename}")
 @handle_errors
-async def get_voice_memo(filename: str):
-    """Serve a voice memo file (encrypted)"""
-    file_path = VOICE_MEMOS_DIR / filename
-
-    if not file_path.exists():
-        FileNotFoundError(f"Voice memo '{filename}' not found")
-
-    async with aiofiles.open(file_path, "rb") as f:
-        encrypted_content = await f.read()
-
-    # File is encrypted client-side (E2EE), return as-is
-    # Client will decrypt with room key
-    content = encrypted_content
-
-    from fastapi.responses import Response
-
-    return Response(content=content, media_type="audio/webm")
+async def get_voice_memo(filename: str, current_user: User = Depends(get_current_user),
+                    session: AsyncSession = Depends(get_session)):
+    return await download(session, current_user, VOICE_MEMOS_DIR, "/api/voice-memos/", filename)
 
 
 @api.get("/all-users-status")
@@ -2195,6 +2448,8 @@ async def get_messages(
     session: AsyncSession = Depends(get_session),
 ):
 
+    await require_member(session, room, current_user.id)
+    limit = max(1, min(limit, 100))
     room_result = await session.execute(select(Room).where(Room.name == room))
     _room = room_result.scalar_one_or_none()
     if not _room:
@@ -2296,7 +2551,7 @@ async def get_messages(
                         "media_size": msg.reply_to.media_size,
                         "media_filename": msg.reply_to.media_filename,
                     }
-                    if msg.reply_to
+                    if msg.reply_to and msg.reply_to.room == msg.room
                     else None
                 ),
                 "thread_id": msg.thread_id,
@@ -2329,6 +2584,7 @@ async def mark_room_as_read(
     current_user: User = Depends(get_current_user),
     session: AsyncSession = Depends(get_session),
 ):
+    await require_member(session, room_name, current_user.id)
     """Mark all messages in a room as read"""
     # Get the room
     room_result = await session.execute(select(Room).where(Room.name == room_name))
@@ -2371,6 +2627,15 @@ async def mark_messages_as_read(
 ):
     """Mark messages as read"""
 
+    ids = set(data.message_ids)
+    if not ids or len(data.message_ids) > 500:
+        raise ValueError("Expected 1 to 500 messages")
+    rooms = list(await session.scalars(select(Message.room).where(Message.id.in_(ids))))
+    if len(rooms) != len(ids) or len(set(rooms)) != 1:
+        raise HTTPException(403, "Invalid room messages")
+    room_name = rooms[0]
+    await require_member(session, room_name, current_user.id)
+    data.message_ids = list(ids)
     # Build values for upsert
     now = datetime.now(timezone.utc)
     values = [
@@ -2397,8 +2662,8 @@ async def mark_messages_as_read(
     await session.execute(stmt)
     await session.commit()
 
-    # The frontend will filter to only update sender's messages
-    await sio.emit(
+    # Deliver read receipts within the authorized room only.
+    await emit_room(room_name,
         "messages_read",
         {
             "message_ids": data.message_ids,
@@ -2430,6 +2695,7 @@ async def get_message_receipts(
 
     if not msg:
         raise FileNotFoundError(f"Message '{message_id}' not found")
+    await require_member(session, msg.room, current_user.id)
 
     # Get receipts
     receipts_result = await session.execute(
@@ -2480,6 +2746,7 @@ async def add_reaction(
 
     if not msg:
         raise FileNotFoundError(f"Message '{message_id}' not found")
+    await require_member(session, msg.room, current_user.id)
 
     # Check if user already reacted with this type
     existing_reaction = await session.execute(
@@ -2510,7 +2777,7 @@ async def add_reaction(
         )
 
         # Emit reaction removed event
-        await sio.emit(
+        await emit_room(msg.room,
             "reaction_removed",
             {
                 "message_id": message_id,
@@ -2537,7 +2804,7 @@ async def add_reaction(
     )
 
     # Emit reaction added event
-    await sio.emit(
+    await emit_room(msg.room,
         "reaction_added",
         {
             "message_id": message_id,
@@ -2566,6 +2833,7 @@ async def get_reactions(
 
     if not msg:
         raise FileNotFoundError(f"Message '{message_id}' not found")
+    await require_member(session, msg.room, current_user.id)
 
     # Get all reactions with user info
     reactions_result = await session.execute(
@@ -2614,13 +2882,16 @@ async def edit_message(
     if not message:
         raise FileNotFoundError(f"Message '{message_id}' not found")
 
-    room_result = await session.execute(select(Room).where(Room.name == message.room))
+    room_result = await session.execute(select(Room).where(Room.name == message.room).with_for_update())
     room = room_result.scalar_one_or_none()
 
     # Check ownership
+    await require_member(session, message.room, current_user.id)
     if message.sender_id != current_user.id:
         raise PermissionError("Only the message sender can edit this message")
 
+    if not room or key_version(room) != edit.key_version:
+        raise HTTPException(409, "Room keys changed. Reopen the room before editing.")
     # Check if within edit window (15 minutes)
     now_utc = datetime.now(timezone.utc)
 
@@ -2654,7 +2925,7 @@ async def edit_message(
     logger.info(f"✏️  {current_user.username} edited message {message.id}")
 
     # Broadcast edit via Socket.IO
-    await sio.emit(
+    await emit_room(message.room,
         "message_edited",
         {
             "id": message.id,
@@ -2696,8 +2967,10 @@ async def upload_avatar(
         raise ValueError("Please select an image file")
 
     # Read and process image
-    content = await file.read()
-    image = Image.open(io.BytesIO(content))
+    content = await bounded_read(file, 2 * 1024 * 1024)
+    image = Image.open(io.BytesIO(content), formats=("JPEG", "PNG", "WEBP", "GIF"))
+    if image.width * image.height > 16000000:
+        raise HTTPException(413, "Avatar dimensions too large")
 
     # Resize to 200x200 (or whatever size you want)
     image = image.convert("RGB")
@@ -2745,7 +3018,9 @@ async def upload_media(
     file: UploadFile = File(...),
     thumbnail: UploadFile = File(None),
     current_user: User = Depends(get_current_user),
+    session: AsyncSession = Depends(get_session),
 ):
+    room_id = await require_member(session, room, current_user.id)
     """Upload an image, video, or document file with optional thumbnail"""
 
     # Validate file type
@@ -2761,41 +3036,19 @@ async def upload_media(
         )
 
     # Read file - arrives ALREADY ENCRYPTED from client (E2EE)
-    content = await file.read()
+    content = await bounded_read(file, MAX_FILE_SIZE_BYTES)
     file_size = len(content)
-
-    # Validate file size
-    if file_size > MAX_FILE_SIZE_BYTES:
-        raise ValueError(
-            f"File is too large ({file_size} bytes). Max size: {MAX_FILE_SIZE_BYTES} bytes"
-        )
 
     # Generate unique filename
     file_extension = mimetypes.guess_extension(file_type) or ".bin"
     unique_filename = f"{uuid.uuid4().hex}{file_extension}"
     encrypted_filename = f"{unique_filename}.enc"
-    file_path = MEDIA_DIR / encrypted_filename
-
-    # Save encrypted file as-is (client will decrypt)
-    async with aiofiles.open(file_path, "wb") as f:
-        await f.write(content)
-
-    # Handle thumbnail if provided
+    files = {f"/api/media/{encrypted_filename}": content}
     thumbnail_url = None
     if thumbnail:
-        thumbnail_content = await thumbnail.read()
-        thumbnail_filename = f"thumb_{unique_filename}.enc"
-        thumbnail_path = MEDIA_DIR / thumbnail_filename
-
-        async with aiofiles.open(thumbnail_path, "wb") as f:
-            await f.write(thumbnail_content)
-
-        thumbnail_url = f"/api/media/{thumbnail_filename}"
-
-    logger.info(
-        f"🔐 Media uploaded (E2EE): {current_user.username} → {room}"
-        + (f" with thumbnail" if thumbnail else "")
-    )
+        thumbnail_url = f"/api/media/thumb_{encrypted_filename}"
+        files[thumbnail_url] = await bounded_read(thumbnail, 2 * 1024 * 1024)
+    await store_upload(session, current_user.id, room_id, files)
 
     # Determine media type
     if is_image:
@@ -2816,59 +3069,68 @@ async def upload_media(
 
 @api.get("/media/{filename}")
 @handle_errors
-async def get_media(filename: str):
-    """Serve an encrypted media file"""
-    file_path = MEDIA_DIR / filename
-
-    if not file_path.exists():
-        raise FileNotFoundError(f"Media file '{filename}' not found")
-
-    # Read encrypted file
-    async with aiofiles.open(file_path, "rb") as f:
-        encrypted_content = await f.read()
-
-    # File is encrypted client-side (E2EE), return as-is
-    # Client will decrypt with room key
-    content = encrypted_content
-
-    # Determine mime type from filename (remove .enc extension)
-    original_filename = filename.replace(".enc", "")
-    mime_type = mimetypes.guess_type(original_filename)[0] or "application/octet-stream"
-
-    # Return encrypted content (client decrypts)
-    from fastapi.responses import Response
-
-    return Response(content=content, media_type=mime_type)
+async def get_media(filename: str, current_user: User = Depends(get_current_user),
+                    session: AsyncSession = Depends(get_session)):
+    return await download(session, current_user, MEDIA_DIR, "/api/media/", filename)
 
 
-# Add endpoint to serve avatars
 @api.get("/avatars/{filename}")
 @handle_errors
-async def get_avatar(filename: str):
+async def get_avatar(filename: str, current_user: User = Depends(get_current_user)):
     """Serve an avatar file"""
-    file_path = AVATARS_DIR / filename
-
-    if not file_path.exists():
-        raise FileNotFoundError(f"Avatar file '{filename}' not found")
-
-    return FileResponse(file_path, media_type="image/jpeg")
+    if not filename.endswith(".jpg"):
+        raise HTTPException(404, "Avatar not found")
+    return FileResponse(safe_file(AVATARS_DIR, filename), media_type="image/jpeg")
 
 
-# Socket.IO events
+async def expire_socket(sid, expires):
+    await asyncio.sleep(max(0, expires - time.time()))
+    if sid in active_users:
+        await sio.disconnect(sid)
+
+
 @sio.event
 async def connect(sid, environ, auth):
-    logger.debug(f"🔌 Client attempting connection: {sid}")
-    if not auth or "token" not in auth:
-        logger.warning(f"❌ Connection rejected (no auth): {sid}")
+    if environ.get("HTTP_ORIGIN") not in ALLOWED_ORIGINS:
         return False
-    logger.debug(f"✅ Connection accepted: {sid}")
+    from http.cookies import SimpleCookie, CookieError
+    try:
+        token = SimpleCookie(environ.get("HTTP_COOKIE", ""))[SESSION_COOKIE].value
+    except (CookieError, KeyError):
+        return False
+    try:
+        claims = decode_session(token)
+        expires = claims["exp"]
+        if expires <= time.time():
+            return False
+        async with async_session_maker() as session:
+            user = await get_current_user(token, session)
+            if not isinstance(auth, dict) or auth.get("userId") != user.id:
+                return False
+    except HTTPException:
+        return False
+    active_users[sid] = {
+        "username": user.username, "user_id": user.id, "expires": expires,
+        "session": claims["jti"],
+        "timer": asyncio.create_task(expire_socket(sid, expires)),
+    }
     return True
 
 
 @sio.event
 async def disconnect(sid):
-    user_data = active_users.pop(sid, None)
+    user_data = active_users.get(sid)
+    for caller, recipient in list(direct_calls.items()):
+        if sid in (caller, recipient):
+            direct_calls.pop(caller, None)
+            await sio.emit("call_ended", to=recipient if caller == sid else caller)
     if user_data:
+        if user_data["timer"] is not asyncio.current_task():
+            user_data["timer"].cancel()
+        for name, participants in list(active_calls.items()):
+            if participants.get(user_data["user_id"], {}).get("sid") == sid:
+                await leave_call.__wrapped__(sid, {"roomName": name, "userId": user_data["user_id"]})
+        active_users.pop(sid, None)
         username = user_data["username"]
 
         from database import async_session_maker
@@ -2892,14 +3154,9 @@ async def disconnect(sid):
         logger.debug(f"🔌 Client disconnected: {sid} (no user data)")
 
 
-@sio.event
+@authenticated_event
 async def user_connected(sid, data):
-    username = data.get("username")
-    user_id = data.get("user_id")
-
-    logger.debug(f"📥 join_room: {username} (sid: {sid})")
-
-    active_users[sid] = {"username": username, "user_id": user_id}
+    username = active_users[sid]["username"]
 
     # Get all users from database
     from database import async_session_maker
@@ -2911,7 +3168,7 @@ async def user_connected(sid, data):
     logger.info(f"✅ {username} came online ({len(active_users)} users online)")
 
 
-@sio.event
+@authenticated_event
 async def send_message(sid, data):
     user_data = active_users.get(sid)
     if not user_data:
@@ -2930,7 +3187,9 @@ async def send_message(sid, data):
         )
         room = room_result.scalar_one_or_none()
 
-        if room and room.slow_mode_enabled:
+        if not room or not any(m.user_id == user_data["user_id"] for m in room.members):
+            return
+        if room.slow_mode_enabled:
             # Check if user is room owner (owner exempt from slow mode)
             is_owner = room.created_by == user_data["user_id"]
 
@@ -2983,6 +3242,23 @@ async def send_message(sid, data):
 
     async with async_session_maker() as session:
 
+        if message_type not in {"text", "image", "video", "document", "voice_memo", "gif", "poll"}:
+            return
+        room_id = await require_member(session, room_name, user_data["user_id"])
+        current = await session.scalar(select(Room).where(Room.id == room_id).with_for_update())
+        if not current or not current.encrypted_keys or data.get("key_version") != key_version(current):
+            await sio.emit("refresh_room_key", {"room_name": room_name}, to=sid)
+            return False
+        for url in (media_url, media_thumbnail_url, voice_memo_url):
+            if not url:
+                continue
+            if not isinstance(url, str):
+                return
+            if message_type == "gif" and re.fullmatch(r"https://[a-z0-9.-]+\.giphy\.com/[^\s]+", url):
+                continue
+            upload = await session.get(Attachment, url, with_for_update=True)
+            if not upload or upload.room_id != room_id or upload.uploader_id != user_data["user_id"]:
+                return
         reply_to_data = None
         if reply_to_message_id:
             reply_result = await session.execute(
@@ -2991,6 +3267,8 @@ async def send_message(sid, data):
                 .where(Message.id == reply_to_message_id)
             )
             reply_msg = reply_result.scalar_one_or_none()
+            if not reply_msg or reply_msg.room != room_name:
+                return
             if reply_msg:
                 reply_to_data = {
                     "id": reply_msg.id,
@@ -3005,6 +3283,8 @@ async def send_message(sid, data):
                 select(Message).where(Message.id == thread_id)
             )
             thread_parent = thread_parent_result.scalar_one_or_none()
+            if not thread_parent or thread_parent.room != room_name:
+                return
             if thread_parent:
                 thread_parent.thread_reply_count = (
                     thread_parent.thread_reply_count or 0
@@ -3093,8 +3373,8 @@ async def send_message(sid, data):
 
             await session.commit()
 
-        # Broadcast to all clients in this room
-        await sio.emit(
+        # Broadcast to current members only
+        await emit_room(room_name,
             "new_message",
             {
                 "id": msg.id,
@@ -3181,11 +3461,12 @@ async def delete_message(
         if not message:
             raise HTTPException(status_code=404, detail="Message not found")
 
+        await require_member(session, message.room, current_user.id)
         if message.sender_id != current_user.id:
             raise HTTPException(status_code=403, detail="Not your message")
 
         room_result = await session.execute(
-            select(Room).where(Room.name == message.room)
+            select(Room).where(Room.name == message.room).with_for_update()
         )
         room = room_result.scalar_one_or_none()
 
@@ -3197,6 +3478,8 @@ async def delete_message(
         message.edited_at = datetime.now(timezone.utc)
         message.is_edited = False  # Not "edited", it's "deleted"
 
+        urls = [url for url in (message.voice_memo_url, message.media_url,
+                                message.media_thumbnail_url) if url]
         # Clear media URLs if any
         message.voice_memo_url = None
         message.voice_memo_duration = None
@@ -3208,14 +3491,20 @@ async def delete_message(
         message.media_size = None
         message.media_filename = None
 
+        await session.flush()
+        obsolete = await drop_unreferenced(session, and_(
+            Attachment.room_id == room.id, Attachment.uploader_id == current_user.id,
+            Attachment.url.in_(urls)
+        )) if urls else []
         await session.commit()
+        remove_attachment_files(obsolete)
         await session.refresh(message)
         await session.refresh(message, ["sender"])
 
         logger.info(f"🗑️  {current_user.username} deleted message {message_id}")
 
         # Broadcast deletion via Socket.IO
-        await sio.emit(
+        await emit_room(message.room,
             "message_deleted",
             {
                 "message_id": message_id,
@@ -3299,7 +3588,7 @@ async def create_thread(
     )
 
     # Broadcast thread creation
-    await sio.emit(
+    await emit_room(parent_message.room,
         "thread_created",
         {
             "message_id": parent_message.id,
@@ -3360,10 +3649,10 @@ async def get_thread_messages(
     # Build query for thread messages
     query = (
         select(Message)
-        .options(selectinload(Message.sender), selectinload(Message.reply_to))
-        .where(Message.thread_id == message_id)
+        .options(selectinload(Message.sender), selectinload(Message.reply_to).selectinload(Message.sender))
+        .where(Message.thread_id == message_id, Message.room == parent_message.room)
         .order_by(Message.timestamp.asc())
-        .limit(limit)
+        .limit(max(1, min(100, limit)))
     )
 
     if before:
@@ -3396,7 +3685,7 @@ async def get_thread_messages(
                     "content": msg.reply_to.content,
                     "sender_username": msg.reply_to.sender.username,
                 }
-                if msg.reply_to
+                if msg.reply_to and msg.reply_to.room == msg.room
                 else None
             ),
             "mentioned_user_ids": (
@@ -3506,7 +3795,7 @@ async def get_room_threads(
     return {"threads": formatted_threads}
 
 
-@sio.event
+@authenticated_event
 async def poll_vote(sid, data):
     """Handle poll voting"""
     user_data = active_users.get(sid)
@@ -3517,7 +3806,7 @@ async def poll_vote(sid, data):
     room_name = data.get("room")
     poll_id = message_id = data.get("pollId")
     option_indices = data.get("optionIndices", [])
-    user_id = data.get("userId")
+    user_id = user_data["user_id"]
 
     logger.debug(f"📊 Poll vote from {user_data['username']} in {room_name}")
 
@@ -3534,6 +3823,7 @@ async def poll_vote(sid, data):
             logger.warning(f"❌ Poll message not found: {message_id}")
             return
 
+        await require_member(session, message.room, user_id)
         # Get poll_data (unencrypted votes) - content stays encrypted
         poll_data = message.poll_data or {"votes": {}, "allow_multiple": False}
         votes = poll_data.get("votes", {})
@@ -3568,17 +3858,19 @@ async def poll_vote(sid, data):
         message.poll_data = poll_data
         await session.commit()
 
-        # Broadcast updated votes to all users in the room
-        await sio.emit("poll_vote_update", {"pollId": poll_id, "votes": votes})
+        # Broadcast updated votes to current members
+        await emit_room(message.room, "poll_vote_update", {"pollId": poll_id, "votes": votes})
 
         logger.debug(f"✅ Poll vote recorded for message {message_id}")
 
 
-@sio.event
+@authenticated_event
 async def typing(sid, data):
     """Handle typing indicator"""
     room = data.get("room")
-    username = data.get("username")
+    username = active_users[sid]["username"]
+    async with async_session_maker() as db:
+        await require_member(db, room, active_users[sid]["user_id"])
     is_typing = data.get("is_typing", False)
 
     logger.debug(
@@ -3586,7 +3878,7 @@ async def typing(sid, data):
     )
 
     # Broadcast to all users in the room except sender
-    await sio.emit(
+    await emit_room(room,
         "user_typing",
         {"room": room, "username": username, "is_typing": is_typing},
         skip_sid=sid,
@@ -3594,7 +3886,7 @@ async def typing(sid, data):
 
 
 # WebRTC signaling (keeping existing)
-@sio.event
+@authenticated_event
 async def call_user(sid, data):
     target_username = data.get("target_username")
     target_sid = None
@@ -3603,7 +3895,11 @@ async def call_user(sid, data):
             target_sid = s
             break
 
-    if target_sid:
+    if target_sid and target_sid != sid:
+        if any(x in direct_calls or x in direct_calls.values() for x in (sid, target_sid)):
+            await sio.emit("call_failed", {"reason": "Busy"}, to=sid)
+            return
+        direct_calls[sid] = target_sid
         caller = active_users[sid]["username"]
         logger.info(f"📞 {caller} calling {target_username}")
         await sio.emit(
@@ -3620,9 +3916,11 @@ async def call_user(sid, data):
         await sio.emit("call_failed", {"reason": "User is not online"}, room=sid)
 
 
-@sio.event
+@authenticated_event
 async def accept_call(sid, data):
     target_sid = data.get("target_sid")
+    if not isinstance(target_sid, str) or direct_calls.get(target_sid) != sid:
+        return
     logger.debug(
         f"📞 Call accepted by {active_users.get(sid, {}).get('username', 'unknown')}"
     )
@@ -3633,43 +3931,26 @@ async def accept_call(sid, data):
     )
 
 
-@sio.event
+@authenticated_event
 async def call_declined(sid, data):
     target_sid = data.get("target_sid")
-    username = data.get("username")
+    if not isinstance(target_sid, str) or direct_calls.get(target_sid) != sid:
+        return
+    direct_calls.pop(target_sid)
+    username = active_users[sid]["username"]
     logger.info(f"📞 {username} declined call")
 
     await sio.emit("call_declined", {"username": username}, room=target_sid)
 
 
-@sio.event
-async def call_timeout(sid, data):
-    """Handle call timeout from caller side"""
-    target_username = data.get("target_username")
-
-    # Find target user's SID
-    target_sid = None
-    for s, u in active_users.items():
-        if u["username"] == target_username:
-            target_sid = s
-            break
-
-    if target_sid:
-        caller = active_users.get(sid, {}).get("username", "Unknown")
-        logger.info(f"⏱️ Call timeout: {caller} → {target_username}")
-
-        # Notify receiver to stop ringing
-        await sio.emit("call_missed", {"username": caller}, room=target_sid)
-
-
-@sio.event
+@authenticated_event
 async def call_missed(sid, data):
-    """Handle missed call and send notification message"""
-    from_username = data.get("from_username")
-    to_username = data.get("to_username")
     from_sid = data.get("from_sid")
-
-    logger.info(f"📞 Missed call: {from_username} → {to_username}")
+    if not isinstance(from_sid, str) or direct_calls.get(from_sid) != sid:
+        return
+    direct_calls.pop(from_sid)
+    from_username = active_users[from_sid]["username"]
+    to_username = active_users[sid]["username"]
 
     if from_sid:
         await sio.emit("call_missed", {"username": to_username}, room=from_sid)
@@ -3696,6 +3977,8 @@ async def call_missed(sid, data):
         )
         room = room_result.scalar_one_or_none()
 
+        if room and (room.room_type != "dm" or {m.user_id for m in room.members} != {from_user.id, to_user.id}):
+            return
         if not room:
             # Create DM room if doesn't exist
             room = Room(name=dm_name, room_type="dm", created_by=from_user.id)
@@ -3705,7 +3988,7 @@ async def call_missed(sid, data):
             session.add(RoomMember(room_id=room.id, user_id=from_user.id))
             session.add(RoomMember(room_id=room.id, user_id=to_user.id))
             await session.commit()
-            await session.refresh(room)
+            await session.refresh(room, ["members"])
 
         # Create missed call message
         missed_call_msg = Message(
@@ -3724,7 +4007,7 @@ async def call_missed(sid, data):
         await session.commit()
 
         # Broadcast the missed call message
-        await sio.emit(
+        await emit_room(dm_name,
             "new_message",
             {
                 "id": missed_call_msg.id,
@@ -3745,11 +4028,19 @@ async def call_missed(sid, data):
         )
 
 
-@sio.event
+@authenticated_event
 async def call_ended(sid, data):
     """Notify specific user that call ended"""
-    target_sid = data.get("target_sid")
+    target_sid = data.get("target_sid") or direct_calls.get(sid)
 
+    if not isinstance(target_sid, str):
+        return
+    if direct_calls.get(sid) == target_sid:
+        direct_calls.pop(sid)
+    elif direct_calls.get(target_sid) == sid:
+        direct_calls.pop(target_sid)
+    else:
+        return
     if target_sid:
         logger.info(f"📴 Call ended - notifying {target_sid}")
         await sio.emit("call_ended", room=target_sid)
@@ -3757,11 +4048,15 @@ async def call_ended(sid, data):
         logger.warning("❌ call_ended: No target_sid provided")
 
 
-@sio.event
+@authenticated_event
 async def join_call(sid, data):
     room_name = data.get("roomName")
-    username = data.get("username")
-    user_id = data.get("userId")
+    username = active_users[sid]["username"]
+    user_id = active_users[sid]["user_id"]
+    async with async_session_maker() as db:
+        await require_member(db, room_name, user_id)
+    if any(user_id in users for users in active_calls.values()):
+        return False
     is_video = data.get("isVideo", False)
 
     logger.info(f"📞 {username} joining call in {room_name}")
@@ -3787,32 +4082,36 @@ async def join_call(sid, data):
     )
 
     # Broadcast call status to room (for "Join" button)
-    await sio.emit(
+    await emit_room(room_name,
         "call_status",
         {
             "roomName": room_name,
             "active": True,
             "participantCount": len(active_calls[room_name]),
         },
-        room=room_name,
     )
 
     logger.info(
         f"✅ {username} joined call ({len(active_calls[room_name])} participants)"
     )
 
+    return True
 
-@sio.event
+
+@authenticated_event
 async def send_call_signal(sid, data):
     target_user_id = data.get("targetUserId")
     signal = data.get("signal")
-    from_user_id = data.get("userId")
+    from_user_id = active_users[sid]["user_id"]
 
     logger.debug(f"📡 Signal from {from_user_id} to {target_user_id}")
 
     # Find the target user's socket ID
     for room_name, users in active_calls.items():
-        if target_user_id in users:
+        if target_user_id in users and users.get(from_user_id, {}).get("sid") == sid:
+            async with async_session_maker() as db:
+                await require_member(db, room_name, from_user_id)
+                await require_member(db, room_name, target_user_id)
             target_sid = users[target_user_id]["sid"]
             await sio.emit(
                 "call_signal",
@@ -3829,10 +4128,12 @@ async def send_call_signal(sid, data):
     logger.warning(f"❌ Target user {target_user_id} not found in any call")
 
 
-@sio.event
+@authenticated_event
 async def leave_call(sid, data):
     room_name = data.get("roomName")
-    user_id = data.get("userId")
+    user_id = active_users[sid]["user_id"]
+    if active_calls.get(room_name, {}).get(user_id, {}).get("sid") != sid:
+        return
 
     logger.info(f"📴 User {user_id} leaving call in {room_name}")
 
@@ -3851,158 +4152,31 @@ async def leave_call(sid, data):
 
         # Update call status
         if active_calls[room_name]:
-            await sio.emit(
+            await emit_room(room_name,
                 "call_status",
                 {
                     "roomName": room_name,
                     "active": True,
                     "participantCount": len(active_calls[room_name]),
                 },
-                room=room_name,
             )
         else:
             # No one left, call ended
             del active_calls[room_name]
-            await sio.emit(
+            await emit_room(room_name,
                 "call_status",
                 {"roomName": room_name, "active": False, "participantCount": 0},
-                room=room_name,
             )
 
         logger.info(f"✅ {username} left call")
 
 
-# ==================== LINK PREVIEW ====================
-
-
-@api.get("/link-preview")
-@handle_errors
-async def get_link_preview(url: str):
-    """Fetch link preview metadata from a URL"""
-    import httpx
-    from bs4 import BeautifulSoup
-    from urllib.parse import urlparse
-
-    try:
-        logger.debug(f"🔗 Fetching link preview for: {url}")
-
-        import re
-
-        # Special handling for X/Twitter links
-        if "twitter.com" in url or "x.com" in url:
-            logger.debug(f"🐦 Detected Twitter/X link, using microlink API")
-
-            async with httpx.AsyncClient(timeout=10.0) as client:
-                try:
-                    # Use microlink.io API for Twitter previews (free tier)
-                    microlink_url = f"https://api.microlink.io?url={url}"
-                    response = await client.get(microlink_url)
-
-                    if response.status_code == 200:
-                        data = response.json()
-
-                        if data.get("status") == "success" and "data" in data:
-                            preview_data = data["data"]
-
-                            # Extract image URL (handle both dict and string formats)
-                            image = None
-                            if isinstance(preview_data.get("image"), dict):
-                                image = preview_data["image"].get("url")
-                            elif isinstance(preview_data.get("image"), str):
-                                image = preview_data["image"]
-
-                            result = {
-                                "title": preview_data.get("title", "Twitter Post"),
-                                "description": preview_data.get("description", "")[
-                                    :200
-                                ],
-                                "image": image,
-                                "siteName": "X (formerly Twitter)",
-                                "url": url,
-                            }
-
-                            logger.debug(
-                                f"✅ Microlink result: title={result['title'][:50]}, image={bool(result['image'])}"
-                            )
-                            return result
-                except Exception as e:
-                    logger.warning(
-                        f"Microlink API failed for Twitter: {e}, falling back to standard scraping"
-                    )
-
-        # Fetch the URL with a timeout
-        async with httpx.AsyncClient(timeout=10.0, follow_redirects=True) as client:
-            response = await client.get(
-                url,
-                headers={
-                    "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36",
-                    "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,image/webp,*/*;q=0.8",
-                    "Accept-Language": "en-US,en;q=0.9",
-                    "Accept-Encoding": "gzip, deflate",
-                    "DNT": "1",
-                    "Connection": "keep-alive",
-                    "Upgrade-Insecure-Requests": "1",
-                },
-            )
-            response.raise_for_status()
-
-            # Parse HTML
-            soup = BeautifulSoup(response.text, "html.parser")
-
-            # Extract metadata
-            def get_meta_content(property_name, name_attr="property"):
-                tag = soup.find("meta", attrs={name_attr: property_name})
-                if not tag:
-                    tag = soup.find("meta", attrs={"name": property_name})
-                return tag.get("content") if tag else None
-
-            # Try multiple image sources
-            image = (
-                get_meta_content("og:image")
-                or get_meta_content("twitter:image")
-                or get_meta_content("twitter:image:src")
-            )
-
-            # Try multiple title sources
-            title = (
-                get_meta_content("og:title")
-                or get_meta_content("twitter:title")
-                or (soup.find("title") and soup.find("title").string)
-                or url
-            )
-
-            # Try multiple description sources
-            description = (
-                get_meta_content("og:description")
-                or get_meta_content("twitter:description")
-                or get_meta_content("description")
-            )
-
-            site_name = get_meta_content("og:site_name")
-            if not site_name:
-                site_name = urlparse(url).hostname
-
-            result = {
-                "title": title.strip() if title else url,
-                "description": description.strip()[:200] if description else "",
-                "image": image,
-                "siteName": site_name,
-                "url": url,
-            }
-
-            logger.debug(
-                f"✅ Link preview result: title={result['title'][:50]}, image={bool(image)}"
-            )
-            return result
-
-    except Exception as e:
-        logger.warning(f"❌ Failed to fetch link preview for {url}: {e}")
-        raise HTTPException(status_code=400, detail="Failed to fetch link preview")
-
-
 app.include_router(api)
 
-sio_app = socketio.ASGIApp(sio, app)
+socket_app = sio_app = TrustedHostMiddleware(
+    HttpSecurity(socketio.ASGIApp(sio, app), MAX_FILE_SIZE_BYTES),
+    allowed_hosts=ALLOWED_HOSTS,
+)
 
 
 if not os.environ.get("DEV_MODE") == "true":
@@ -4019,4 +4193,4 @@ if not os.environ.get("DEV_MODE") == "true":
 if __name__ == "__main__":
     import uvicorn
 
-    uvicorn.run(socket_app, host="0.0.0.0", port=8000, log_level="warning")
+    uvicorn.run(socket_app, host="127.0.0.1", port=8000, log_level="warning")

@@ -55,3 +55,25 @@ Thumbs.db
 
 # Dev
 dev/
+# Private configuration, database exports and local work
+.env.*
+!.env.example
+*.dump
+*.dpapi
+*.pem
+*.key
+.claude/
+CLAUDE.md
+PROJECT_CONTEXT.md
+claude_summaries/
+/SECURITY-REVIEW.md
+/SECURITY-DEPENDENCIES.md
+/DEPLOYMENT.md
+/backend/migrations/
+/backend/check_db.py
+/backend/*wipe*.py
+/backend/recreate_tables.py
+/backend/setup_dev_db.py
+/frontend/coverage/
+/frontend/test-results/
+/frontend/playwright-report/

@@ -1,3 +1,5 @@
+import RecoveryPhraseSetup from './RecoveryPhraseSetup'
+import { getCurrentUser, getUserPublicKey, uploadEncryptedPrivateKey } from '../services/api'
 import React, { useState } from 'react'
 import { Download, Upload, AlertTriangle, CheckCircle, X } from 'lucide-react'
 import cryptoService from '../services/crypto'
@@ -12,6 +14,37 @@ function KeyBackup ({ userId, onClose }) {
   const [importPassword, setImportPassword] = useState('')
   const [loading, setLoading] = useState(false)
   const [message, setMessage] = useState(null)
+
+  const [phrase, setPhrase] = useState('')
+  const [verified, setVerified] = useState(false)
+
+  const replacePhrase = async event => {
+    event.preventDefault()
+    const form = new FormData(event.currentTarget)
+    setLoading(true)
+    setMessage(null)
+    try {
+      const { data } = await getCurrentUser()
+      if (data.id !== userId || cryptoService.accountId !== userId) throw new Error()
+      const privateKey = cryptoService.keyPair.privateKey
+      const ownKey = await getUserPublicKey(userId)
+      const publicKey = await cryptoService.importPublicKey(ownKey.data.public_key)
+      const pub = await crypto.subtle.exportKey('jwk', publicKey)
+      const priv = await cryptoService.exportPrivateKey(privateKey)
+      if (pub.n !== priv.n || pub.e !== priv.e) throw new Error()
+      const master = await cryptoService.deriveMasterKeyFromPhrase(phrase)
+      const backup = await cryptoService.encryptPrivateKeyWithMasterKey(privateKey, master)
+      await uploadEncryptedPrivateKey(backup, form.get('password'), form.get('otp'))
+      setPhrase('')
+      setVerified(false)
+      setMessage({ type: 'success', text: 'Recovery phrase updated. Keep the new phrase safe.' })
+    } catch (error) {
+      setMessage({ type: 'error', text: error.response?.data?.detail ||
+        'Could not update the recovery phrase. Check your account and device keys.' })
+    } finally {
+      setLoading(false)
+    }
+  }
 
   const handleExport = async () => {
     if (!password || password.length < 8) {
@@ -87,6 +120,11 @@ function KeyBackup ({ userId, onClose }) {
     }
   }
 
+  if (phrase && !verified) {
+    return <RecoveryPhraseSetup recoveryPhrase={phrase}
+      onConfirmed={() => setVerified(true)} onCancel={() => setPhrase('')} />
+  }
+
   return (
     <div className='modal-overlay-key-backup' onClick={onClose}>
       <div
@@ -113,9 +151,35 @@ function KeyBackup ({ userId, onClose }) {
           >
             <Upload size={18} /> Import Keys
           </button>
+          <button className={tab === 'phrase' ? 'active' : ''}
+            onClick={() => { setTab('phrase'); setMessage(null) }}>
+            Recovery phrase
+          </button>
         </div>
 
         <div className='key-backup-content'>
+          {tab === 'phrase' && (
+            <div className='export-section'>
+              <p>This replaces the phrase for the server backup. Anyone with an older copy
+                and its phrase can still recover the same private key.</p>
+              {!verified ? (
+                <button className='btn-primary' onClick={() => {
+                  setMessage(null)
+                  setPhrase(cryptoService.generateRecoveryPhrase())
+                }}>Generate new phrase</button>
+              ) : (
+                <form className='form-container' onSubmit={replacePhrase}>
+                  <label className='form-group'>Account password
+                    <input name='password' type='password' autoComplete='current-password' required />
+                  </label>
+                  <label className='form-group'>Fresh authenticator code if enabled
+                    <input name='otp' inputMode='numeric' autoComplete='one-time-code' maxLength={6} />
+                  </label>
+                  <button className='btn-primary' disabled={loading}>Replace recovery phrase</button>
+                </form>
+              )}
+            </div>
+          )}
           {tab === 'export' && (
             <div className='export-section'>
               <div className='warning-box'>

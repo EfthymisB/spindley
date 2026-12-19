@@ -1,12 +1,11 @@
-import React, { useState } from 'react'
+import React, { useState, useEffect } from 'react'
 import {
   login,
+  getMediaTypes,
   register,
   getEncryptedPrivateKey,
   uploadEncryptedPrivateKey,
-  updatePublicKey,
-  getTOTPStatus,
-  setSessionToken
+  updatePublicKey
 } from '../services/api'
 import cryptoService from '../services/crypto'
 import RecoveryPhraseSetup from './RecoveryPhraseSetup'
@@ -16,8 +15,13 @@ import RecoveryPhraseInput from './RecoveryPhraseInput'
 import './Login.css'
 
 function Login ({ onLogin }) {
+  const [registrationOpen, setRegistrationOpen] = useState(false)
+  useEffect(() => {
+    getMediaTypes().then(({ data }) => setRegistrationOpen(data.registration_open)).catch(() => {})
+  }, [])
   const [isRegister, setIsRegister] = useState(false)
   const [username, setUsername] = useState('')
+  const [invitation, setInvitation] = useState('')
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
   const [error, setError] = useState('')
@@ -30,7 +34,6 @@ function Login ({ onLogin }) {
 
   // Recovery login states
   const [showRecoveryInput, setShowRecoveryInput] = useState(false)
-  const [needsRecovery, setNeedsRecovery] = useState(false)
 
   // 2FA verification state
   const [showTOTPVerify, setShowTOTPVerify] = useState(false)
@@ -42,18 +45,18 @@ function Login ({ onLogin }) {
     try {
       let response
       if (isRegister) {
-        response = await register(username, email, password)
+        response = await register(username, email, password, invitation)
+        setPassword('')
+        setInvitation('')
+        cryptoService.keyPair = null
 
         // Store auth data temporarily
         const authData = {
-          access_token: response.data.access_token,
           user_id: response.data.user_id,
           username: response.data.username
         }
         setPendingAuth(authData)
 
-        // Set session token so API calls work during setup
-        setSessionToken(authData.access_token)
 
         // Start setup wizard flow
         // 1. Generate recovery phrase
@@ -63,80 +66,57 @@ function Login ({ onLogin }) {
       } else {
         // Login flow
         response = await login(username, password)
+        setPassword('')
 
         const authData = {
-          access_token: response.data.access_token,
           user_id: response.data.user_id,
           username: response.data.username
         }
 
-        // Set session token so API calls work during verification
-        setSessionToken(authData.access_token)
 
         // Initialize IndexedDB to check for existing keys
         if (!cryptoService.db) {
           await cryptoService.initDB()
         }
 
-        // New device - check if device is trusted (skip 2FA)
-        const trustedDevice = localStorage.getItem(
-          `trusted_device_${authData.user_id}`
-        )
-
-        // Check if user has 2FA enabled and device is not trusted
-        if (!trustedDevice) {
-          try {
-            const totpStatus = await getTOTPStatus()
-            if (totpStatus.data.totp_enabled) {
-              console.log('🔐 2FA enabled, requesting verification...')
-              setPendingAuth(authData)
-              setShowTOTPVerify(true)
-              return
-            }
-          } catch (err) {
-            console.log('Error checking 2FA status:', err)
-            throw err
-          }
-        } else {
-          console.log('⏭️ Skipping 2FA - device is trusted')
+        if (response.data.requires_totp) {
+          setPendingAuth(authData)
+          setShowTOTPVerify(true)
+          return
         }
-
-        // Check if private key exists locally (device already trusted)
-        try {
-          const localKey = await cryptoService.loadPrivateKey(authData.user_id)
-          if (localKey) {
-            console.log('✅ Found local keys')
-          }
-        } catch (err) {
-          // Check if user has encrypted private key backup (new device without local keys)
-          try {
-            const backupResponse = await getEncryptedPrivateKey()
-            if (backupResponse.data.has_backup) {
-              console.log('🔑 No local keys, prompting for recovery phrase...')
-              setPendingAuth(authData)
-              setNeedsRecovery(true)
-              setShowRecoveryInput(true)
-              return
-            }
-          } catch (err) {
-            console.log('No backup found or error checking backup')
-            throw err
-          }
-        }
-
-        // No 2FA or backup needed, complete login
-        completeLogin(authData)
+        await finishSignIn(authData)
       }
     } catch (err) {
       setError(err.response?.data?.detail || 'Authentication failed')
     }
   }
 
+  const finishSignIn = async authData => {
+    const localKey = await cryptoService.loadPrivateKey(authData.user_id)
+    if (!localKey) {
+      const backup = await getEncryptedPrivateKey()
+      if (!backup.data.has_backup && backup.data.has_public_key) {
+        setError('No recovery backup found. Restore your key from your original device.')
+        return
+      }
+      if (!backup.data.has_backup) {
+        // Resume an interrupted first-time setup only when no key exists.
+        setPendingAuth(authData)
+        setRecoveryPhrase(cryptoService.generateRecoveryPhrase())
+        setShowRecoverySetup(true)
+        return
+      }
+      setPendingAuth(authData)
+      setShowRecoveryInput(true)
+      return
+    }
+    completeLogin(authData)
+  }
+
   const completeLogin = authData => {
     onLogin({
       userId: authData.user_id,
       username: authData.username,
-      token: authData.access_token,
       isVerified: false
     })
   }
@@ -179,17 +159,6 @@ function Login ({ onLogin }) {
       }
 
       try {
-        // Derive master key from recovery phrase
-        const masterKey = await cryptoService.deriveMasterKeyFromPhrase(
-          recoveryPhrase
-        )
-        console.log('✅ Master key derived from recovery phrase')
-      } catch (err) {
-        console.error('❌ Master key derivation failed:', err)
-        throw new Error('Failed to derive master key: ' + err.message)
-      }
-
-      try {
         // Encrypt private key with master key
         const privateKey = cryptoService.keyPair.privateKey
         const masterKey = await cryptoService.deriveMasterKeyFromPhrase(
@@ -204,6 +173,7 @@ function Login ({ onLogin }) {
 
         // Upload to server
         await uploadEncryptedPrivateKey(encryptedPrivateKey)
+        setRecoveryPhrase('')
         console.log('✅ Encrypted private key uploaded to server')
       } catch (err) {
         console.error('❌ Encryption or upload failed:', err)
@@ -222,9 +192,9 @@ function Login ({ onLogin }) {
     }
   }
 
-  const handleTOTPCompleted = () => {
+  const handleTOTPCompleted = auth => {
     setShowTOTPSetup(false)
-    completeLogin(pendingAuth)
+    completeLogin(auth)
   }
 
   const handleTOTPSkipped = () => {
@@ -232,25 +202,10 @@ function Login ({ onLogin }) {
     completeLogin(pendingAuth)
   }
 
-  const handleTOTPVerified = async () => {
-    console.log('✅ 2FA verified successfully')
+  const handleTOTPVerified = async auth => {
+    setPendingAuth(auth)
+    await finishSignIn(auth)
     setShowTOTPVerify(false)
-
-    // After 2FA, check if we need key recovery
-    try {
-      const backupResponse = await getEncryptedPrivateKey()
-      if (backupResponse.data.has_backup) {
-        // User has backup, show recovery input
-        setNeedsRecovery(true)
-        setShowRecoveryInput(true)
-        return
-      }
-    } catch (err) {
-      console.log('No backup found or error checking backup')
-    }
-
-    // No recovery needed, complete login
-    completeLogin(pendingAuth)
   }
 
   const handleRecoverySubmit = async masterKey => {
@@ -307,9 +262,19 @@ function Login ({ onLogin }) {
               required
             />
           )}
+          {isRegister && (
+            <input
+              placeholder='Invitation code'
+              value={invitation}
+              onChange={e => setInvitation(e.target.value)}
+              autoComplete='off'
+              required
+            />
+          )}
           <input
             type='password'
-            placeholder='Password'
+            placeholder={isRegister ? 'Password (12+ characters)' : 'Password'}
+            minLength={isRegister ? 12 : undefined}
             value={password}
             onChange={e => setPassword(e.target.value)}
             required
@@ -317,7 +282,7 @@ function Login ({ onLogin }) {
           {error && <div className='error'>{error}</div>}
           <button type='submit'>{isRegister ? 'Register' : 'Login'}</button>
         </form>
-        <p>
+        {registrationOpen && <p>
           {isRegister ? 'Already have an account?' : "Don't have an account?"}
           <button
             onClick={() => setIsRegister(!isRegister)}
@@ -325,7 +290,7 @@ function Login ({ onLogin }) {
           >
             {isRegister ? 'Login' : 'Register'}
           </button>
-        </p>
+        </p>}
       </div>
 
       {/* Setup wizards for registration */}
@@ -347,7 +312,7 @@ function Login ({ onLogin }) {
       {showTOTPVerify && (
         <TOTPVerify
           onVerified={handleTOTPVerified}
-          userId={pendingAuth?.user_id}
+          onCancel={() => setShowTOTPVerify(false)}
         />
       )}
 

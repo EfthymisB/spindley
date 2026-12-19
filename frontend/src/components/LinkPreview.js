@@ -18,9 +18,7 @@ function LinkPreview({ url }) {
         const response = await fetch(
           `${getApiUrl()}/link-preview?url=${encodeURIComponent(url)}`,
           {
-            headers: {
-              Authorization: `Bearer ${localStorage.getItem('token')}`
-            }
+            credentials: 'include'
           }
         )
 

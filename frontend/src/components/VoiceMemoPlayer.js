@@ -1,3 +1,4 @@
+import { fetchAttachment } from '../services/api'
 import React, { useState, useRef, useEffect } from 'react'
 import { Play, Pause, AudioLines } from 'lucide-react'
 import './VoiceMemoRecorder.css'
@@ -55,7 +56,7 @@ function VoiceMemoPlayer ({
         const fullAudioUrl = getFullMediaUrl(voiceMemoUrl)
 
         // Fetch encrypted audio
-        const response = await fetch(fullAudioUrl)
+        const response = await fetchAttachment(fullAudioUrl)
         const encryptedBlob = await response.blob()
 
         // Decrypt using room key

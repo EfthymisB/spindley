@@ -1,3 +1,4 @@
+import { iceServers } from '../config'
 import React, {
   forwardRef,
   useEffect,
@@ -19,6 +20,8 @@ const VoiceCall = forwardRef(({ socket, username, userId }, ref) => {
   const callDeclinedRef = useRef(null)
 
   const peerRef = useRef(null)
+  const streamRef = useRef(null)
+  const requestId = useRef(0)
   const userAudio = useRef(null)
   const callTimeoutRef = useRef(null)
   const remoteSidRef = useRef(null)
@@ -64,6 +67,9 @@ const VoiceCall = forwardRef(({ socket, username, userId }, ref) => {
   useEffect(() => {
     if (!socket) return
 
+    const terminate = () => endCall(false)
+    socket.on('call_failed', terminate)
+    socket.on('disconnect', terminate)
     socket.on('incoming_call', data => {
       console.log('📞 Incoming call from:', data.from_username)
       hasTimedOutRef.current = false
@@ -159,6 +165,9 @@ const VoiceCall = forwardRef(({ socket, username, userId }, ref) => {
     })
 
     return () => {
+      socket.off('call_failed', terminate)
+      socket.off('disconnect', terminate)
+      cleanup()
       socket.off('incoming_call')
       socket.off('call_accepted')
       socket.off('call_declined')
@@ -174,6 +183,9 @@ const VoiceCall = forwardRef(({ socket, username, userId }, ref) => {
   }, [socket, username])
 
   const cleanup = () => {
+    requestId.current++
+    streamRef.current?.getTracks().forEach(track => track.stop())
+    streamRef.current = null
     if (peerRef.current) {
       peerRef.current.destroy()
       peerRef.current = null
@@ -195,6 +207,7 @@ const VoiceCall = forwardRef(({ socket, username, userId }, ref) => {
       hasTimedOutRef.current = false
       playSound(callRequestedRef)
 
+      const attempt = ++requestId.current
       const stream = await navigator.mediaDevices.getUserMedia({
         audio: {
           echoCancellation: true,
@@ -203,21 +216,21 @@ const VoiceCall = forwardRef(({ socket, username, userId }, ref) => {
         }
       })
 
+      if (attempt !== requestId.current || !socket.connected) {
+        stream.getTracks().forEach(track => track.stop())
+        return
+      }
+      streamRef.current = stream
       if (userAudio.current) {
         userAudio.current.srcObject = stream
       }
 
       const peer = new Peer({
         initiator: true,
-        trickle: true,
+        trickle: false,
         stream: stream,
         config: {
-          iceServers: [
-            { urls: 'stun:stun.l.google.com:19302' },
-            { urls: 'stun:stun1.l.google.com:19302' },
-            { urls: 'stun:stun.services.mozilla.com' },
-            { urls: 'stun:stun.l.google.com:19302' }
-          ]
+          iceServers
         }
       })
 
@@ -263,6 +276,7 @@ const VoiceCall = forwardRef(({ socket, username, userId }, ref) => {
     setTimeout(() => stopSound(callReceivedRef), 100)
 
     try {
+      const attempt = ++requestId.current
       const stream = await navigator.mediaDevices.getUserMedia({
         audio: {
           echoCancellation: true,
@@ -271,21 +285,21 @@ const VoiceCall = forwardRef(({ socket, username, userId }, ref) => {
         }
       })
 
+      if (attempt !== requestId.current || !socket.connected) {
+        stream.getTracks().forEach(track => track.stop())
+        return
+      }
+      streamRef.current = stream
       if (userAudio.current) {
         userAudio.current.srcObject = stream
       }
 
       const peer = new Peer({
         initiator: false,
-        trickle: true,
+        trickle: false,
         stream: stream,
         config: {
-          iceServers: [
-            { urls: 'stun:stun.l.google.com:19302' },
-            { urls: 'stun:stun1.l.google.com:19302' },
-            { urls: 'stun:stun.services.mozilla.com' },
-            { urls: 'stun:stun.l.google.com:19302' }
-          ]
+          iceServers
         }
       })
 
@@ -343,7 +357,7 @@ const VoiceCall = forwardRef(({ socket, username, userId }, ref) => {
     clearTimeout(callTimeoutRef.current)
     hasTimedOutRef.current = false
 
-    if (notifyOther && remoteSidRef.current) {
+    if (notifyOther && socket.connected) {
       socket.emit('call_ended', {
         target_sid: remoteSidRef.current
       })

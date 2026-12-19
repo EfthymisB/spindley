@@ -142,7 +142,7 @@ tr:hover {
 }
 
 .roadmap-date {
-  display: flex;
+  display: table-cell;
   font-size: var(--font-size-xl);
   font-weight: var(--font-weight-bold);
   text-align: center;
@@ -150,15 +150,6 @@ tr:hover {
   font-style: italic;
   justify-content: center;
   padding: var(--spacing-xs) 0;
-}
-
-.roadmap-bugfix {
-  display: flex;
-  font-size: var(--font-size-lg);
-  font-weight: var(--font-weight-bold);
-  color: var(--warning);
-  border: none;
-  padding-top: 0.25rem;
 }
 
 .roadmap-wishlist {
@@ -183,10 +174,6 @@ tr:hover {
 
   .roadmap-date {
     font-size: 0.85rem;
-  }
-
-  .roadmap-bugfix {
-    font-size: 0.8rem;
   }
 
   table,

@@ -8,7 +8,7 @@ import React, {
 } from 'react'
 import { Send, Plus, X, Pencil, Reply } from 'lucide-react'
 import { v4 as uuidv4 } from 'uuid'
-import { debounce } from 'lodash'
+import debounce from 'lodash.debounce'
 import GifAndEmojiPicker from './GifAndEmpjiPicker'
 import MediaUpload from './MediaUpload'
 import MentionInput from './MentionInput'
@@ -184,6 +184,7 @@ const ChatInput = React.memo(
     const handleGifSelect = gifUrl => {
       if (socket) {
         socket.emit('send_message', {
+          key_version: cryptoService.roomVersions.get(currentRoom),
           content: '[GIF]',
           user_id: userId,
           room: currentRoom,
@@ -201,6 +202,7 @@ const ChatInput = React.memo(
 
     // Handle media send
     const handleSendMedia = async file => {
+      const keyVersion = cryptoService.roomVersions.get(currentRoom)
       try {
         // Generate thumbnail before encryption
         console.debug('📸 Generating thumbnail...')
@@ -249,6 +251,7 @@ const ChatInput = React.memo(
 
         if (socket) {
           socket.emit('send_message', {
+            key_version: keyVersion,
             ...{
               content: response.data.media_type,
               user_id: userId,
@@ -275,6 +278,7 @@ const ChatInput = React.memo(
 
     // Handle voice memo send
     const handleSendVoiceMemo = async (audioBlob, duration) => {
+      const keyVersion = cryptoService.roomVersions.get(currentRoom)
       try {
         // Encrypt voice memo before upload
         console.debug('🔐 Encrypting voice memo...')
@@ -287,6 +291,7 @@ const ChatInput = React.memo(
 
         if (socket) {
           socket.emit('send_message', {
+            key_version: keyVersion,
             content: `[Voice Memo ${duration}s]`,
             user_id: userId,
             room: currentRoom,
@@ -308,6 +313,7 @@ const ChatInput = React.memo(
 
     // Send message
     const sendMessage = async () => {
+      const keyVersion = cryptoService.roomVersions.get(currentRoom)
       if (!socket) return
 
       const mediaUpload = mediaUploadRef?.current
@@ -345,7 +351,7 @@ const ChatInput = React.memo(
             currentRoom
           )
 
-          await editMessageAPI(editingMessage.id, encryptedContent)
+          await editMessageAPI(editingMessage.id, encryptedContent, keyVersion)
           setEditingMessage(null)
           setInputMessage('')
         } catch (err) {
@@ -410,6 +416,7 @@ const ChatInput = React.memo(
         const { mentionedUserIds } = parseMentions(plaintextMessage, allUsers)
 
         socket.emit('send_message', {
+          key_version: keyVersion,
           content: encryptedContent,
           user_id: userId,
           room: currentRoom,
@@ -462,6 +469,7 @@ const ChatInput = React.memo(
 
     // Handle poll creation
     const handleCreatePoll = async pollData => {
+      const keyVersion = cryptoService.roomVersions.get(currentRoom)
       if (!socket) return
 
       try {
@@ -477,6 +485,7 @@ const ChatInput = React.memo(
 
         // Send poll with metadata for backend
         socket.emit('send_message', {
+          key_version: keyVersion,
           content: encryptedPollData,
           user_id: userId,
           room: currentRoom,

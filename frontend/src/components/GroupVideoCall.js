@@ -1,3 +1,4 @@
+import { iceServers } from '../config'
 import React, { useState, useRef, useEffect } from 'react'
 import Peer from 'simple-peer'
 import {
@@ -35,6 +36,8 @@ function GroupVideoCall ({ socket, username, userId, roomName }) {
   const [callRoomName, setCallRoomName] = useState(null)
 
   const localStreamRef = useRef(null)
+  const activeRoomRef = useRef(null)
+  const requestId = useRef(0)
   const localVideoRef = useRef(null)
   const peersRef = useRef({})
   const pipWindowRef = useRef(null)
@@ -147,12 +150,7 @@ function GroupVideoCall ({ socket, username, userId, roomName }) {
       trickle: true, // ← CHANGED: Enable ICE trickling
       stream: stream,
       config: {
-        iceServers: [
-          { urls: 'stun:stun.l.google.com:19302' },
-          { urls: 'stun:stun1.l.google.com:19302' },
-          { urls: 'stun:stun.services.mozilla.com' },
-          { urls: 'stun:stun3.l.google.com:19302' }
-        ]
+        iceServers
       }
     })
 
@@ -190,7 +188,20 @@ function GroupVideoCall ({ socket, username, userId, roomName }) {
     return peer
   }
 
+  useEffect(() => {
+    if (!socket) return
+    const revoked = () => endCall(false)
+    socket.on('call_revoked', revoked)
+    socket.on('disconnect', revoked)
+    return () => {
+      socket.off('call_revoked', revoked)
+      socket.off('disconnect', revoked)
+      endCall()
+    }
+  }, [socket])
+
   const startCall = async (withVideo = false) => {
+    const attempt = ++requestId.current
     try {
       console.log(
         '🎙️ Starting call, video:',
@@ -223,16 +234,18 @@ function GroupVideoCall ({ socket, username, userId, roomName }) {
         )
       }
 
+      if (attempt !== requestId.current || !socket.connected) {
+        stream.getTracks().forEach(track => track.stop())
+        return
+      }
+      activeRoomRef.current = roomName
       localStreamRef.current = stream
       setInCall(true)
       setCallRoomName(roomName)
 
       console.log('📡 Emitting join_call')
-      socket.emit('join_call', {
-        roomName,
-        username,
-        userId,
-        isVideo: withVideo
+      socket.timeout(10000).emit('join_call', { roomName, isVideo: withVideo }, (err, joined) => {
+        if (attempt === requestId.current && (err || !joined)) endCall(Boolean(err))
       })
     } catch (err) {
       console.error('❌ Failed to get media:', err)
@@ -244,7 +257,8 @@ function GroupVideoCall ({ socket, username, userId, roomName }) {
     }
   }
 
-  const endCall = () => {
+  const endCall = (notify = true) => {
+    requestId.current++
     console.log('📴 Ending call')
 
     // Stop all tracks
@@ -273,7 +287,10 @@ function GroupVideoCall ({ socket, username, userId, roomName }) {
     setPipMode(false)
 
     // Notify server using the room where the call was started
-    socket.emit('leave_call', { roomName: callRoomName || roomName, userId })
+    if (notify && socket.connected && activeRoomRef.current) {
+      socket.emit('leave_call', { roomName: activeRoomRef.current })
+    }
+    activeRoomRef.current = null
     setCallRoomName(null)
   }
 
@@ -407,10 +424,15 @@ function GroupVideoCall ({ socket, username, userId, roomName }) {
         }
 
         // Get new video stream with new quality
+        const attempt = requestId.current
         const newVideoStream = await navigator.mediaDevices.getUserMedia({
           video: getVideoConstraints(newQuality, 'user')
         })
 
+        if (attempt !== requestId.current || !localStreamRef.current) {
+          newVideoStream.getTracks().forEach(track => track.stop())
+          return
+        }
         const newVideoTrack = newVideoStream.getVideoTracks()[0]
         const settings = newVideoTrack.getSettings()
         console.log(
@@ -602,7 +624,7 @@ function GroupVideoCall ({ socket, username, userId, roomName }) {
               </div>
             )}
 
-            <button onClick={endCall} className='end-call-btn'>
+            <button onClick={() => endCall()} className='end-call-btn'>
               <PhoneOff size={20} />
             </button>
           </div>

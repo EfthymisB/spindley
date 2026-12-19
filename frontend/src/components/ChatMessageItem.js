@@ -15,11 +15,10 @@ import {
 } from 'lucide-react'
 import Avatar from './Avatar'
 import MessageActions from './MessageActions'
-import ProcessContent, { extractUrls } from './MentionUtils'
+import ProcessContent from './MentionUtils'
 import VoiceMemoPlayer from './VoiceMemoPlayer'
 import MediaDisplay from './MediaDisplay'
 import PollMessage from './PollMessage'
-import LinkPreview from './LinkPreview'
 import Utils from './Utils'
 
 const ChatMessageItem = React.memo(
@@ -284,29 +283,13 @@ const ChatMessageItem = React.memo(
                         {msg.sender_username}
                       </span>
                     ) : null}
-                    {/* Only show text if message is not just a URL */}
-                    {(() => {
-                      const urls = extractUrls(msg.content)
-                      const isOnlyUrl =
-                        urls.length === 1 && msg.content.trim() === urls[0]
-                      return (
-                        !isOnlyUrl && (
-                          <ProcessContent
-                            content={msg.content}
-                            currentUser={username}
-                            mentionedUsers={allUsers
-                              .filter(user =>
-                                msg.mentioned_user_ids.includes(user.id)
-                              )
-                              .map(user => user.username)}
-                          />
-                        )
-                      )
-                    })()}
-                    {/* Link previews */}
-                    {extractUrls(msg.content).map((url, idx) => (
-                      <LinkPreview key={idx} url={url} />
-                    ))}
+                    <ProcessContent
+                      content={msg.content}
+                      currentUser={username}
+                      mentionedUsers={allUsers
+                        .filter(user => msg.mentioned_user_ids?.includes(user.id))
+                        .map(user => user.username)}
+                    />
                   </>
                 )}
                 {/* Message reactions */}

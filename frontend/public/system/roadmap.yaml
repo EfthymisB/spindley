@@ -1,4 +1,40 @@
 roadmap:
+  - date: "Dec 18 2026"
+    items:
+      - feature: "**Recovery phrases** can be replaced in Encryption Key Backup after confirming your password and, if enabled, a fresh authenticator code."
+        completed: true
+      - feature: "**Verify encryption keys** in room settings. Compare fingerprints by phone or in person. Chat warns you when a key changes on this browser."
+        completed: true
+      - feature: "**Private sign-in** uses HttpOnly cookies. This browser also encrypts saved chat keys and key history."
+        completed: true
+      - feature: "**Invitation codes** are single-use, expire and work only with the invited email address. Viewing avatars requires signing in."
+        completed: true
+      - feature: "**Sign out on all devices** ends your sessions and disconnects your other devices. You can still sign out on just this device."
+        completed: true
+      - feature: "**Two-factor authentication** now requires an authenticator code before sign-in finishes. Each code works only once."
+        completed: true
+      - feature: "**Account registration** is closed by default. New accounts require a password of at least 12 characters."
+        completed: true
+      - feature: "**Private attachments** are available only to current room members. Uploads have size limits and a storage allowance per account."
+        completed: true
+      - feature: "**Link privacy** improved. Chat no longer fetches previews automatically. You can still open links yourself."
+        completed: true
+      - feature: "**App Roadmap** now shows the latest changes first, including fixes made on the same day."
+        completed: true
+      - feature: "**App maintenance** moved to Vite and Vitest. We updated the PDF viewer and added automated tests for encrypted chat, account recovery and video calls."
+        completed: true
+    bugfixes:
+      - bug: "**Private chats and groups** now check membership before sharing messages, reactions, read receipts and typing updates."
+        fixed: true
+      - bug: "**Live chat and calls** now use your verified account identity for messages, votes and call invitations."
+        fixed: true
+      - bug: "**Room membership changes** now trigger new encryption keys. Members who stay in the room can still read earlier messages when their device has the old keys."
+        fixed: true
+      - bug: "**Group calls** now stop sharing your camera and microphone when you?re removed from the room."
+        fixed: true
+      - bug: "**Deleting a message** now removes its uploaded files when no other message uses them. This applies to newly tracked uploads."
+        fixed: true
+
   - date: "Dec 20 2025"
     items:
       - feature: "First commit"
@@ -331,7 +367,6 @@ roadmap:
         time: "18:10"
 
 wishlist:
-  - "Only **Invited emails** can register"
   - "See-once media messages"
   - "Room settings: **commit all changes at once**"
   - "Archive / remove rooms (**DMs too**)"

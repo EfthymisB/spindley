@@ -1,3 +1,4 @@
+import { fingerprint } from '../services/fingerprints'
 import React, { useState, useEffect, useRef } from 'react'
 import {
   X,
@@ -80,7 +81,9 @@ function RoomSettings ({
     try {
       setLoading(true)
       const response = await getRoomMembers(roomData.name)
-      setMembers(response.data.members)
+      setMembers(await Promise.all(response.data.members.map(async member => ({
+        ...member, fingerprint: await fingerprint(member.public_key)
+      }))))
       setIsOwner(response.data.is_owner)
     } catch (err) {
       console.error('Failed to load members:', err)
@@ -518,6 +521,13 @@ function RoomSettings ({
                         </div>
                         <span className='member-name'>
                           {member.username}
+                          {member.fingerprint && (
+                            <details style={{ whiteSpace: 'normal', fontSize: '0.8rem' }}>
+                              <summary>Verify encryption key</summary>
+                              Compare this SHA-256 fingerprint in person or by phone.
+                              <div><code>{member.fingerprint}</code></div>
+                            </details>
+                          )}
                           {roomData.room_type !== 'dm' && member.is_owner && (
                             <Crown
                               size={20}

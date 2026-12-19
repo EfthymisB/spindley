@@ -1,95 +1,95 @@
 param(
-    [Parameter(Mandatory = $false)]
     [ValidateSet('dev', 'prod', 'stop')]
-    [string]$Mode = 'dev'
+    [string]$Mode = 'dev',
+    [switch]$Tunnel,
+    [ValidateSet('backend', 'frontend', 'tunnel')]
+    [string]$Worker
 )
 
-$ErrorActionPreference = "Stop"
+$ErrorActionPreference = 'Stop'
+Set-Location -LiteralPath $PSScriptRoot
 
-function Stop-AllServices {
-    Write-Host "Stopping all Chat App services..." -ForegroundColor Yellow
-    
-    Get-Process | Where-Object { $_.MainWindowTitle -like "Chat App*" } | Stop-Process -Force -ErrorAction SilentlyContinue
-    Get-Process -Name node -ErrorAction SilentlyContinue | Stop-Process -Force
-    Get-Process -Name cloudflared -ErrorAction SilentlyContinue | Stop-Process -Force
-    Get-Process -Name python -ErrorAction SilentlyContinue | Stop-Process -Force
-    
-    Write-Host "All services stopped." -ForegroundColor Green
-    Start-Sleep -Seconds 2
+# Each process gets its own configuration. Never overwrite the active .env.
+if ($Worker) {
+    switch ($Worker) {
+        'backend' {
+            $env:CHAT_ENV = if ($Mode -eq 'prod') { 'production' } else { 'development' }
+            $env:PYTHONIOENCODING = 'utf-8'
+            Set-Location -LiteralPath (Join-Path $PSScriptRoot 'backend')
+            $options = @('main:socket_app', '--host', '127.0.0.1', '--port', '8000')
+            if ($Mode -eq 'dev') { $options += '--reload' }
+            & .\venv\Scripts\python.exe -m uvicorn @options
+        }
+        'frontend' {
+            Set-Location -LiteralPath (Join-Path $PSScriptRoot 'frontend')
+            & npm.cmd start
+        }
+        'tunnel' {
+            if ($Mode -ne 'prod' -or -not $Tunnel) { throw 'Tunnel requires -Mode prod -Tunnel' }
+            & cloudflared.exe tunnel run chat-app
+        }
+    }
+    exit $LASTEXITCODE
 }
 
-function Start-Development {
-    Write-Host "========================================"
-    Write-Host "Starting Development Environment"
-    Write-Host "========================================"
-    
-    Copy-Item -Path "backend\.env.development" -Destination "backend\.env" -Force
-    Write-Host "Loaded development config"
-    
-    Write-Host "Starting Backend..."
-    $backendCmd = "cd backend; .\venv\Scripts\Activate.ps1; uvicorn main:sio_app --reload --host 0.0.0.0 --port 8000"
-    Start-Process powershell -ArgumentList "-NoExit", "-Command", $backendCmd
-    
-    Start-Sleep -Seconds 3
-    
-    Write-Host "Starting Frontend..."
-    $frontendCmd = "cd frontend; npm start"
-    Start-Process powershell -ArgumentList "-NoExit", "-Command", $frontendCmd
-    
-    Write-Host ""
-    Write-Host "========================================"
-    Write-Host "Development environment started!"
-    Write-Host "Backend:  http://localhost:8000"
-    Write-Host "Frontend: http://localhost:3000"
-    Write-Host "========================================"
+function Stop-ChatWorkers {
+    # A wrapper is identified by its full script path and explicit worker argument.
+    $scriptName = [regex]::Escape($PSCommandPath)
+    $pattern = '-File\s+"' + $scriptName + '"\s+-Mode (dev|prod) -Worker (backend|frontend|tunnel)( -Tunnel)?$'
+    $workers = Get-CimInstance Win32_Process -Filter "Name = 'powershell.exe'" |
+        Where-Object { $_.CommandLine -match $pattern }
+    foreach ($process in $workers) {
+        & taskkill.exe /PID $process.ProcessId /T /F | Out-Null
+        if ($LASTEXITCODE -ne 0) { throw "Unable to stop chat worker $($process.ProcessId)" }
+    }
 }
 
-function Start-Production {
-    Write-Host "========================================"
-    Write-Host "Starting Production Environment"
-    Write-Host "========================================"
-    
-    Copy-Item -Path "backend\.env.production" -Destination "backend\.env" -Force
-    Write-Host "Loaded production config"
-    
-    Write-Host "Building frontend..."
+function Start-ChatWorker([string]$Name) {
+    $arguments = '-NoProfile -ExecutionPolicy Bypass -File "' + $PSCommandPath + '" -Mode ' + $Mode + ' -Worker ' + $Name
+    if ($Name -eq 'tunnel') { $arguments += ' -Tunnel' }
+    $log = Join-Path $PSScriptRoot "chat-$Name"
+    Start-Process -FilePath powershell.exe -ArgumentList $arguments -WindowStyle Hidden `
+        -RedirectStandardOutput "$log.log" -RedirectStandardError "$log.error.log" -PassThru
+}
+
+if ($Tunnel -and $Mode -ne 'prod') { throw 'Use -Tunnel only with -Mode prod.' }
+Stop-ChatWorkers
+if ($Mode -eq 'stop') { return }
+
+if ($Mode -eq 'prod') {
     Push-Location frontend
-    npm run build
-    Pop-Location
-    Write-Host "Frontend built"
-    
-    Write-Host "Starting Backend..."
-    $backendCmd = "cd backend; .\venv\Scripts\Activate.ps1; uvicorn main:socket_app --host 0.0.0.0 --port 8000"
-    Start-Process powershell -ArgumentList "-NoExit", "-Command", $backendCmd
-    
-    Start-Sleep -Seconds 3
-    
-    Write-Host "Starting Cloudflare Tunnel..."
-    $tunnelCmd = "cloudflared tunnel run chat-app"
-    Start-Process powershell -ArgumentList "-NoExit", "-Command", $tunnelCmd
-    
-    Write-Host ""
-    Write-Host "========================================"
-    Write-Host "Production environment started!"
-    Write-Host "Local:  http://localhost:8000"
-    Write-Host "Public: https://chatapp.yourdomain.com"
-    Write-Host "========================================"
-}
-
-switch ($Mode) {
-    'dev' {
-        Stop-AllServices
-        Start-Development
-    }
-    'prod' {
-        Stop-AllServices
-        Start-Production
-    }
-    'stop' {
-        Stop-AllServices
+    try {
+        & npm.cmd run build
+        if ($LASTEXITCODE -ne 0) { throw 'Production build failed' }
+    } finally {
+        Pop-Location
     }
 }
+if (Get-NetTCPConnection -LocalPort 8000 -State Listen -ErrorAction SilentlyContinue) {
+    throw 'Port 8000 is already in use. No tunnel started.'
+}
 
-Write-Host ""
-Write-Host "Press Enter to exit (services will keep running)..."
-Read-Host
+$backend = Start-ChatWorker 'backend'
+$ready = $false
+for ($attempt = 0; $attempt -lt 30; $attempt++) {
+    Start-Sleep -Seconds 1
+    if ($backend.HasExited) { break }
+    try {
+        $health = Invoke-RestMethod -Uri 'http://127.0.0.1:8000/api/health' -TimeoutSec 2
+        if ($health.status -eq 'ok') {
+            $ready = $true
+            break
+        }
+    } catch { continue }
+}
+if (-not $ready) {
+    Stop-ChatWorkers
+    throw 'Backend unavailable. Check chat-backend.error.log and ALLOWED_HOSTS for 127.0.0.1.'
+}
+if ($Mode -eq 'dev') {
+    Start-ChatWorker 'frontend' | Out-Null
+    Write-Host 'Chat development server starting at http://localhost:3000'
+} else {
+    Write-Host 'Chat running at http://127.0.0.1:8000'
+    if ($Tunnel) { Start-ChatWorker 'tunnel' | Out-Null }
+}

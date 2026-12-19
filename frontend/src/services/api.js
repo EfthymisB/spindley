@@ -2,33 +2,13 @@ import axios from 'axios'
 import { getApiUrl } from '../config'
 
 const api = axios.create({
-  baseURL: getApiUrl()
+  baseURL: getApiUrl(),
+  withCredentials: true,
+  headers: { 'X-Chat-Request': '1' }
 })
 
-// Store the current session token (for unverified sessions)
-// This allows API calls during E2EE setup without persisting to storage
-let currentSessionToken = null
-
-export const setSessionToken = token => {
-  currentSessionToken = token
-}
-
-export const clearSessionToken = () => {
-  currentSessionToken = null
-}
-
-// Add token to requests
-api.interceptors.request.use(config => {
-  // Use currentSessionToken (for unverified sessions) or localStorage (for verified sessions)
-  const token = currentSessionToken || localStorage.getItem('token')
-  if (token) {
-    config.headers.Authorization = `Bearer ${token}`
-  }
-  return config
-})
-
-export const register = (username, email, password) =>
-  api.post('/register', { username, email, password })
+export const register = (username, email, password, invitation) =>
+  api.post('/register', { username, email, password, invitation })
 
 export const login = (username, password) => {
   const formData = new FormData()
@@ -46,9 +26,9 @@ export const updatePublicKey = publicKey =>
 export const getUserPublicKey = userId => api.get(`/users/${userId}/public-key`)
 
 export const updateRoomKeys = (roomName, encryptedKeys) =>
-  api.post(`/rooms/${roomName}/keys`, { encrypted_keys: encryptedKeys })
+  api.post(`/rooms/${encodeURIComponent(roomName)}/keys`, { encrypted_keys: encryptedKeys })
 
-export const getRoomKeys = roomName => api.get(`/rooms/${roomName}/keys`)
+export const getRoomKeys = roomName => api.get(`/rooms/${encodeURIComponent(roomName)}/keys`)
 
 export const getMessages = (
   room = 'general',
@@ -62,9 +42,10 @@ export const getMessages = (
   return api.get(url)
 }
 
-export const editMessage = (messageId, newContent) => {
+export const editMessage = (messageId, newContent, keyVersion) => {
   return api.put(`/messages/${messageId}`, {
-    new_content: newContent
+    new_content: newContent,
+    key_version: keyVersion
   })
 }
 
@@ -97,7 +78,7 @@ export const createDM = target_user_id =>
   api.post('/rooms/dm', { target_user_id })
 
 export const getRoomMembers = roomName => {
-  return api.get(`/rooms/${roomName}/members`)
+  return api.get(`/rooms/${encodeURIComponent(roomName)}/members`)
 }
 
 export const addUserToRoom = (roomName, username) => {
@@ -118,7 +99,7 @@ export const markRoomAsRead = room_name =>
   api.post(`/messages/${encodeURIComponent(room_name)}/mark_read`)
 
 export const toggleRoomMute = roomName => {
-  return api.post(`/rooms/${roomName}/toggle-mute`)
+  return api.post(`/rooms/${encodeURIComponent(roomName)}/toggle-mute`)
 }
 
 export const getActivityStats = () => api.get('/stats/activity')
@@ -151,7 +132,7 @@ export const uploadRoomAvatar = (roomName, file) => {
   const formData = new FormData()
   formData.append('file', file)
 
-  return api.post(`/rooms/${roomName}/avatar`, formData, {
+  return api.post(`/rooms/${encodeURIComponent(roomName)}/avatar`, formData, {
     headers: {
       'Content-Type': 'multipart/form-data'
     }
@@ -176,15 +157,15 @@ export const uploadMedia = (room, file, thumbnail = null) => {
 }
 
 export const getRoomSettings = roomName => {
-  return api.get(`/rooms/${roomName}/settings`)
+  return api.get(`/rooms/${encodeURIComponent(roomName)}/settings`)
 }
 
 export const updateRoomSettings = (roomName, settings) => {
-  return api.put(`/rooms/${roomName}/settings`, settings)
+  return api.put(`/rooms/${encodeURIComponent(roomName)}/settings`, settings)
 }
 
 export const updateRoomDisplayName = (roomName, displayName) => {
-  return api.put(`/rooms/${roomName}/display-name`, {
+  return api.put(`/rooms/${encodeURIComponent(roomName)}/display-name`, {
     display_name: displayName
   })
 }
@@ -198,9 +179,9 @@ export const updateRoomDisplayName = (roomName, displayName) => {
 // }
 
 // E2EE Key Recovery & 2FA APIs
-export const uploadEncryptedPrivateKey = encryptedPrivateKey => {
+export const uploadEncryptedPrivateKey = (encryptedPrivateKey, password = '', otp = '') => {
   return api.post('/users/me/encrypted-private-key', {
-    encrypted_private_key: encryptedPrivateKey
+    password, otp, encrypted_private_key: encryptedPrivateKey
   })
 }
 
@@ -226,11 +207,11 @@ export const getTOTPStatus = () => {
 
 // Room management
 export const leaveRoom = roomName => {
-  return api.post(`/rooms/${roomName}/leave`)
+  return api.post(`/rooms/${encodeURIComponent(roomName)}/leave`)
 }
 
 export const deleteRoom = roomName => {
-  return api.delete(`/rooms/${roomName}`)
+  return api.delete(`/rooms/${encodeURIComponent(roomName)}`)
 }
 
 // Message reactions
@@ -257,7 +238,17 @@ export const getThreadMessages = (messageId, limit = 50, before = null) => {
 }
 
 export const getRoomThreads = roomName => {
-  return api.get(`/rooms/${roomName}/threads`)
+  return api.get(`/rooms/${encodeURIComponent(roomName)}/threads`)
 }
 
 export default api
+
+// Never attach credentials to an external or redirected media request.
+export const fetchAttachment = url => {
+  const target = new URL(url, window.location.origin)
+  const apiOrigin = new URL(getApiUrl(), window.location.origin).origin
+  if (target.origin !== apiOrigin || !/^\/api\/(media|voice-memos)\/[^/]+\.enc$/.test(target.pathname)) {
+    throw new Error('Invalid attachment URL')
+  }
+  return fetch(target.href, { credentials: 'include', redirect: 'error' })
+}

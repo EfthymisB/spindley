@@ -70,8 +70,15 @@ class User(Base):
     key_created_at = Column(DateTime(timezone=True), nullable=True)
 
     # 2FA / TOTP
-    totp_secret = Column(String(32), nullable=True)  # Base32 encoded TOTP secret
+    totp_secret = Column(Text, nullable=True)  # encrypted by the application
     totp_enabled = Column(Boolean, default=False)
+
+
+class LoginChallenge(Base):
+    __tablename__ = "login_challenges"
+    user_id = Column(Integer, ForeignKey("users.id", ondelete="CASCADE"), primary_key=True)
+    nonce = Column(String(32), nullable=True)
+    last_step = Column(Integer, nullable=True)
 
 
 class Message(Base):
@@ -212,3 +219,26 @@ class MessageReaction(Base):
             "message_id", "user_id", "reaction_type", name="uix_message_user_reaction"
         ),
     )
+
+
+class Attachment(Base):
+    __tablename__ = "attachments"
+    url = Column(String(255), primary_key=True)
+    room_id = Column(Integer, ForeignKey("rooms.id", ondelete="CASCADE"), nullable=False)
+    uploader_id = Column(Integer, ForeignKey("users.id"), nullable=False, index=True)
+    byte_size = Column(Integer, nullable=False)
+    created_at = Column(DateTime(timezone=True), nullable=False, default=lambda: datetime.now(timezone.utc))
+
+
+class LoginSession(Base):
+    __tablename__ = "login_sessions"
+    id = Column(String(32), primary_key=True)
+    user_id = Column(Integer, ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True)
+    expires = Column(DateTime(timezone=True), nullable=False, index=True)
+
+
+class Invitation(Base):
+    __tablename__ = "invitations"
+    digest = Column(String(64), primary_key=True)
+    email = Column(String(100), nullable=False)
+    expires = Column(DateTime(timezone=True), nullable=False, index=True)

@@ -1,0 +1,24 @@
+[Unit]
+Description=Private chat
+After=postgresql.service network.target
+Wants=postgresql.service
+
+[Service]
+User=chat_runtime
+Group=chat_runtime
+WorkingDirectory=/opt/chatapp/backend
+Environment=CHAT_ENV=production
+Environment=PYTHONDONTWRITEBYTECODE=1
+ExecStart=/opt/chatapp/venv/bin/python -m uvicorn main:socket_app --host 127.0.0.1 --port 8000 --workers 1 --ws wsproto --proxy-headers --forwarded-allow-ips 127.0.0.1 --no-access-log
+Restart=on-failure
+RestartSec=5
+UMask=0077
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectHome=true
+ProtectSystem=strict
+ReadWritePaths=/opt/chatapp/backend/avatars /opt/chatapp/backend/media /opt/chatapp/backend/voice_memos
+CapabilityBoundingSet=
+
+[Install]
+WantedBy=multi-user.target

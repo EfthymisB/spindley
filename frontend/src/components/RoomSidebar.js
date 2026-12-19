@@ -1,3 +1,4 @@
+import { fetchAttachment } from '../services/api'
 import React, { useState, useMemo, useRef, useEffect } from 'react'
 import {
   Search,
@@ -36,7 +37,7 @@ const DecryptedThumbnail = ({ thumbnailUrl, roomName, messageType }) => {
       try {
         const fullUrl = getFullMediaUrl(thumbnailUrl)
 
-        const response = await fetch(fullUrl)
+        const response = await fetchAttachment(fullUrl)
         if (!response.ok) {
           throw new Error('Failed to fetch thumbnail')
         }

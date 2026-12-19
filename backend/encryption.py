@@ -1,11 +1,14 @@
 import os
-from cryptography.fernet import Fernet
+from cryptography.fernet import Fernet, MultiFernet
 
 ENCRYPTION_ENABLED = os.getenv("ENABLE_ENCRYPTION") == "true"
 ENCRYPTION_KEY = os.getenv("ENCRYPTION_KEY")
 
 if ENCRYPTION_ENABLED:
-    cipher = Fernet(ENCRYPTION_KEY.encode())
+    keys = [Fernet(ENCRYPTION_KEY.encode())]
+    if os.getenv("LEGACY_ENCRYPTION_KEY"):
+        keys.append(Fernet(os.environ["LEGACY_ENCRYPTION_KEY"].encode()))
+    cipher = MultiFernet(keys)
 else:
     cipher = None
 

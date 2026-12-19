@@ -1,0 +1,4 @@
+#!/bin/bash
+set -euo pipefail
+cd /opt/chatapp/backend
+exec runuser -u chat_owner -- env DATABASE_URL='postgresql+asyncpg://chat_owner@/chat_app?host=/var/run/postgresql' /opt/chatapp/venv/bin/python invitations.py "$@"
