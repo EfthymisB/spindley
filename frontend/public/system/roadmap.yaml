@@ -1,4 +1,107 @@
 roadmap:
+  - date: "Dec 20 2026"
+    items:
+      - feature: "**Arrow up** in an empty message box edits your last message, then the ones before it. If you changed the text, it asks whether to save it first."
+        completed: true
+        time: "18:18"
+      - feature: "**Swipe to reply** on phones. Slide someone's message right, or your own left."
+        completed: true
+        time: "18:18"
+      - feature: "**Mute someone just for you** in a call. They are not told, and it ends when you hang up."
+        completed: true
+        time: "18:13"
+      - feature: "**Choose where call sound plays** from the arrow next to the microphone. Phones and Safari list microphones only."
+        completed: true
+        time: "18:13"
+      - feature: "**Choose your microphone and camera** during a room call, from the arrow next to each button."
+        completed: true
+        time: "17:24"
+      - feature: "**Active calls** show in the room list, on the home screen and in the room, with buttons to join."
+        completed: true
+        time: "17:24"
+      - feature: "**Call duration** shows during calls, and in the chat when a call ends."
+        completed: true
+        time: "17:24"
+      - feature: "**Calls ring on all your devices.** The first one to answer gets the call."
+        completed: true
+        time: "16:36"
+      - feature: "**Call messages** in the room say who started or joined a call."
+        completed: true
+        time: "16:36"
+      - feature: "**Calls keep going** when you open the home screen or another room."
+        completed: true
+        time: "16:17"
+      - feature: "**Automated tests** now run on every change before it is added."
+        completed: true
+        time: "16:17"
+      - feature: "**Call bar on phones.** A minimized call is a slim bar above the chat."
+        completed: true
+        time: "15:57"
+      - feature: "**Calls between different networks** now connect through a private relay when a direct connection is not possible."
+        completed: true
+        time: "02:09"
+      - feature: "**Resizable panels.** Drag the edge of the side panels on a computer. Double-click to reset."
+        completed: true
+        time: "00:31"
+    bugfixes:
+      - bug: "**Switching rooms while editing** now closes the edit. It could be saved with the key of the other room."
+        fixed: true
+        time: "18:18"
+      - bug: "**Threads** no longer show a Reply option that did nothing."
+        fixed: true
+        time: "18:18"
+      - bug: "**Unread counts** no longer include messages you have read, or system messages other than missed calls."
+        fixed: true
+        time: "17:24"
+      - bug: "**One-to-one calls** start ringing and connect faster."
+        fixed: true
+        time: "17:24"
+      - bug: "**Call buttons** are off while you are in a call."
+        fixed: true
+        time: "17:24"
+      - bug: "**Video quality menu** no longer stays open in the top bar after a call."
+        fixed: true
+        time: "17:24"
+      - bug: "**Back camera** on phones is no longer mirrored."
+        fixed: true
+        time: "17:24"
+      - bug: "**Incoming calls** can be answered on phones. The answer button was hidden in the side menu."
+        fixed: true
+        time: "16:36"
+      - bug: "**Speaker highlight** follows whoever is talking, instead of always showing you."
+        fixed: true
+        time: "16:36"
+      - bug: "**Rejoining a call** after leaving it muted no longer mixes up the microphone button."
+        fixed: true
+        time: "16:36"
+      - bug: "**Your own picture** in video calls is shown as in a mirror."
+        fixed: true
+        time: "16:36"
+      - bug: "**Messages from your other devices** are readable straight away."
+        fixed: true
+        time: "16:36"
+      - bug: "**Voice memos** can be sent again."
+        fixed: true
+        time: "15:57"
+      - bug: "**Call sound and video.** People who join by voice now hear everyone, and phones show the other person's video properly."
+        fixed: true
+        time: "15:57"
+      - bug: "**Video quality** settings now limit how much data a call uses."
+        fixed: true
+        time: "02:09"
+
+  - date: "Dec 19 2026"
+    items:
+      - feature: "**New look** for the home page, sign-in, room list and room settings."
+        completed: true
+      - feature: "**Search people**, and see when they were last online."
+        completed: true
+    bugfixes:
+      - bug: "**Older messages** load without making the chat jump."
+        fixed: true
+      - bug: "**Room panels** close when you switch rooms."
+        fixed: true
+
   - date: "Dec 18 2026"
     items:
       - feature: "**Recovery phrases** can be replaced in Encryption Key Backup after confirming your password and, if enabled, a fresh authenticator code."
@@ -30,7 +133,7 @@ roadmap:
         fixed: true
       - bug: "**Room membership changes** now trigger new encryption keys. Members who stay in the room can still read earlier messages when their device has the old keys."
         fixed: true
-      - bug: "**Group calls** now stop sharing your camera and microphone when you?re removed from the room."
+      - bug: "**Group calls** now stop sharing your camera and microphone when you're removed from the room."
         fixed: true
       - bug: "**Deleting a message** now removes its uploaded files when no other message uses them. This applies to newly tracked uploads."
         fixed: true
@@ -376,11 +479,9 @@ wishlist:
   - "Allow upload of files (**pdf, csv, etc.**)"
   - "Tag **@all** within a room"
   - "When tagging in a muted room, show a **new count indicator for mentions**"
-  - "Send **system message on call end**"
   - "Add **system welcome message**"
   - "Option to keep rooms that the user left, up to the **last message they were part of** (read-only)"
 
 bugs:
-  - "When switching rooms, the user disconnects from an existing voice/videocall but others can still listen/watch them"
   - "Fix preview of messages that **failed to decrypt**"
   - "Fix **general channel**"
