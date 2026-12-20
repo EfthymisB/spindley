@@ -745,13 +745,27 @@ async def update_public_key(
 ):
     """Store user's public key for E2EE"""
     await session.refresh(current_user, with_for_update=True)
-    if current_user.public_key is not None:
+    first = current_user.public_key is None
+    if not first:
         await reauthenticate(session, current_user, data)
     if not data.public_key or len(data.public_key) > 16384:
         raise ValueError("Invalid key data")
     current_user.public_key = data.public_key
+    # Rooms made before this person had a key need a new one that includes them
+    rooms = list(await session.scalars(
+        select(Room).join(RoomMember, RoomMember.room_id == Room.id)
+        .where(RoomMember.user_id == current_user.id, Room.encrypted_keys.isnot(None))
+    )) if first else []
+    for room in rooms:
+        room.encrypted_keys = None
     await session.commit()
     logger.info(f"🔐 Public key updated for {current_user.username}")
+    for room in rooms:
+        await emit_room(room.name, "room_key_rotation_needed", {
+            "room_name": room.name,
+            "new_member_id": current_user.id,
+            "new_member_username": current_user.username,
+        })
     return {"message": "Public key updated"}
 
 
@@ -955,9 +969,13 @@ async def update_room_keys(
     if not room:
         raise FileNotFoundError("Room not found")
 
-    recipients = {str(m.user_id) for m in room.members}
-    if str(current_user.id) not in recipients:
+    if current_user.id not in {m.user_id for m in room.members}:
         raise HTTPException(403, "Room membership required")
+    # Members who have not set up encryption get the key once they do
+    recipients = {str(current_user.id)} | {str(user_id) for user_id in await session.scalars(
+        select(User.id).join(RoomMember, RoomMember.user_id == User.id)
+        .where(RoomMember.room_id == room.id, User.public_key.isnot(None))
+    )}
     if set(data.encrypted_keys) != recipients or not all(data.encrypted_keys.values()):
         raise HTTPException(409, "Keys must cover exactly the current members")
     if room.encrypted_keys:
