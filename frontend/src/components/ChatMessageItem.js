@@ -430,6 +430,8 @@ const ChatMessageItem = React.memo(
       prevProps.msg.status === nextProps.msg.status &&
       prevProps.msg.is_edited === nextProps.msg.is_edited &&
       prevProps.msg.reactions === nextProps.msg.reactions &&
+      prevProps.msg.is_thread_parent === nextProps.msg.is_thread_parent &&
+      prevProps.msg.thread_reply_count === nextProps.msg.thread_reply_count &&
       prevProps.index === nextProps.index &&
       prevProps.index !== prevProps.messages.length - 1 && // Always re-render if it's the second to last message
       JSON.stringify(prevProps.msg.poll_data) ===

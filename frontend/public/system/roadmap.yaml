@@ -59,6 +59,15 @@ roadmap:
         completed: true
         time: "00:31"
     bugfixes:
+      - bug: "**Chats stay at the latest message** while images and files are still loading."
+        fixed: true
+        time: "19:35"
+      - bug: "**Threads** show their earlier replies when you open them again, and the link to a new thread shows right away."
+        fixed: true
+        time: "19:45"
+      - bug: "**Pop-up messages** close after 5 seconds. In a busy chat they could stay and cover the answer button on phones."
+        fixed: true
+        time: "20:05"
       - bug: "**Line breaks** in messages are kept."
         fixed: true
         time: "18:55"

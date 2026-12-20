@@ -6,7 +6,8 @@ function Toast ({ message, type = 'info', onClose, duration = 5000 }) {
   useEffect(() => {
     const timer = setTimeout(onClose, duration)
     return () => clearTimeout(timer)
-  }, [duration, onClose])
+    // onClose is new on every render, and would restart the timer
+  }, [duration, message])
 
   const icons = {
     added: <UserPlus size={20} />,

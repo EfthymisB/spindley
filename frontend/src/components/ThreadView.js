@@ -9,6 +9,7 @@ import ChatInput from './ChatInput'
 import ChatMessages from './ChatMessages'
 import ChatMessageItem from './ChatMessageItem'
 import ImageViewer from './ImageViewer'
+import { useStickToBottom } from '../utils/useStickToBottom'
 import cryptoService from '../services/crypto'
 import ProcessContent from './MentionUtils'
 
@@ -30,6 +31,8 @@ function ThreadView ({
   const [loading, setLoading] = useState(true)
   const [viewedImageId, setViewedImageId] = useState(null)
   const messagesEndRef = useRef(null)
+  const listRef = useRef(null)
+  const contentRef = useStickToBottom(listRef, parentMessage?.id)
 
   // Scroll to bottom when new messages arrive
   const scrollToBottom = () => {
@@ -135,37 +138,39 @@ function ThreadView ({
       </div>
 
       {/* Thread Messages */}
-      <div className='thread-messages'>
-        {loading ? (
-          <div className='thread-loading'>
-            <Loader size={24} className='spinning' />
-            <p>Loading thread...</p>
-          </div>
-        ) : threadMessages.length === 0 ? (
-          <div className='thread-empty'>
-            <MessageSquare size={48} />
-            <p>No replies yet</p>
-            <span>Start the conversation!</span>
-          </div>
-        ) : (
-          threadMessages.map((msg, index) => (
-            <div key={msg.id} className='thread-message-item'>
-              <ChatMessageItem
-                msg={msg}
-                index={index}
-                messages={threadMessages}
-                currentRoomData={currentRoomData}
-                userId={userId}
-                username={username}
-                allUsers={allUsers}
-                onViewImage={setViewedImageId}
-                onEdit={() => {}} // Not implemented in thread for simplicity
-                onDelete={() => {}} // Not implemented in thread
-              />
+      <div className='thread-messages' ref={listRef}>
+        <div className='thread-messages-content' ref={contentRef}>
+          {loading ? (
+            <div className='thread-loading'>
+              <Loader size={24} className='spinning' />
+              <p>Loading thread...</p>
             </div>
-          ))
-        )}
-        <div ref={messagesEndRef} />
+          ) : threadMessages.length === 0 ? (
+            <div className='thread-empty'>
+              <MessageSquare size={48} />
+              <p>No replies yet</p>
+              <span>Start the conversation!</span>
+            </div>
+          ) : (
+            threadMessages.map((msg, index) => (
+              <div key={msg.id} className='thread-message-item'>
+                <ChatMessageItem
+                  msg={msg}
+                  index={index}
+                  messages={threadMessages}
+                  currentRoomData={currentRoomData}
+                  userId={userId}
+                  username={username}
+                  allUsers={allUsers}
+                  onViewImage={setViewedImageId}
+                  onEdit={() => {}} // Not implemented in thread for simplicity
+                  onDelete={() => {}} // Not implemented in thread
+                />
+              </div>
+            ))
+          )}
+          <div ref={messagesEndRef} />
+        </div>
       </div>
 
       {viewedImageId && (

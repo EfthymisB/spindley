@@ -407,7 +407,7 @@ try {
   await field.fill('')
   console.log('Room tagged and emoji suggested')
   // Move between the images of a chat, also to ones that are not loaded yet.
-  const picture = async (name, width, height, colour) => {
+  const drawing = async (name, width, height, colour) => {
     const data = await alice.evaluate(([width, height, colour]) => {
       const canvas = Object.assign(document.createElement('canvas'), { width, height })
       const context = canvas.getContext('2d')
@@ -415,8 +415,11 @@ try {
       context.fillRect(0, 0, width, height)
       return canvas.toDataURL('image/png').split(',')[1]
     }, [width, height, colour])
+    return { name, mimeType: 'image/png', buffer: Buffer.from(data, 'base64') }
+  }
+  const picture = async (...image) => {
     const count = await bob.locator('.media-message').count()
-    await alice.locator('.media-upload-container input').first().setInputFiles({ name, mimeType: 'image/png', buffer: Buffer.from(data, 'base64') })
+    await alice.locator('.media-upload-container input').first().setInputFiles(await drawing(...image))
     await alice.locator('.send-media-btn').click()
     await bob.locator('.media-message').nth(count).waitFor()
   }
@@ -496,12 +499,57 @@ try {
   await bob.keyboard.press('Escape')
   await bob.unroute('**/api/messages?*')
   console.log('Moved between images with keys, buttons and swipes')
+  // Images that arrive late do not push the latest message out of view.
+  const distance = (list = '.messages') => bob.locator(list).evaluate(list => list.scrollHeight - list.scrollTop - list.clientHeight)
+  const loaded = () => bob.waitForFunction(() => {
+    const images = [...document.querySelectorAll('.messages .media-message img')]
+    return images.length === 3 && images.every(image => image.naturalWidth > 0)
+  })
+  await bob.route('**/api/media/**', async route => {
+    await new Promise(resolve => setTimeout(resolve, 1200))
+    await route.continue()
+  })
+  await bob.reload()
+  await enter(bob)
+  await loaded()
+  await bob.waitForTimeout(300)
+  assert.ok(await distance() < 20, 'Pushed up by late images: ' + await distance())
+  // Someone who scrolled up in the meantime is left alone.
+  await bob.reload()
+  await enter(bob)
+  await rows(bob).last().waitFor()
+  await bob.waitForTimeout(400)
+  await bob.locator('.messages').hover()
+  await bob.mouse.wheel(0, -5000)
+  await loaded()
+  await bob.waitForTimeout(300)
+  assert.ok(await distance() > 200, 'Pulled down while reading: ' + await distance())
+  // The same in a thread.
+  const thread = bob.locator('.thread-view')
+  const replies = thread.locator('.thread-messages .media-message')
+  await rows(bob).filter({ hasText: 'edit one' }).first().hover()
+  await rows(bob).filter({ hasText: 'edit one' }).first().getByTitle('Message actions').click()
+  await bob.getByText('Start Thread').click()
+  for (let i = 0; i < 4; i++) {
+    await thread.locator('.media-upload-container input').setInputFiles(await drawing('reply.png', 500, 700, 'navy'))
+    await bob.locator('.send-media-btn').click()
+    await replies.nth(i).waitFor()
+  }
+  await thread.getByLabel('Close thread').click()
+  await bob.getByTitle('View thread').click()
+  await replies.nth(3).waitFor()
+  await bob.waitForFunction(() => [...document.querySelectorAll('.thread-messages .media-message img')].every(image => image.naturalWidth > 0))
+  await bob.waitForTimeout(700)
+  assert.ok(await replies.first().evaluate(image => image.closest('.thread-messages').scrollTop > 200))
+  assert.ok(await distance('.thread-messages') < 20, 'Thread pushed up: ' + await distance('.thread-messages'))
+  await thread.getByLabel('Close thread').click()
+  await bob.unroute('**/api/media/**')
+  console.log('Chat stays at the bottom while images load')
   // A button leads back to the latest message.
   await field.fill(Array.from({ length: 40 }, (_, i) => 'line ' + i).join('\n\n'))
   await field.press('Enter')
   await bob.locator('.message-content').getByText('line 39').waitFor()
   const jump = bob.getByTitle('Jump to the latest message')
-  const distance = () => bob.locator('.messages').evaluate(list => list.scrollHeight - list.scrollTop - list.clientHeight)
   await bob.locator('.messages').evaluate(list => { list.scrollTop = 100 })
   await jump.waitFor()
   await jump.click()
@@ -611,6 +659,7 @@ try {
     await page.setViewportSize({ width: 1440, height: 960 })
   }
   console.log('Phone call heard and seen on both sides')
+  assert.equal(await bob.locator('.toast').count(), 0, 'A message from long ago would cover the Answer button')
   // Alice rings Bob from the People tab. Both are on phones, where the sidebar is hidden. Bob's other device rings too.
   for (const page of [alice, bob]) await page.setViewportSize({ width: 390, height: 844 })
   await alice.locator('.mobile-menu-btn').click()
