@@ -4065,6 +4065,41 @@ async def call_ended(sid, data):
         logger.warning("❌ call_ended: No target_sid provided")
 
 
+async def announce_call(room_name, user_id, username, action):
+    """Tell the room about a call with a system message"""
+    async with async_session_maker() as session:
+        room = await session.scalar(
+            select(Room).options(selectinload(Room.members)).where(Room.name == room_name)
+        )
+        message = Message(
+            content=f"{username} {action}",
+            sender_id=user_id,
+            room=room_name,
+            message_type="system.call_joined",
+        )
+        session.add(message)
+        await session.flush()
+        room.last_message_id = message.id
+        payload = {
+            "id": message.id,
+            "username": username,
+            "sender_username": username,
+            "content": message.content,
+            "timestamp": message.timestamp.isoformat(),
+            "sender_id": user_id,
+            "room": {
+                "name": room.name,
+                "display_name": room.display_name or room.name,
+                "room_type": room.room_type,
+                "avatar_url": room.avatar_url,
+                "member_user_ids": [member.user_id for member in room.members],
+            },
+            "message_type": message.message_type,
+        }
+        await session.commit()
+    await emit_room(room_name, "new_message", payload)
+
+
 @authenticated_event
 async def join_call(sid, data):
     room_name = data.get("roomName")
@@ -4086,6 +4121,7 @@ async def join_call(sid, data):
         "sid": sid,
         "is_video": is_video,
     }
+    participants = len(active_calls[room_name])
 
     # Join socket room
     await sio.enter_room(sid, f"call_{room_name}")
@@ -4109,8 +4145,17 @@ async def join_call(sid, data):
     )
 
     logger.info(
-        f"✅ {username} joined call ({len(active_calls[room_name])} participants)"
+        f"✅ {username} joined call ({participants} participants)"
     )
+
+    action = "joined the call"
+    if participants == 1:
+        action = "started a video call" if is_video else "started a voice call"
+    try:
+        await announce_call(room_name, user_id, username, action)
+    except Exception:
+        # The call itself works without the message
+        logger.exception("❌ Failed to announce call")
 
     return True
 
@@ -4126,10 +4171,11 @@ async def send_call_signal(sid, data):
     # Find the target user's socket ID
     for room_name, users in active_calls.items():
         if target_user_id in users and users.get(from_user_id, {}).get("sid") == sid:
+            # Read first: the target may leave during the checks
+            target_sid = users[target_user_id]["sid"]
             async with async_session_maker() as db:
                 await require_member(db, room_name, from_user_id)
                 await require_member(db, room_name, target_user_id)
-            target_sid = users[target_user_id]["sid"]
             await sio.emit(
                 "call_signal",
                 {

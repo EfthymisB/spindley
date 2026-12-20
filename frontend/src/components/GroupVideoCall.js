@@ -24,6 +24,33 @@ import {
 
 import './GroupVideoCall.css'
 
+// True while someone talks on the stream, and for a moment after
+function useSpeaking (stream, audioContext) {
+  const [speaking, setSpeaking] = useState(false)
+
+  useEffect(() => {
+    if (!audioContext || !stream?.getAudioTracks().length) return
+    const source = audioContext.createMediaStreamSource(stream)
+    const analyser = audioContext.createAnalyser()
+    source.connect(analyser)
+    const samples = new Float32Array(analyser.fftSize)
+    let lastHeard = -Infinity
+    const timer = setInterval(() => {
+      analyser.getFloatTimeDomainData(samples)
+      const volume = Math.sqrt(samples.reduce((sum, x) => sum + x * x, 0) / samples.length)
+      if (volume > 0.02) lastHeard = performance.now()
+      setSpeaking(performance.now() - lastHeard < 600)
+    }, 150)
+    return () => {
+      clearInterval(timer)
+      source.disconnect()
+      setSpeaking(false)
+    }
+  }, [stream, audioContext])
+
+  return speaking
+}
+
 // Stays mounted on every screen so a call survives navigation. Only the start buttons move into the open room's header.
 function GroupVideoCall ({ socket, username, userId, roomName, rooms, buttonSlot, onStart }) {
   const [inCall, setInCall] = useState(false)
@@ -39,6 +66,7 @@ function GroupVideoCall ({ socket, username, userId, roomName, rooms, buttonSlot
   const [callRoomName, setCallRoomName] = useState(null)
 
   const localStreamRef = useRef(null)
+  const audioContextRef = useRef(null)
   const activeRoomRef = useRef(null)
   const requestId = useRef(0)
   const iceServersRef = useRef([])
@@ -47,6 +75,7 @@ function GroupVideoCall ({ socket, username, userId, roomName, rooms, buttonSlot
   const peersRef = useRef({})
   const pipWindowRef = useRef(null)
   const dragStateRef = useRef({ isDragging: false, offsetX: 0, offsetY: 0 })
+  const speaking = useSpeaking(inCall ? localStreamRef.current : null, audioContextRef.current)
 
   useEffect(() => {
     const optimal = detectOptimalQuality()
@@ -211,6 +240,10 @@ function GroupVideoCall ({ socket, username, userId, roomName, rooms, buttonSlot
   const startCall = async (withVideo = false) => {
     const attempt = ++requestId.current
     onStart()
+    // Created during the tap, or phones keep it suspended
+    audioContextRef.current ??= new AudioContext()
+    // Keeps iPhones in call mode while the microphone restarts
+    if (navigator.audioSession) navigator.audioSession.type = 'play-and-record'
     try {
       console.log(
         '🎙️ Starting call, video:',
@@ -252,6 +285,9 @@ function GroupVideoCall ({ socket, username, userId, roomName, rooms, buttonSlot
       iceServersRef.current = iceServers
       qualityRef.current = videoQuality
       localStreamRef.current = stream
+      // The new microphone and camera start switched on
+      setAudioEnabled(true)
+      setVideoEnabled(true)
       setInCall(true)
       setCallRoomName(roomName)
 
@@ -261,6 +297,7 @@ function GroupVideoCall ({ socket, username, userId, roomName, rooms, buttonSlot
       })
     } catch (err) {
       console.error('❌ Failed to get media:', err)
+      if (attempt === requestId.current) releaseAudio()
       alert(
         `Could not access ${
           withVideo ? 'camera/microphone' : 'microphone'
@@ -269,8 +306,15 @@ function GroupVideoCall ({ socket, username, userId, roomName, rooms, buttonSlot
     }
   }
 
+  const releaseAudio = () => {
+    audioContextRef.current?.close()
+    audioContextRef.current = null
+    if (navigator.audioSession) navigator.audioSession.type = 'auto'
+  }
+
   const endCall = (notify = true) => {
     requestId.current++
+    releaseAudio()
     console.log('📴 Ending call')
 
     // Stop all tracks
@@ -565,7 +609,7 @@ function GroupVideoCall ({ socket, username, userId, roomName, rooms, buttonSlot
 
       <div className='video-grid'>
         {/* Local video */}
-        <div className='video-container local'>
+        <div className={`video-container local ${speaking ? 'speaking' : ''}`}>
           {isVideoCall ? (
             <video ref={localVideoRef} autoPlay muted playsInline />
           ) : (
@@ -588,6 +632,7 @@ function GroupVideoCall ({ socket, username, userId, roomName, rooms, buttonSlot
             key={peerId}
             stream={peerData.stream}
             username={peerData.username}
+            audioContext={audioContextRef.current}
           />
         ))}
       </div>
@@ -662,15 +707,24 @@ function GroupVideoCall ({ socket, username, userId, roomName, rooms, buttonSlot
 }
 
 // Component for remote video streams
-function RemoteVideo ({ stream, username }) {
+function RemoteVideo ({ stream, username, audioContext }) {
   const videoRef = useRef(null)
+  const speaking = useSpeaking(stream, audioContext)
 
   useEffect(() => {
-    if (videoRef.current && stream) {
-      videoRef.current.srcObject = stream
-      console.log('Set remote video for:', username)
+    const video = videoRef.current
+    if (!video || !stream) return
+    const play = () => {
+      video.srcObject = null
+      video.srcObject = stream
+      video.play().catch(err => console.error('Failed to play call:', err))
     }
-  }, [stream, username])
+    play()
+    // Safari can stay silent unless it is attached again once sound arrives
+    const [audioTrack] = stream.getAudioTracks()
+    audioTrack?.addEventListener('unmute', play)
+    return () => audioTrack?.removeEventListener('unmute', play)
+  }, [stream])
 
   if (!stream) {
     return (
@@ -683,7 +737,7 @@ function RemoteVideo ({ stream, username }) {
   const hasVideo = stream.getVideoTracks().length > 0
 
   return (
-    <div className={`video-container remote ${hasVideo ? '' : 'audio-only'}`}>
+    <div className={`video-container remote ${hasVideo ? '' : 'audio-only'} ${speaking ? 'speaking' : ''}`}>
       {/* Also plays the sound of people without a camera */}
       <video ref={videoRef} autoPlay playsInline />
       {!hasVideo && (

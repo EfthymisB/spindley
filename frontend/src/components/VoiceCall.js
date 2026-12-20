@@ -384,15 +384,15 @@ const VoiceCall = forwardRef(({ socket, username, userId }, ref) => {
       <audio ref={userAudio} muted />
 
       {incomingCall && !inCall && (
-        <div className='incoming-call'>
+        <div className='incoming-call' role='alert'>
           <PhoneIncoming size={20} className='ringing-icon' />
 
           <p>{incomingCall.from_username} is calling...</p>
           <div className='call-actions'>
-            <button onClick={acceptCall} className='accept-button'>
+            <button onClick={acceptCall} className='accept-button' title='Answer'>
               <Phone size={16} />
             </button>
-            <button onClick={declineCall} className='decline-button'>
+            <button onClick={declineCall} className='decline-button' title='Decline'>
               <PhoneOff size={16} />
             </button>
           </div>
@@ -413,7 +413,7 @@ const VoiceCall = forwardRef(({ socket, username, userId }, ref) => {
             {callStatus === 'connecting' && 'Connecting...'}
             {callStatus === 'connected' && 'In call'}
           </p>
-          <button onClick={endCall} className='end-call-button'>
+          <button onClick={endCall} className='end-call-button' title='Hang up'>
             <PhoneOff size={16} style={{ verticalAlign: 'middle' }} />
           </button>
         </div>

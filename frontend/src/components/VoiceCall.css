@@ -1,128 +1,71 @@
 @import './theme.css';
 
 .voice-call {
-  margin-top: auto;
-  padding-top: var(--spacing-lg);
+  position: fixed;
+  top: var(--spacing-lg);
+  left: 50%;
+  transform: translateX(-50%);
+  width: min(360px, calc(100vw - 2 * var(--spacing-lg)));
+  z-index: var(--z-toast);
 }
 
-.voice-call h4 {
-  margin-top: 0;
-  margin-bottom: var(--spacing-lg);
-  color: var(--text-primary);
-  font-size: var(--font-size-lg);
-  font-weight: var(--font-weight-semibold);
-}
-
-.call-controls {
+.incoming-call,
+.active-call {
   display: flex;
-  flex-direction: column;
+  align-items: center;
+  gap: var(--spacing-md);
+  padding: var(--spacing-sm) var(--spacing-md);
+  background: var(--bg-elevated);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-md);
+  box-shadow: var(--shadow-xl);
+  color: var(--text-primary);
+}
+
+.active-call {
+  border-color: var(--success);
+}
+
+.voice-call p {
+  flex: 1;
+  min-width: 0;
+  margin: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.call-actions {
+  display: flex;
   gap: var(--spacing-sm);
 }
 
-.call-controls input {
-  padding: var(--spacing-sm);
-  border: 1px solid var(--border-subtle);
-  border-radius: var(--radius-md);
-  background: var(--bg-surface);
-  color: var(--text-primary);
-  font-size: var(--font-size-sm);
-  transition: border-color var(--transition-base);
-}
-
-.call-controls input:focus {
-  outline: none;
-  border-color: var(--border-accent);
-  box-shadow: var(--shadow-input);
-}
-
-.call-controls input::placeholder {
-  color: var(--text-muted);
-}
-
-.call-button,
 .accept-button,
 .decline-button,
 .end-call-button {
-  width: 100%;
-  padding: var(--spacing-md);
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  padding: 0;
   border: none;
-  border-radius: var(--radius-md);
+  border-radius: var(--radius-full);
   cursor: pointer;
-  font-size: var(--font-size-sm);
-  font-weight: var(--font-weight-medium);
-  margin-top: var(--spacing-sm);
-  transition: background var(--transition-base), opacity var(--transition-base), transform var(--transition-fast);
+  background: var(--voice-red);
   color: var(--text-primary);
-}
-
-.call-button {
-  background: var(--voice-green);
-}
-
-.call-button:hover:not(:disabled) {
-  background: var(--voice-green-hover);
-  transform: translateY(-1px);
-}
-
-.call-button:disabled {
-  background: var(--accent-muted);
-  opacity: 0.5;
-  cursor: not-allowed;
-}
-
-.call-buttons {
-  display: flex;
-  gap: var(--spacing-sm);
 }
 
 .accept-button {
   background: var(--voice-green);
 }
 
-.accept-button:hover {
-  background: var(--voice-green-hover);
-  transform: translateY(-1px);
-}
-
-.decline-button,
-.end-call-button {
-  background: var(--voice-red);
-}
-
 .decline-button:hover,
 .end-call-button:hover {
   background: var(--voice-red-hover);
-  transform: translateY(-1px);
 }
 
-.incoming-call {
-  background: var(--bg-elevated);
-  border: 1px solid var(--border-strong);
-  padding: var(--spacing-lg);
-  border-radius: var(--radius-md);
-  text-align: center;
-}
-
-.incoming-call h5 {
-  margin: 0 0 var(--spacing-md) 0;
-  color: var(--text-primary);
-  font-size: var(--font-size-base);
-  font-weight: var(--font-weight-semibold);
-}
-
-.active-call {
-  background: var(--success-bg);
-  border: 1px solid var(--success);
-  padding: var(--spacing-lg);
-  border-radius: var(--radius-md);
-  text-align: center;
-}
-
-.active-call h5 {
-  margin: 0 0 var(--spacing-md) 0;
-  color: var(--success);
-  font-size: var(--font-size-base);
-  font-weight: var(--font-weight-semibold);
+.accept-button:hover {
+  background: var(--voice-green-hover);
 }
 
 .ringing-icon {
@@ -144,7 +87,8 @@
 }
 
 @keyframes pulse-phone {
-  0%, 100% {
+  0%,
+  100% {
     opacity: 1;
     transform: scale(1);
   }
@@ -154,72 +98,29 @@
   }
 }
 
-.call-actions {
-  display: flex;
-  gap: var(--spacing-sm);
-  width: 100%;
-}
-
-.call-actions button {
-  flex: 1;
-}
-
-/* Mobile devices (< 480px) */
-@media (max-width: 480px) {
-  .voice-call {
-    padding-top: var(--spacing-md);
+@media (max-width: 768px) {
+  /* Below the bar of a minimized room call */
+  .chat-container:has(.call-interface.pip-mode) .voice-call {
+    top: 60px;
   }
 
-  .voice-call h4 {
-    font-size: var(--font-size-base);
-    margin-bottom: var(--spacing-md);
+  /* A running call is a bar above the chat, like a minimized room call */
+  .voice-call:has(.active-call) {
+    top: 0;
+    left: 0;
+    width: 100%;
+    transform: none;
   }
 
-  .call-controls input {
-    padding: var(--spacing-xs);
-    font-size: var(--font-size-xs);
-  }
-
-  .call-button,
-  .accept-button,
-  .decline-button,
-  .end-call-button {
-    padding: var(--spacing-sm);
-    font-size: var(--font-size-xs);
-  }
-
-  .incoming-call,
   .active-call {
-    padding: var(--spacing-md);
+    box-sizing: border-box;
+    height: 52px;
+    border-width: 0 0 2px;
+    border-radius: 0;
   }
 
-  .incoming-call h5,
-  .active-call h5 {
-    font-size: var(--font-size-sm);
-    margin-bottom: var(--spacing-sm);
-  }
-
-  .call-actions {
-    gap: var(--spacing-xs);
-  }
-}
-
-/* Tablets (481px - 768px) */
-@media (min-width: 481px) and (max-width: 768px) {
-  .voice-call h4 {
-    font-size: var(--font-size-base);
-  }
-
-  .call-button,
-  .accept-button,
-  .decline-button,
-  .end-call-button {
-    padding: var(--spacing-sm);
-    font-size: var(--font-size-sm);
-  }
-
-  .incoming-call,
-  .active-call {
-    padding: var(--spacing-md);
+  .active-call .end-call-button {
+    width: 40px;
+    height: 40px;
   }
 }

@@ -251,6 +251,13 @@ try {
   await device.locator('.message-content').getByText(text).first().waitFor()
   assert.equal(errors.length, 0)
   console.log('Message recovered on a clean device')
+  const sameAccount = 'from my other device ' + randomUUID()
+  await bob.locator('textarea:visible').first().fill(sameAccount)
+  await bob.locator('textarea:visible').first().press('Enter')
+  for (const page of [device, bob, alice]) {
+    await page.locator('.message-content').getByText(sameAccount).first().waitFor()
+  }
+  console.log('Message readable at once on all devices of the sender')
   await alice.getByLabel('Message options').click()
   await alice.locator('.voice-memo-button').click()
   await alice.waitForTimeout(1200)
@@ -276,6 +283,35 @@ try {
   }
   await alice.waitForFunction(() => document.querySelector('.video-container.remote video').videoWidth > 0)
   assert.ok(await bob.locator('.video-container.remote .avatar-circle').isVisible())
+  for (const content of ['alice started a voice call', 'bob joined the call']) {
+    await device.locator('.system-message-content').getByText(content).waitFor()
+  }
+  // The synthetic microphones beep. Only a person who makes sound is highlighted.
+  const speaks = (page, side, on = true) => page.waitForFunction(([side, on]) =>
+    document.querySelector('.video-container.' + side)?.classList.contains('speaking') === on, [side, on])
+  for (const page of [alice, bob]) {
+    await speaks(page, 'local')
+    await speaks(page, 'remote')
+  }
+  await alice.getByTitle('Mute', { exact: true }).click()
+  await speaks(alice, 'local', false)
+  await speaks(bob, 'remote', false)
+  await alice.waitForTimeout(2000)
+  assert.equal(await alice.locator('.video-container.local.speaking').count(), 0)
+  assert.equal(await bob.locator('.video-container.remote.speaking').count(), 0)
+  // Leaving muted and coming back starts with a working microphone.
+  await alice.locator('.end-call-btn').click()
+  await bob.locator('.video-container.remote').waitFor({ state: 'detached' })
+  await alice.getByTitle('Room actions').click()
+  await alice.locator('.audio-call-btn').click()
+  await alice.getByTitle('Mute', { exact: true }).waitFor()
+  await speaks(alice, 'remote')
+  await speaks(bob, 'remote')
+  const flipped = side => bob.locator('.video-container.' + side + ' video').evaluate(video => getComputedStyle(video).transform)
+  assert.equal(await flipped('local'), 'matrix(-1, 0, 0, 1, 0, 0)')
+  assert.equal(await flipped('remote'), 'none')
+  await alice.waitForFunction(() => document.querySelector('.video-container.remote video').videoWidth > 0)
+  console.log('Speakers highlighted and sound kept after rejoining')
   for (let i = 0; i < 2; i++) {
     await alice.locator('.pip-toggle-btn').click()
     const bar = alice.locator('.call-interface.pip-mode')
@@ -324,6 +360,25 @@ try {
     await page.setViewportSize({ width: 1440, height: 960 })
   }
   console.log('Phone call heard and seen on both sides')
+  // Alice rings Bob from the People tab. Both are on phones, where the sidebar is hidden.
+  for (const page of [alice, bob]) await page.setViewportSize({ width: 390, height: 844 })
+  await alice.locator('.mobile-menu-btn').click()
+  await alice.locator('.sidebar-tabs').getByText('People').click()
+  await alice.getByLabel('Search people').fill('')
+  await alice.getByTitle('Call bob').click()
+  await bob.getByText('alice is calling').waitFor()
+  const answer = await bob.getByTitle('Answer').boundingBox()
+  assert.ok(answer.x >= 0 && answer.x + answer.width <= 390 && answer.y >= 0 && answer.y < 300)
+  await bob.getByTitle('Answer').click()
+  for (const page of [alice, bob]) await page.locator('.active-call').getByText('In call').waitFor()
+  assert.equal((await bob.locator('.active-call').boundingBox()).height, 52)
+  assert.ok((await bob.locator('.chat-header').boundingBox()).y >= 52)
+  await alice.getByTitle('Hang up').click()
+  for (const page of [alice, bob]) await page.locator('.active-call').waitFor({ state: 'detached' })
+  await alice.locator('.sidebar-tabs').getByText('Rooms').click()
+  await alice.getByRole('button', { name: 'Close navigation' }).click()
+  for (const page of [alice, bob]) await page.setViewportSize({ width: 1440, height: 960 })
+  console.log('Direct call answered on a phone')
   for (const page of [alice, bob]) {
     assert.ok(await page.locator('.chat-header-expand-actions-btn').isHidden())
     await page.locator('.video-call-btn').click()

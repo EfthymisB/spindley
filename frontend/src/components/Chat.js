@@ -737,19 +737,9 @@ function Chat ({ username, userId, onLogout }) {
         // Skip thread messages from main chat - they should only appear in ThreadView
         // But don't return early, we still need to handle other side effects
         if (!data.thread_id) {
-          // Decrypt message before displaying
-
-          let possiblyDecryptedMessage = { ...data }
-
-          // Only decrypt if NOT our own message AND it's a text message
-          if (
-            (data.sender_id !== userId && data.message_type === 'text') ||
-            data.message_type === 'poll'
-          ) {
-            possiblyDecryptedMessage = await cryptoService.decryptGroupMessage(
-              data
-            )
-          }
+          // Decrypt message before displaying.
+          // Our own messages need it too: they may come from another device
+          const decryptedMessage = await cryptoService.decryptGroupMessage(data)
 
           setMessages(prev => {
             // Check if this is an optimistic update being confirmed
@@ -782,7 +772,7 @@ function Chat ({ username, userId, onLogout }) {
             return [
               ...prev,
               {
-                ...possiblyDecryptedMessage,
+                ...decryptedMessage,
                 status: data.sender_id === userId ? 'sent' : 'delivered'
               }
             ]
@@ -1815,15 +1805,6 @@ function Chat ({ username, userId, onLogout }) {
           </div>
         )}
 
-        {socket && (
-          <VoiceCall
-            socket={socket}
-            username={username}
-            userId={userId}
-            ref={voiceCallRef}
-          />
-        )}
-
         <div className='sound-toggle'>
           <label>
             <input
@@ -2096,6 +2077,15 @@ function Chat ({ username, userId, onLogout }) {
           onClose={handleCloseThread}
         />
         </ResizablePanel>
+      )}
+      {/* Outside the sidebar, which is hidden on phones */}
+      {socket && (
+        <VoiceCall
+          socket={socket}
+          username={username}
+          userId={userId}
+          ref={voiceCallRef}
+        />
       )}
     </div>
   )

@@ -201,6 +201,9 @@
 
 .video-container {
   position: relative;
+  box-sizing: border-box;
+  border: 3px solid transparent;
+  transition: border-color var(--transition-base);
   background: var(--bg-surface);
   border-radius: var(--radius-xl);
   overflow: hidden;
@@ -227,9 +230,13 @@
   opacity: 0;
 }
 
-.video-container.local {
-  border: 3px solid var(--accent-primary);
-  box-sizing: border-box;
+.video-container.speaking {
+  border-color: var(--voice-green-hover);
+}
+
+/* You see yourself as in a mirror. Others see you the right way round. */
+.video-container.local video {
+  transform: scaleX(-1);
 }
 
 .audio-only-avatar {
@@ -284,6 +291,7 @@
 
 .call-interface .call-controls {
   display: flex;
+  gap: var(--spacing-sm);
   flex-direction: row;
   justify-content: center;
   align-items: center;
@@ -626,12 +634,12 @@
     display: none;
   }
 
-  .chat-container:has(.call-interface.pip-mode) {
+  .chat-container:has(.call-interface.pip-mode, .active-call) {
     padding-top: 52px;
     box-sizing: border-box;
   }
 
-  .chat-container:has(.call-interface.pip-mode)
+  .chat-container:has(.call-interface.pip-mode, .active-call)
     :is(.sidebar, .panel-right, .room-sidebar-open, .room-preferences, .thread-view) {
     top: 52px;
     height: calc(100dvh - 52px);
