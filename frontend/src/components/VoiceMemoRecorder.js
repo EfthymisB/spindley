@@ -92,11 +92,10 @@ function VoiceMemoRecorder ({ onSend, disabled }) {
   const sendVoiceMemo = async () => {
     if (!audioURL) return
 
-    // Convert blob URL back to blob
-    const response = await fetch(audioURL)
-    const blob = await response.blob()
-
-    await onSend(blob, recordingTime)
+    await onSend(
+      new Blob(audioChunksRef.current, { type: 'audio/webm' }),
+      recordingTime
+    )
 
     // Reset
     setAudioURL(null)
