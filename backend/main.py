@@ -3644,7 +3644,7 @@ async def get_thread_messages(
     """Get all messages in a thread"""
     # Get the parent message
     parent_result = await session.execute(
-        select(Message).where(Message.id == message_id)
+        select(Message).options(selectinload(Message.sender)).where(Message.id == message_id)
     )
     parent_message = parent_result.scalar_one_or_none()
 

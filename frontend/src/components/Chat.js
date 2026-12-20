@@ -119,7 +119,6 @@ function Chat ({ username, userId, onLogout }) {
   const [showE2EESetup, setShowE2EESetup] = useState(false)
   const [e2eeSetupAttempt, setE2eeSetupAttempt] = useState(0)
   const [activeThread, setActiveThread] = useState(null)
-  const [threads, setThreads] = useState({})
 
   const historyRequest = useRef(null)
   const [loadingOlder, setLoadingOlder] = useState(false)
@@ -1288,7 +1287,7 @@ function Chat ({ username, userId, onLogout }) {
       console.debug('Thread created')
 
       // Update message in state to mark as thread parent
-      if (data.room.name === currentRoom) {
+      if (data.room === currentRoom) {
         setMessages(prev =>
           prev.map(msg =>
             msg.id === data.message_id
@@ -1302,18 +1301,6 @@ function Chat ({ username, userId, onLogout }) {
           )
         )
       }
-
-      // Update threads list for the room
-      setThreads(prev => ({
-        ...prev,
-        [data.room.name]: [
-          ...(prev[data.room.name] || []),
-          {
-            id: data.message_id,
-            room: data.room.name
-          }
-        ]
-      }))
     }
 
     socket.on('thread_created', handleThreadCreated)

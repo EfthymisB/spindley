@@ -11,6 +11,7 @@ import { getMediaTypes } from '../services/api'
 
 import ChatMessageItem from './ChatMessageItem'
 import ImageViewer from './ImageViewer'
+import { useStickToBottom } from '../utils/useStickToBottom'
 
 const USER_NAME_COLOURS = [
   '#89ceff', '#72e2be', '#f8db80', '#ffb488', '#ff9ba8', '#e4a6ff'
@@ -38,6 +39,7 @@ const ChatMessages = React.memo(
     setToast
   }) => {
     const [typingUsers, setTypingUsers] = useState({})
+    const contentRef = useStickToBottom(messagesContainerRef, currentRoom)
     const [viewedImageId, setViewedImageId] = useState(null)
     const [scrolledUp, setScrolledUp] = useState(false)
     const [dragActive, setDragActive] = useState(false)
@@ -113,18 +115,6 @@ const ChatMessages = React.memo(
       setViewedImageId(null)
       setScrolledUp(false)
     }, [currentRoom])
-
-    // Keep the latest messages in view when the message box or the keyboard takes up space
-    useEffect(() => {
-      const list = messagesContainerRef.current
-      let height = list.clientHeight
-      const observer = new ResizeObserver(() => {
-        if (list.clientHeight < height) list.scrollTop += height - list.clientHeight
-        height = list.clientHeight
-      })
-      observer.observe(list)
-      return () => observer.disconnect()
-    }, [])
 
     const handleScroll = e => {
       const { scrollHeight, scrollTop, clientHeight } = e.currentTarget
@@ -205,52 +195,54 @@ const ChatMessages = React.memo(
             </div>
           )}
 
-          {/* Loading more indicator */}
-          {loadingOlder && hasMoreMessages && (
-            <div className='loading-more' role='status'>
-              <LoaderCircle className='loading-spinner' size={18} aria-hidden />
-              Loading older messages...
-            </div>
-          )}
+          <div className='messages-content' ref={contentRef}>
+            {/* Loading more indicator */}
+            {loadingOlder && hasMoreMessages && (
+              <div className='loading-more' role='status'>
+                <LoaderCircle className='loading-spinner' size={18} aria-hidden />
+                Loading older messages...
+              </div>
+            )}
 
-          {!hasMoreMessages && mainChatMessages.length > 0 && (
-            <div className='no-more-messages'>
-              <MessageCircle size={20} style={{ verticalAlign: 'middle' }} />
-              <em> Beginning of conversation</em>
-            </div>
-          )}
+            {!hasMoreMessages && mainChatMessages.length > 0 && (
+              <div className='no-more-messages'>
+                <MessageCircle size={20} style={{ verticalAlign: 'middle' }} />
+                <em> Beginning of conversation</em>
+              </div>
+            )}
 
-          {mainChatMessages.length === 0 ? (
-            <div className='no-messages'>
-              <MessageCircleOff size={20} />
-              <div> No messages yet. Start the conversation!</div>
-            </div>
-          ) : (
-            mainChatMessages.map((msg, i) => (
-              <ChatMessageItem
-                key={msg.id || i}
-                msg={msg}
-                msg_user_color={colourPerUserID[msg.sender_id]}
-                index={i}
-                messages={mainChatMessages}
-                currentRoomData={currentRoomData}
-                userId={userId}
-                username={username}
-                allUsers={allUsers}
-                lastReadMessageId={lastReadMessageId}
-                onEdit={handleEditMessage}
-                onReply={handleReplyToMessage}
-                onStartThread={onStartThread}
-                onOpenThread={onOpenThread}
-                onViewImage={setViewedImageId}
-                setToast={setToast}
-                socket={socket}
-                currentRoom={currentRoom}
-              />
-            ))
-          )}
+            {mainChatMessages.length === 0 ? (
+              <div className='no-messages'>
+                <MessageCircleOff size={20} />
+                <div> No messages yet. Start the conversation!</div>
+              </div>
+            ) : (
+              mainChatMessages.map((msg, i) => (
+                <ChatMessageItem
+                  key={msg.id || i}
+                  msg={msg}
+                  msg_user_color={colourPerUserID[msg.sender_id]}
+                  index={i}
+                  messages={mainChatMessages}
+                  currentRoomData={currentRoomData}
+                  userId={userId}
+                  username={username}
+                  allUsers={allUsers}
+                  lastReadMessageId={lastReadMessageId}
+                  onEdit={handleEditMessage}
+                  onReply={handleReplyToMessage}
+                  onStartThread={onStartThread}
+                  onOpenThread={onOpenThread}
+                  onViewImage={setViewedImageId}
+                  setToast={setToast}
+                  socket={socket}
+                  currentRoom={currentRoom}
+                />
+              ))
+            )}
 
-          <div ref={messagesEndRef} />
+            <div ref={messagesEndRef} />
+          </div>
           <div id='media-preview-placeholder' />
         </div>
         {scrolledUp && (
