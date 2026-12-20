@@ -78,6 +78,16 @@ export const detectOptimalQuality = () => {
   return 'high_15fps'
 }
 
+export const limitVideoBitrate = async (pc, quality) => {
+  const sender = pc?.getSenders().find(s => s.track?.kind === 'video')
+  const params = sender?.getParameters()
+  if (!params?.encodings?.length) return
+  const { maxBitrate } =
+    VIDEO_QUALITY_PRESETS[quality === 'auto' ? detectOptimalQuality() : quality]
+  params.encodings.forEach(encoding => { encoding.maxBitrate = maxBitrate })
+  await sender.setParameters(params)
+}
+
 export const getVideoConstraints = (quality, facingMode = 'user') => {
   if (quality === 'auto') {
     quality = detectOptimalQuality()

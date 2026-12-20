@@ -1,4 +1,6 @@
+import base64
 import hashlib
+import hmac
 import asyncio
 import time
 import io
@@ -695,6 +697,21 @@ async def get_allowed_files():
             "document_types": ALLOWED_DOCUMENT_TYPES,
         }
     }
+
+
+@api.get("/ice-servers")
+async def get_ice_servers(current_user: User = Depends(get_current_user)):
+    """Call relay with a login that coturn (use-auth-secret) accepts for 12 hours."""
+    secret = os.getenv("TURN_SECRET")
+    if not secret:
+        return []
+    username = f"{int(time.time()) + 12 * 3600}:{current_user.id}"
+    credential = hmac.digest(secret.encode(), username.encode(), "sha1")
+    return [{
+        "urls": os.environ["TURN_URL"],
+        "username": username,
+        "credential": base64.b64encode(credential).decode(),
+    }]
 
 
 ##########################################

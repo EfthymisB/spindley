@@ -75,6 +75,7 @@ runuser -u postgres -- psql -X -v ON_ERROR_STOP=1 -d chat_app -f runtime_permiss
 install -m 0644 "$src/chatapp.service" /etc/systemd/system/chatapp.service
 install -m 0755 "$src/chat-invite" /usr/local/sbin/chat-invite
 systemctl daemon-reload
+bash "$src/setup-calls.sh"
 systemctl enable --now chatapp
 curl --retry 10 --retry-connrefused --retry-delay 1 -fsS -H "Host: $host" http://127.0.0.1:8000/api/health
 echo

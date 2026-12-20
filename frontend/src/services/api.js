@@ -1,5 +1,5 @@
 import axios from 'axios'
-import { getApiUrl } from '../config'
+import { getApiUrl, iceServers } from '../config'
 
 const api = axios.create({
   baseURL: getApiUrl(),
@@ -18,6 +18,17 @@ export const login = (username, password) => {
 }
 
 export const getMediaTypes = () => api.get('/media-config')
+
+// Without the relay a call can still connect directly, so a failure here must not block it.
+export const getIceServers = async () => {
+  try {
+    const { data } = await api.get('/ice-servers', { timeout: 5000 })
+    return [...iceServers, ...data]
+  } catch (err) {
+    console.error('Call relay unavailable:', err.message)
+    return iceServers
+  }
+}
 
 // ENCRYPTION ENDPOINTS
 export const updatePublicKey = publicKey =>

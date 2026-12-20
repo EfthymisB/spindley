@@ -1,4 +1,4 @@
-import { iceServers } from '../config'
+import { getIceServers } from '../services/api'
 import React, {
   forwardRef,
   useEffect,
@@ -215,6 +215,7 @@ const VoiceCall = forwardRef(({ socket, username, userId }, ref) => {
           autoGainControl: true
         }
       })
+      const iceServers = await getIceServers()
 
       if (attempt !== requestId.current || !socket.connected) {
         stream.getTracks().forEach(track => track.stop())
@@ -284,6 +285,7 @@ const VoiceCall = forwardRef(({ socket, username, userId }, ref) => {
           autoGainControl: true
         }
       })
+      const iceServers = await getIceServers()
 
       if (attempt !== requestId.current || !socket.connected) {
         stream.getTracks().forEach(track => track.stop())

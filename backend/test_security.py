@@ -1,10 +1,14 @@
 """Run directly with the backend venv. Requires PostgreSQL tools on PATH."""
 import asyncio
+import base64
+import hashlib
+import hmac
 import os
 import secrets
 import socket
 import subprocess
 import tempfile
+import time
 from pathlib import Path
 from unittest.mock import AsyncMock, patch
 
@@ -69,6 +73,15 @@ async def exercise():
         os.environ["ALLOW_REGISTRATION"] = "true"
         a, b = await register("alice"), await register("bob")
         ta, tb = a["_cookie"], b["_cookie"]
+        await request("GET", "ice-servers", expected=401)
+        assert await request("GET", "ice-servers", ta) == []
+        with patch.dict(os.environ, TURN_SECRET="relay", TURN_URL="turn:relay.invalid:3478"):
+            [relay] = await request("GET", "ice-servers", ta)
+        assert relay["urls"] == "turn:relay.invalid:3478"
+        expires, uid = relay["username"].split(":")
+        assert uid == str(a["user_id"]) and 0 < int(expires) - time.time() <= 12 * 3600
+        assert base64.b64decode(relay["credential"]) == hmac.new(
+            b"relay", relay["username"].encode(), hashlib.sha1).digest()
         await request("POST", "users/me/encrypted-private-key", tb, json={"encrypted_private_key":"original"})
         await request("POST", "users/me/encrypted-private-key", tb, 403, json={"encrypted_private_key":"other"})
         await request("POST", "rooms", ta, json=dict(name="private", room_type="group", member_ids=[]))

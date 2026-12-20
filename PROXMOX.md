@@ -7,7 +7,7 @@
 > - Allow SSH by key only, and only from the home LAN, because the VM's Tailscale address is shared with chat users.
 > - Install `unattended-upgrades` and disable Tailscale key expiry for the VM.
 > - 2 GB RAM and a 32 GB disk are enough to start with.
-> - Voice and video calls mostly fail between different networks until a TURN relay is added.
+> - The installer also sets up the call relay, see section 9.
 
 This guide assumes an x86-64 Proxmox host, a dedicated Debian 13 VM, and Tailscale on each client device. Windows remains the development machine. No old users, chats, uploaded files or keys are imported. The installer is for a fresh VM only.
 
@@ -90,7 +90,7 @@ sudo systemctl restart chatapp
 
 ## 7. Verify and protect the VM
 
-- Confirm a permitted device can sign in, exchange messages, reconnect, recover, upload and call. Test an unauthorized device separately. Check access after reboot. Remote calls may need additional ICE services across networks.
+- Confirm a permitted device can sign in, exchange messages, reconnect, recover, upload and call. Test an unauthorized device separately. Check access after reboot.
 - Check `sudo journalctl -u chatapp -n 60 --no-pager`, `sudo tailscale serve status`, `df -h` and `sudo ss -lntp`. Keep ports 8000 and 5432 local only. To pause chat, run `sudo systemctl stop chatapp`.
 - Before inviting others, schedule encrypted Proxmox guest backups to separate storage, set retention, and rehearse restoring to an isolated network. A powered-off backup provides a simple consistent baseline. Keep all guest disks included. Preserve PostgreSQL, /opt/chatapp/backend/.env.production and the media, avatars and voice_memos directories together. Guest backups contain sensitive keys and the VM's Tailscale identity. Never connect a restored clone alongside the original with the same identity. Keep client recovery and historical key backups separately.
 
@@ -104,3 +104,17 @@ From the repository root on the Windows PC run `.\update.bat`. It builds what is
 - New tables need their grants added to `backend/runtime_permissions.sql`. New settings have to be added to `.env.production` on the server by hand, before updating.
 - New backend files have to be added to the list in `deploy/package.py`.
 
+## 9. Call relay
+
+Calls connect directly when they can. Otherwise they go through coturn on this VM, which listens on UDP 3478 of the Tailscale address only. Nothing is opened on the router and no outside service is used. Audio and video stay encrypted between the callers.
+
+`install.sh` sets it up on a new server. On a server installed before the relay existed, update it as in section 8, then run this once:
+
+```powershell
+ssh spindley "sudo bash /root/chat-vm/setup-calls.sh"
+```
+
+- It installs coturn, adds `TURN_URL` and `TURN_SECRET` to `.env.production`, and restarts the app. Running it again is safe. Run it again if the VM's Tailscale address changes.
+- Signed-in users get a relay login that lasts 12 hours. The relay refuses every address except its own, so it cannot be used to reach your home network.
+- Everyone who calls needs Tailscale access to UDP 3478 on this VM. If you limit ports in the Tailscale access rules, allow that one too.
+- `sudo journalctl -u coturn` shows relay problems.

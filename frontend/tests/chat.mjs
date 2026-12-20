@@ -14,12 +14,14 @@ async function open () {
     const url = new URL(route.request().url())
     return url.origin === origin || url.protocol === 'blob:' ? route.continue() : route.abort()
   })
-  await context.addInitScript(() => {
-    // Exercise WebRTC with synthetic hardware and host candidates only.
+  await context.addInitScript(relay => {
+    // Exercise WebRTC with synthetic hardware and host candidates only, or with TURN_URL set, the relay only.
+    window.connections = []
     window.RTCPeerConnection = class extends window.RTCPeerConnection {
       constructor (options) {
-        if (options.iceServers?.length) throw new Error('Unexpected external ICE service')
-        super(options)
+        if (Boolean(options.iceServers?.length) !== relay) throw new Error('Unexpected ICE services')
+        super(relay ? { ...options, iceTransportPolicy: 'relay' } : options)
+        window.connections.push(this)
       }
     }
     const devices = navigator.mediaDevices
@@ -30,7 +32,7 @@ async function open () {
       window.tracks.push(...stream.getTracks())
       return stream
     }
-  })
+  }, Boolean(process.env.TURN_URL))
   const page = await context.newPage()
   page.setDefaultTimeout(10000)
   page.on('pageerror', e => { errors.push(e.message); console.error('Page error', e.message.slice(0, 140)) })
@@ -253,7 +255,19 @@ try {
     await page.locator('.end-call-btn').waitFor()
   }
   await alice.locator('.video-container.remote:not(.loading)').waitFor()
-  console.log('Synthetic video call connected')
+  const inspect = () => alice.evaluate(async () => {
+    const pc = window.connections.at(-1)
+    const stats = [...(await pc.getStats()).values()]
+    const pair = stats.find(s => s.type === 'candidate-pair' && s.state === 'succeeded' && s.nominated)
+    const limit = pc.getSenders().find(s => s.track?.kind === 'video').getParameters().encodings[0]?.maxBitrate
+    if (!pair || !limit || !stats.some(s => s.type === 'inbound-rtp' && s.kind === 'video' && s.framesDecoded > 10)) return false
+    const types = [pair.localCandidateId, pair.remoteCandidateId].map(id => stats.find(s => s.id === id).candidateType)
+    return { relayed: types.every(t => t === 'relay'), limited: limit <= 1500000 }
+  })
+  let call
+  for (let i = 0; i < 30 && !(call = await inspect()); i++) await alice.waitForTimeout(500)
+  assert.deepEqual(call, { relayed: Boolean(process.env.TURN_URL), limited: true })
+  console.log('Synthetic video call connected', process.env.TURN_URL ? 'through the relay' : 'directly')
   const rotated = alice.waitForResponse(r => r.url().endsWith('/keys') && r.request().method() === 'POST' && r.ok())
   const removed = await alice.evaluate(async () => {
     const result = await fetch('/api/rooms/members/remove', {
