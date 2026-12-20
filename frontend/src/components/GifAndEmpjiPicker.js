@@ -2,9 +2,24 @@ import React, { useState, useEffect, useRef } from 'react'
 import { Smile, Search } from 'lucide-react'
 import './GifAndEmpjiPicker.css'
 import data from '@emoji-mart/data/sets/15/facebook.json'
-import Picker from '@emoji-mart/react'
+import { Picker as EmojiPicker } from 'emoji-mart'
 
-const GIPHY_API_KEY = process.env.REACT_APP_GIPHY_API_KEY
+function Picker (props) {
+  const ref = useRef(null)
+  const instance = useRef(null)
+  useEffect(() => {
+    const container = ref.current
+    instance.current = new EmojiPicker({ ...props, parent: container })
+    return () => {
+      container.replaceChildren()
+      instance.current = null
+    }
+  }, [])
+  useEffect(() => { instance.current?.update(props) }, [props])
+  return <div ref={ref} />
+}
+
+const GIPHY_API_KEY = import.meta.env.GIPHY_API_KEY
 
 function GifAndEmojiPicker ({ onGifSelect, onEmojiSelect }) {
   const [showGifPicker, setShowGifPicker] = useState(false)
@@ -185,13 +200,13 @@ function GifAndEmojiPicker ({ onGifSelect, onEmojiSelect }) {
         <Smile size={18} />
       </button>
 
-      <button
+      {GIPHY_API_KEY && <button
         className='input-action gif-picker-toggle'
         onClick={toggleGifPicker}
         title='Add GIF'
       >
         <div className='gif-text'>GIF</div>
-      </button>
+      </button>}
     </>
   )
 }

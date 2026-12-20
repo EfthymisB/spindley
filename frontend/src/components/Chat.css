@@ -9,10 +9,82 @@
   }
 }
 
+/* Scrollbar styling */
+::-webkit-scrollbar,
+::-webkit-scrollbar {
+  width: 6px;
+}
+
+::-webkit-scrollbar-track,
+::-webkit-scrollbar-track {
+  background: var(--border-strong);
+  border-radius: var(--radius-sm);
+}
+
+::-webkit-scrollbar-thumb,
+::-webkit-scrollbar-thumb {
+  background: var(--text-muted);
+  border-radius: var(--radius-sm);
+}
+
+::-webkit-scrollbar-thumb:hover,
+::-webkit-scrollbar-thumb:hover {
+  background: var(--text-secondary);
+}
+
+/* checkbox styling */
+
+.checkbox-container {
+  display: inline-flex;
+  align-items: center;
+  cursor: pointer;
+  /* font-family: sans-serif; */
+  font-size: 16px;
+  transition: var(--transition-base);
+  justify-content: left;
+  text-align: left;
+}
+
+/* Hide the default checkbox */
+.checkbox-container input {
+  display: none;
+}
+
+/* Custom checkbox style */
+.checkmark {
+  width: 18px;
+  height: 18px;
+  border: 2px solid var(--border-light-strong);
+  border-radius: var(--radius-sm);
+  display: inline-block;
+  position: relative;
+  margin-right: 8px;
+  transition: all 0.2s ease;
+}
+
+/* Checked state */
+.checkbox-container input:checked + .checkmark {
+  background-color: var(--accent-primary);
+  border-color: var(--accent-primary);
+}
+
+/* Checkmark tick */
+.checkbox-container input:checked + .checkmark::after {
+  content: "";
+  position: absolute;
+  left: 5px;
+  top: 0px;
+  width: 5px;
+  height: 12px;
+  border: solid white;
+  border-width: 0 2px 2px 0;
+  transform: rotate(45deg);
+}
+
 .chat-container {
   display: flex;
   height: 100vh;
-  font-family: Arial, sans-serif;
+  /* font-family: Arial, sans-serif; */
   background: var(--bg-app);
   color: var(--text-primary);
 }
@@ -82,29 +154,6 @@
   display: flex;
   flex-direction: column;
   gap: var(--spacing-xs);
-}
-
-/* Scrollbar styling */
-.online-users::-webkit-scrollbar,
-.messages::-webkit-scrollbar {
-  width: 8px;
-}
-
-.online-users::-webkit-scrollbar-track,
-.messages::-webkit-scrollbar-track {
-  background: var(--border-strong);
-  border-radius: var(--radius-sm);
-}
-
-.online-users::-webkit-scrollbar-thumb,
-.messages::-webkit-scrollbar-thumb {
-  background: var(--text-muted);
-  border-radius: var(--radius-sm);
-}
-
-.online-users::-webkit-scrollbar-thumb:hover,
-.messages::-webkit-scrollbar-thumb:hover {
-  background: var(--text-secondary);
 }
 
 .online-users .user-item {
@@ -530,7 +579,7 @@
   border: 1px solid var(--border-subtle);
   border-radius: var(--radius-md);
   resize: none;
-  font-family: Arial, sans-serif;
+  /* font-family: Arial, sans-serif; */
   font-size: var(--spacing-lg);
   color: var(--text-primary);
 }
@@ -1204,6 +1253,7 @@
   padding: 0 var(--spacing-lg);
   margin-bottom: var(--spacing-lg);
   border-bottom: 2px solid var(--border-strong);
+  /* font-family: "Averia Libre"; */
 }
 
 .sidebar-tab {

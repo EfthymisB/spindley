@@ -39,8 +39,8 @@ function TOTPSetup({ onCompleted, onSkip }) {
     }
 
     try {
-      await enableTOTP(totpCode)
-      onCompleted()
+      const response = await enableTOTP(totpCode)
+      onCompleted(response.data)
     } catch (err) {
       console.error('Failed to verify TOTP:', err)
       setError(err.response?.data?.detail || 'Invalid code. Please try again.')

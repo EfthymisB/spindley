@@ -64,24 +64,6 @@
   border: 1px solid var(--warning-dark);
 }
 
-.mention-suggestions::-webkit-scrollbar {
-  width: 8px;
-}
-
-.mention-suggestions::-webkit-scrollbar-track {
-  background: var(--border-strong);
-  border-radius: var(--radius-sm);
-}
-
-.mention-suggestions::-webkit-scrollbar-thumb {
-  background: var(--text-muted);
-  border-radius: var(--radius-sm);
-}
-
-.mention-suggestions::-webkit-scrollbar-thumb:hover {
-  background: var(--text-secondary);
-}
-
 /* Mobile responsiveness */
 @media (max-width: 480px) {
   .mention-suggestions {

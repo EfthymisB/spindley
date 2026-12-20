@@ -574,24 +574,6 @@ input:checked + .toggle-slider:before {
   cursor: not-allowed;
 }
 
-.room-settings-content::-webkit-scrollbar {
-  width: 8px;
-}
-
-.room-settings-content::-webkit-scrollbar-track {
-  background: var(--border-strong);
-  border-radius: var(--radius-sm);
-}
-
-.room-settings-content::-webkit-scrollbar-thumb {
-  background: var(--text-muted);
-  border-radius: var(--radius-sm);
-}
-
-.room-settings-content::-webkit-scrollbar-thumb:hover {
-  background: var(--text-secondary);
-}
-
 /* Mobile responsiveness */
 @media (max-width: 480px) {
   .room-settings-modal {

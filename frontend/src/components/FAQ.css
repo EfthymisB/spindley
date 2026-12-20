@@ -109,25 +109,6 @@
   flex: 1;
 }
 
-/* Custom scrollbar */
-.faq-content::-webkit-scrollbar {
-  width: 8px;
-}
-
-.faq-content::-webkit-scrollbar-track {
-  background: var(--bg-surface);
-  border-radius: var(--radius-md);
-}
-
-.faq-content::-webkit-scrollbar-thumb {
-  background: var(--border-strong);
-  border-radius: var(--radius-md);
-}
-
-.faq-content::-webkit-scrollbar-thumb:hover {
-  background: var(--accent-primary);
-}
-
 /* ==========================================================================
    FAQ SECTIONS
    ========================================================================== */

@@ -1,3 +1,4 @@
+import { openVault, readSecret, saveSecret } from './deviceVault'
 // E2EE using Web Crypto API
 import { BIP39_WORDLIST } from './bip39-wordlist'
 
@@ -113,15 +114,16 @@ class CryptoService {
   constructor () {
     this.db = null
     this.keyPair = null
-    this.groupKeys = {} // {roomName: CryptoKey} - current key
-    this.groupKeyHistory = {} // {roomName: [CryptoKey]} - history of old keys
+    this.roomVersions = new Map()
+    this.groupKeys = Object.create(null) // {roomName: CryptoKey} - current key
+    this.groupKeyHistory = Object.create(null) // {roomName: [CryptoKey]} - history of old keys
     this.messageCache = new DecryptedMessageCache() // Decrypted message cache
   }
 
   // Initialize IndexedDB
   async initDB () {
     // If already initialized and connection is open, return existing
-    if (this.db && !this.db.close) {
+    if (this.db) {
       return Promise.resolve()
     }
 
@@ -160,6 +162,7 @@ class CryptoService {
     if (!this.db) {
       await this.initDB()
     }
+    await openVault(this.db)
   }
 
   // Generate RSA key pair
@@ -215,42 +218,24 @@ class CryptoService {
 
   // Save private key to IndexedDB
   async savePrivateKey (userId) {
+    this.accountId = userId
     if (!this.keyPair) throw new Error('No key pair generated')
 
     await this.ensureDB()
 
     const jwk = await this.exportPrivateKey(this.keyPair.privateKey)
 
-    return new Promise((resolve, reject) => {
-      const transaction = this.db.transaction([STORE_NAME], 'readwrite')
-      const store = transaction.objectStore(STORE_NAME)
-      const request = store.put(jwk, `privateKey_${userId}`)
-
-      request.onsuccess = () => resolve()
-      request.onerror = () => reject(request.error)
-    })
+    await saveSecret(this.db, `privateKey_${userId}`, jwk)
   }
 
   // Load private key from IndexedDB
   async loadPrivateKey (userId) {
+    this.accountId = userId
     await this.ensureDB()
 
-    return new Promise((resolve, reject) => {
-      const transaction = this.db.transaction([STORE_NAME], 'readonly')
-      const store = transaction.objectStore(STORE_NAME)
-      const request = store.get(`privateKey_${userId}`)
-
-      request.onsuccess = async () => {
-        if (request.result) {
-          const privateKey = await this.importPrivateKey(request.result)
-          this.keyPair = { privateKey } // Store for later use
-          resolve(privateKey)
-        } else {
-          resolve(null)
-        }
-      }
-      request.onerror = () => reject(request.error)
-    })
+    const jwk = await readSecret(this.db, `privateKey_${userId}`)
+    this.keyPair = jwk ? { privateKey: await this.importPrivateKey(jwk) } : null
+    return this.keyPair?.privateKey || null
   }
 
   // Encrypt message for 1-on-1 chat (using recipient's public key)
@@ -495,7 +480,7 @@ class CryptoService {
 
     return await Promise.all(
       messages.map(async message => {
-        if (message.message_type !== 'text') return message
+        if (!['text', 'poll'].includes(message.message_type)) return message
 
         let decryptedContent = await this.decryptConentFromMessage(
           message,
@@ -541,10 +526,24 @@ class CryptoService {
       )
     }
 
+    // Export all key histories
+    const groupKeyHistoryExport = {}
+    for (const [roomName, history] of Object.entries(this.groupKeyHistory)) {
+      if (history.length > 0) {
+        groupKeyHistoryExport[roomName] = await Promise.all(
+          history.map(async key => {
+            const exported = await window.crypto.subtle.exportKey('raw', key)
+            return btoa(String.fromCharCode(...new Uint8Array(exported)))
+          })
+        )
+      }
+    }
+
     const backup = {
-      version: 1,
+      version: 2, // Bump version to indicate history support
       privateKey: privateKeyJwk,
       groupKeys: groupKeysExport,
+      groupKeyHistory: groupKeyHistoryExport,
       timestamp: new Date().toISOString()
     }
 
@@ -673,6 +672,34 @@ class CryptoService {
           ['encrypt', 'decrypt']
         )
         this.groupKeys[roomName] = groupKey
+        await this.saveGroupKey(roomName, groupKey)
+      }
+
+      // Import group key histories (version 2+)
+      if (backup.version >= 2 && backup.groupKeyHistory) {
+        for (const [roomName, historyBase64Array] of Object.entries(
+          backup.groupKeyHistory
+        )) {
+          const history = await Promise.all(
+            historyBase64Array.map(async keyBase64 => {
+              const binaryString = atob(keyBase64)
+              const keyBytes = new Uint8Array(binaryString.length)
+              for (let i = 0; i < binaryString.length; i++) {
+                keyBytes[i] = binaryString.charCodeAt(i)
+              }
+
+              return await window.crypto.subtle.importKey(
+                'raw',
+                keyBytes,
+                AES_ALGORITHM,
+                true,
+                ['encrypt', 'decrypt']
+              )
+            })
+          )
+          this.groupKeyHistory[roomName] = history
+          await this.saveGroupKeyHistory(roomName)
+        }
       }
 
       return { success: true, roomCount: Object.keys(backup.groupKeys).length }
@@ -685,6 +712,11 @@ class CryptoService {
   async rotateGroupKey (roomName, newKey) {
     // Save current key to history if it exists
     if (this.groupKeys[roomName]) {
+      const [oldBytes, newBytes] = await Promise.all(
+        [this.groupKeys[roomName], newKey].map(key => crypto.subtle.exportKey('raw', key))
+      )
+      const next = new Uint8Array(newBytes)
+      if (new Uint8Array(oldBytes).every((byte, i) => byte === next[i])) return
       if (!this.groupKeyHistory[roomName]) {
         this.groupKeyHistory[roomName] = []
       }
@@ -695,6 +727,9 @@ class CryptoService {
     // Set new key as current
     this.groupKeys[roomName] = newKey
     await this.saveGroupKey(roomName, newKey)
+
+    // IMPORTANT: Persist key history to IndexedDB
+    await this.saveGroupKeyHistory(roomName)
   }
 
   // Auto-save group keys to IndexedDB
@@ -704,60 +739,63 @@ class CryptoService {
     const exported = await window.crypto.subtle.exportKey('raw', key)
     const base64 = btoa(String.fromCharCode(...new Uint8Array(exported)))
 
-    return new Promise((resolve, reject) => {
-      const transaction = this.db.transaction([STORE_NAME], 'readwrite')
-      const store = transaction.objectStore(STORE_NAME)
-      const request = store.put(base64, `groupKey_${roomName}`)
-
-      request.onsuccess = () => resolve()
-      request.onerror = () => reject(request.error)
-    })
+    await saveSecret(this.db, `account_${this.accountId}_groupKey_${roomName}`, base64)
   }
 
-  // Load all group keys from IndexedDB
-  async loadAllGroupKeys () {
+  // Save group key history to IndexedDB
+  async saveGroupKeyHistory (roomName) {
     await this.ensureDB()
 
-    return new Promise((resolve, reject) => {
-      const transaction = this.db.transaction([STORE_NAME], 'readonly')
-      const store = transaction.objectStore(STORE_NAME)
-      const request = store.openCursor()
+    const history = this.groupKeyHistory[roomName] || []
+    if (history.length === 0) return // Nothing to save
 
-      const groupKeys = {}
+    // Export all history keys to base64
+    const exportedHistory = await Promise.all(
+      history.map(async key => {
+        const exported = await window.crypto.subtle.exportKey('raw', key)
+        return btoa(String.fromCharCode(...new Uint8Array(exported)))
+      })
+    )
 
-      request.onsuccess = async event => {
-        const cursor = event.target.result
-        if (cursor) {
-          const key = cursor.key
-          if (key.startsWith('groupKey_')) {
-            const roomName = key.replace('groupKey_', '')
-            const keyBase64 = cursor.value
+    await saveSecret(this.db, `account_${this.accountId}_groupKeyHistory_${roomName}`, JSON.stringify(exportedHistory))
+  }
 
-            // Import key
-            const binaryString = atob(keyBase64)
-            const bytes = new Uint8Array(binaryString.length)
-            for (let i = 0; i < binaryString.length; i++) {
-              bytes[i] = binaryString.charCodeAt(i)
-            }
+  async loadGroupKeyHistory (roomName) {
+    await this.ensureDB()
+    const raw = await readSecret(this.db, `account_${this.accountId}_groupKeyHistory_${roomName}`)
+    return Promise.all(JSON.parse(raw || '[]').map(value =>
+      crypto.subtle.importKey('raw', Uint8Array.from(atob(value), c => c.charCodeAt(0)),
+        AES_ALGORITHM, true, ['encrypt', 'decrypt'])
+    ))
+  }
 
-            const groupKey = await window.crypto.subtle.importKey(
-              'raw',
-              bytes,
-              AES_ALGORITHM,
-              true,
-              ['encrypt', 'decrypt']
-            )
-
-            groupKeys[roomName] = groupKey
-          }
-          cursor.continue()
-        } else {
-          resolve(groupKeys)
-        }
+  // Finish the IndexedDB transaction before awaiting Web Crypto operations.
+  async loadAllGroupKeys () {
+    await this.ensureDB()
+    const account = this.accountId
+    const prefix = `account_${account}_groupKey_`
+    const records = await new Promise((resolve, reject) => {
+      const store = this.db.transaction(STORE_NAME, 'readonly').objectStore(STORE_NAME)
+      const cursor = store.openCursor(IDBKeyRange.bound(prefix, prefix + '\uffff'))
+      const rows = []
+      cursor.onerror = () => reject(cursor.error)
+      cursor.onsuccess = () => {
+        const entry = cursor.result
+        if (!entry) return resolve(rows)
+        rows.push(entry.key.slice(prefix.length))
+        entry.continue()
       }
-
-      request.onerror = () => reject(request.error)
     })
+    for (const room of records) {
+      const base64 = await readSecret(this.db, prefix + room)
+      if (this.accountId !== account) return
+      const bytes = Uint8Array.from(atob(base64), c => c.charCodeAt(0))
+      const key = await crypto.subtle.importKey('raw', bytes, AES_ALGORITHM, true, ['encrypt', 'decrypt'])
+      const history = await this.loadGroupKeyHistory(room)
+      if (this.accountId !== account) return
+      this.groupKeys[room] = key
+      this.groupKeyHistory[room] = history
+    }
   }
 
   // Check if keys exist
@@ -814,20 +852,16 @@ class CryptoService {
     const iv = bytes.slice(0, 12)
     const data = bytes.slice(12)
 
-    try {
-      // Decrypt with AES-GCM
-      const decrypted = await window.crypto.subtle.decrypt(
-        { name: 'AES-GCM', iv },
-        groupKey,
-        data
-      )
-
-      // Return as Blob with original type
-      return new Blob([decrypted], { type: originalType })
-    } catch (error) {
-      console.error('Blob decryption failed:', error)
-      throw new Error('Failed to decrypt media file')
+    const history = this.groupKeyHistory[roomName] || []
+    for (const key of [groupKey, ...history.slice().reverse()]) {
+      try {
+        const decrypted = await crypto.subtle.decrypt({ name: 'AES-GCM', iv }, key, data)
+        return new Blob([decrypted], { type: originalType })
+      } catch (error) {
+        if (error.name !== 'OperationError') throw error
+      }
     }
+    throw new Error('Failed to decrypt media file')
   }
 
   // ========== KEY RECOVERY WITH 24-WORD PHRASE ==========

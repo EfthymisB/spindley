@@ -8,7 +8,9 @@ from sqlalchemy import (
     Text,
     UniqueConstraint,
 )
+from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.ext.declarative import declarative_base
+from sqlalchemy.ext.mutable import MutableDict
 from sqlalchemy.orm import relationship
 from datetime import datetime, timezone
 
@@ -68,8 +70,15 @@ class User(Base):
     key_created_at = Column(DateTime(timezone=True), nullable=True)
 
     # 2FA / TOTP
-    totp_secret = Column(String(32), nullable=True)  # Base32 encoded TOTP secret
+    totp_secret = Column(Text, nullable=True)  # encrypted by the application
     totp_enabled = Column(Boolean, default=False)
+
+
+class LoginChallenge(Base):
+    __tablename__ = "login_challenges"
+    user_id = Column(Integer, ForeignKey("users.id", ondelete="CASCADE"), primary_key=True)
+    nonce = Column(String(32), nullable=True)
+    last_step = Column(Integer, nullable=True)
 
 
 class Message(Base):
@@ -101,14 +110,24 @@ class Message(Base):
     reply_to_message_id = Column(Integer, ForeignKey("messages.id"), nullable=True)
 
     # Thread support
-    thread_id = Column(Integer, nullable=True)  # ID of the parent message that started this thread
-    is_thread_parent = Column(Boolean, default=False)  # True if this message has a thread
+    thread_id = Column(
+        Integer, nullable=True
+    )  # ID of the parent message that started this thread
+    is_thread_parent = Column(
+        Boolean, default=False
+    )  # True if this message has a thread
     thread_reply_count = Column(Integer, default=0)  # Number of replies in the thread
-    thread_last_reply_at = Column(DateTime(timezone=True), nullable=True)  # When the last reply was sent
+    thread_last_reply_at = Column(
+        DateTime(timezone=True), nullable=True
+    )  # When the last reply was sent
 
     # Edit tracking
     edited_at = Column(DateTime(timezone=True), nullable=True)
     is_edited = Column(Boolean, default=False)
+
+    # Poll data (unencrypted) - stores votes and metadata
+    # Format: {"votes": {"0": [user_id1, user_id2], "1": [user_id3]}, "expires_at": "ISO timestamp", "allow_multiple": bool}
+    poll_data = Column(MutableDict.as_mutable(JSONB), nullable=True)
 
     sender = relationship("User", back_populates="messages")
     reply_to = relationship(
@@ -200,3 +219,26 @@ class MessageReaction(Base):
             "message_id", "user_id", "reaction_type", name="uix_message_user_reaction"
         ),
     )
+
+
+class Attachment(Base):
+    __tablename__ = "attachments"
+    url = Column(String(255), primary_key=True)
+    room_id = Column(Integer, ForeignKey("rooms.id", ondelete="CASCADE"), nullable=False)
+    uploader_id = Column(Integer, ForeignKey("users.id"), nullable=False, index=True)
+    byte_size = Column(Integer, nullable=False)
+    created_at = Column(DateTime(timezone=True), nullable=False, default=lambda: datetime.now(timezone.utc))
+
+
+class LoginSession(Base):
+    __tablename__ = "login_sessions"
+    id = Column(String(32), primary_key=True)
+    user_id = Column(Integer, ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True)
+    expires = Column(DateTime(timezone=True), nullable=False, index=True)
+
+
+class Invitation(Base):
+    __tablename__ = "invitations"
+    digest = Column(String(64), primary_key=True)
+    email = Column(String(100), nullable=False)
+    expires = Column(DateTime(timezone=True), nullable=False, index=True)

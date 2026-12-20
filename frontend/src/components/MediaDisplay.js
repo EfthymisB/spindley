@@ -1,3 +1,4 @@
+import { fetchAttachment } from '../services/api'
 import React, { useState, useEffect } from 'react'
 import {
   X,
@@ -48,7 +49,7 @@ function MediaDisplay ({
         // Decrypt main media
         if (mediaUrl) {
           const fullMediaUrl = getFullMediaUrl(mediaUrl)
-          const response = await fetch(fullMediaUrl)
+          const response = await fetchAttachment(fullMediaUrl)
           const encryptedBlob = await response.blob()
 
           const mimeType =
@@ -85,7 +86,7 @@ function MediaDisplay ({
         // Decrypt thumbnail if exists
         if (thumbnailUrl && !thumbnailUrl.startsWith('http')) {
           const fullThumbnailUrl = getFullMediaUrl(thumbnailUrl)
-          const response = await fetch(fullThumbnailUrl)
+          const response = await fetchAttachment(fullThumbnailUrl)
           const encryptedBlob = await response.blob()
 
           const decryptedBlob = await cryptoService.decryptBlob(
@@ -114,12 +115,14 @@ function MediaDisplay ({
 
   // Use decrypted URLs if available, otherwise fall back to encrypted/external
   const fullMediaUrl = isExternalUrl
-    ? mediaUrl
+    ? getFullMediaUrl(mediaUrl)
     : decryptedMediaUrl || getFullMediaUrl(mediaUrl)
   const fullThumbnailUrl =
     isExternalUrl || !thumbnailUrl
-      ? thumbnailUrl || fullMediaUrl
+      ? getFullMediaUrl(thumbnailUrl) || fullMediaUrl
       : decryptedThumbnailUrl || getFullMediaUrl(thumbnailUrl)
+
+  if (isExternalUrl && !fullMediaUrl) return <span>External media disabled</span>
 
   const handleDownload = () => {
     if (!isExternalUrl) {
@@ -131,7 +134,7 @@ function MediaDisplay ({
       document.body.removeChild(link)
     } else {
       // For external URLs, open in new tab
-      window.open(fullMediaUrl, '_blank')
+      window.open(fullMediaUrl, '_blank', 'noopener,noreferrer')
     }
   }
   if (mediaType === 'image' || mediaType === 'gif') {

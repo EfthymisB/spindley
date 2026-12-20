@@ -1,6 +1,7 @@
 import React, { memo, useEffect, useState } from 'react'
 import {
   AudioLines,
+  BarChart3,
   BellOff,
   ChevronDown,
   ChevronRight,
@@ -30,7 +31,6 @@ const RoomItem = memo(
 
     useEffect(() => {
       const decryptPreview = async () => {
-        console.log(room.last_message)
         // Skip decryption if no message or not a text message
         if (room.last_message.type !== 'text') {
           setDecryptedPreview(room.last_message?.content || 'No messages yet')
@@ -94,14 +94,16 @@ const RoomItem = memo(
             <div className='room-preview'>
               {room.last_message?.content ? (
                 <span className='preview-text'>
+                  {room.room_type === 'group' &&
+                    `${
+                      room.last_message.sender_id === userId
+                        ? 'You: '
+                        : room.last_message.sender_username
+                    }`}
                   {room.last_message.type === 'deleted'
                     ? 'Deleted message'
-                    : room.room_type === 'group'
-                    ? `${
-                        room.last_message.sender_id === userId
-                          ? 'You'
-                          : room.last_message.sender_username
-                      }: ${decryptedPreview}`
+                    : room.last_message.type === 'poll'
+                    ? 'Poll'
                     : decryptedPreview}
                   {room.last_message.type === 'deleted' ? (
                     <Trash2 size={18} />
@@ -111,6 +113,8 @@ const RoomItem = memo(
                     <ImageIcon size={18} />
                   ) : room.last_message.type === 'video' ? (
                     <Video size={18} />
+                  ) : room.last_message.type === 'poll' ? (
+                    <BarChart3 size={18} />
                   ) : null}
                 </span>
               ) : (

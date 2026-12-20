@@ -2,12 +2,10 @@ import React, { useState } from 'react'
 import { verifyTOTP } from '../services/api'
 import './TOTPVerify.css'
 
-function TOTPVerify({ onVerified, onCancel, userId }) {
+function TOTPVerify({ onVerified, onCancel }) {
   const [totpCode, setTotpCode] = useState('')
   const [error, setError] = useState('')
   const [loading, setLoading] = useState(false)
-  const [trustDevice, setTrustDevice] = useState(false)
-
   const handleVerify = async () => {
     if (totpCode.length !== 6) {
       setError('Please enter a 6-digit code')
@@ -18,15 +16,8 @@ function TOTPVerify({ onVerified, onCancel, userId }) {
     setError('')
 
     try {
-      await verifyTOTP(totpCode)
-
-      // Save trusted device flag if user opted in
-      if (trustDevice && userId) {
-        localStorage.setItem(`trusted_device_${userId}`, 'true')
-        console.log('✅ Device marked as trusted')
-      }
-
-      onVerified()
+      const response = await verifyTOTP(totpCode)
+      await onVerified(response.data)
     } catch (err) {
       console.error('2FA verification failed:', err)
       setError(err.response?.data?.detail || 'Invalid code. Please try again.')
@@ -69,18 +60,6 @@ function TOTPVerify({ onVerified, onCancel, userId }) {
             disabled={loading}
           />
           {error && <div className="totp-verify-error">{error}</div>}
-        </div>
-
-        <div className="totp-verify-trust">
-          <label className="totp-verify-trust-label">
-            <input
-              type="checkbox"
-              checked={trustDevice}
-              onChange={e => setTrustDevice(e.target.checked)}
-              disabled={loading}
-            />
-            <span>Trust this device (skip 2FA on next login)</span>
-          </label>
         </div>
 
         <div className="totp-verify-actions">

@@ -8,11 +8,13 @@ import React, {
 } from 'react'
 import { Send, Plus, X, Pencil, Reply } from 'lucide-react'
 import { v4 as uuidv4 } from 'uuid'
-import { debounce } from 'lodash'
+import debounce from 'lodash.debounce'
 import GifAndEmojiPicker from './GifAndEmpjiPicker'
 import MediaUpload from './MediaUpload'
 import MentionInput from './MentionInput'
 import VoiceMemoRecorder from './VoiceMemoRecorder'
+import PollButton from './PollButton'
+import PollCreator from './PollCreator'
 import cryptoService from '../services/crypto'
 import { parseMentions } from './MentionUtils'
 import {
@@ -45,6 +47,7 @@ const ChatInput = React.memo(
     const [replyingTo, setReplyingTo] = useState(null)
     const [editingMessage, setEditingMessage] = useState(null)
     const [showInputActions, setShowInputActions] = useState(false)
+    const [showPollCreator, setShowPollCreator] = useState(false)
 
     // Refs
     const mentionInputRef = useRef(null)
@@ -181,6 +184,7 @@ const ChatInput = React.memo(
     const handleGifSelect = gifUrl => {
       if (socket) {
         socket.emit('send_message', {
+          key_version: cryptoService.roomVersions.get(currentRoom),
           content: '[GIF]',
           user_id: userId,
           room: currentRoom,
@@ -198,6 +202,7 @@ const ChatInput = React.memo(
 
     // Handle media send
     const handleSendMedia = async file => {
+      const keyVersion = cryptoService.roomVersions.get(currentRoom)
       try {
         // Generate thumbnail before encryption
         console.debug('📸 Generating thumbnail...')
@@ -246,6 +251,7 @@ const ChatInput = React.memo(
 
         if (socket) {
           socket.emit('send_message', {
+            key_version: keyVersion,
             ...{
               content: response.data.media_type,
               user_id: userId,
@@ -272,6 +278,7 @@ const ChatInput = React.memo(
 
     // Handle voice memo send
     const handleSendVoiceMemo = async (audioBlob, duration) => {
+      const keyVersion = cryptoService.roomVersions.get(currentRoom)
       try {
         // Encrypt voice memo before upload
         console.debug('🔐 Encrypting voice memo...')
@@ -284,6 +291,7 @@ const ChatInput = React.memo(
 
         if (socket) {
           socket.emit('send_message', {
+            key_version: keyVersion,
             content: `[Voice Memo ${duration}s]`,
             user_id: userId,
             room: currentRoom,
@@ -305,6 +313,7 @@ const ChatInput = React.memo(
 
     // Send message
     const sendMessage = async () => {
+      const keyVersion = cryptoService.roomVersions.get(currentRoom)
       if (!socket) return
 
       const mediaUpload = mediaUploadRef?.current
@@ -342,7 +351,7 @@ const ChatInput = React.memo(
             currentRoom
           )
 
-          await editMessageAPI(editingMessage.id, encryptedContent)
+          await editMessageAPI(editingMessage.id, encryptedContent, keyVersion)
           setEditingMessage(null)
           setInputMessage('')
         } catch (err) {
@@ -407,6 +416,7 @@ const ChatInput = React.memo(
         const { mentionedUserIds } = parseMentions(plaintextMessage, allUsers)
 
         socket.emit('send_message', {
+          key_version: keyVersion,
           content: encryptedContent,
           user_id: userId,
           room: currentRoom,
@@ -454,6 +464,46 @@ const ChatInput = React.memo(
     const handlePreviewMedia = () => {
       if (mentionInputRef.current) {
         mentionInputRef.current.focusInput()
+      }
+    }
+
+    // Handle poll creation
+    const handleCreatePoll = async pollData => {
+      const keyVersion = cryptoService.roomVersions.get(currentRoom)
+      if (!socket) return
+
+      try {
+        // Encrypt poll question and options only
+        const pollContent = {
+          question: pollData.question,
+          options: pollData.options
+        }
+        const encryptedPollData = await cryptoService.encryptForGroup(
+          JSON.stringify(pollContent),
+          currentRoom
+        )
+
+        // Send poll with metadata for backend
+        socket.emit('send_message', {
+          key_version: keyVersion,
+          content: encryptedPollData,
+          user_id: userId,
+          room: currentRoom,
+          message_type: 'poll',
+          thread_id: threadId,
+          poll_metadata: {
+            expires_at: pollData.expiresAt,
+            allow_multiple: pollData.allowMultipleAnswers
+          }
+        })
+
+        console.debug('✅ Poll created and sent')
+      } catch (err) {
+        console.error('Failed to create poll:', err)
+        setToast({
+          message: err.response?.data?.detail || 'Failed to create poll',
+          type: 'error'
+        })
       }
     }
 
@@ -532,6 +582,10 @@ const ChatInput = React.memo(
               onSend={handleSendVoiceMemo}
               disabled={!socket}
             />
+            <PollButton
+              onClick={() => setShowPollCreator(true)}
+              disabled={!socket}
+            />
           </div>
 
           <MentionInput
@@ -552,6 +606,13 @@ const ChatInput = React.memo(
             <Send size={20} />
           </button>
         </div>
+
+        {showPollCreator && (
+          <PollCreator
+            onClose={() => setShowPollCreator(false)}
+            onCreatePoll={handleCreatePoll}
+          />
+        )}
       </div>
     )
   })

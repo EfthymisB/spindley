@@ -97,25 +97,6 @@
   font-size: var(--font-size-lg);
 }
 
-/* Scrollbar styling */
-.roadmap-content::-webkit-scrollbar {
-  width: 8px;
-}
-
-.roadmap-content::-webkit-scrollbar-track {
-  background: var(--border-strong);
-  border-radius: var(--radius-sm);
-}
-
-.roadmap-content::-webkit-scrollbar-thumb {
-  background: var(--text-muted);
-  border-radius: var(--radius-sm);
-}
-
-.roadmap-content::-webkit-scrollbar-thumb:hover {
-  background: var(--text-secondary);
-}
-
 .roadmap-date {
   border: none;
   margin-top: var(--spacing-sm);
@@ -161,7 +142,7 @@ tr:hover {
 }
 
 .roadmap-date {
-  display: flex;
+  display: table-cell;
   font-size: var(--font-size-xl);
   font-weight: var(--font-weight-bold);
   text-align: center;
@@ -169,15 +150,6 @@ tr:hover {
   font-style: italic;
   justify-content: center;
   padding: var(--spacing-xs) 0;
-}
-
-.roadmap-bugfix {
-  display: flex;
-  font-size: var(--font-size-lg);
-  font-weight: var(--font-weight-bold);
-  color: var(--warning);
-  border: none;
-  padding-top: 0.25rem;
 }
 
 .roadmap-wishlist {
@@ -202,10 +174,6 @@ tr:hover {
 
   .roadmap-date {
     font-size: 0.85rem;
-  }
-
-  .roadmap-bugfix {
-    font-size: 0.8rem;
   }
 
   table,

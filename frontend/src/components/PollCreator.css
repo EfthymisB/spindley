@@ -1,0 +1,311 @@
+@import "./theme.css";
+
+.poll-button {
+  padding: var(--spacing-sm);
+  background: var(--button-poll);
+  color: var(--text-primary);
+  border: none;
+  border-radius: var(--radius-md);
+  cursor: pointer;
+  font-size: var(--font-size-lg);
+  transition: background var(--transition-base);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.poll-button:hover:not(:disabled) {
+  background: var(--button-poll-hover);
+}
+
+.poll-button:disabled {
+  background: var(--bg-elevated);
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.poll-creator-overlay {
+  position: fixed;
+  top: 0;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  background: rgba(0, 0, 0, 0.7);
+  backdrop-filter: blur(2px);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  z-index: var(--z-modal);
+  animation: fadeIn var(--transition-base);
+  padding: var(--spacing-lg);
+}
+
+.poll-creator-modal {
+  background: var(--bg-surface);
+  border-radius: var(--radius-xl);
+  box-shadow: var(--shadow-xl);
+  width: 100%;
+  max-width: 500px;
+  max-height: 80vh;
+  display: flex;
+  flex-direction: column;
+  animation: slideIn var(--transition-slow);
+  border: 2px solid var(--border-strong);
+}
+
+.poll-creator-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding: var(--spacing-lg);
+  border-bottom: 3px solid var(--border-strong);
+}
+
+.poll-creator-title {
+  display: flex;
+  align-items: center;
+  gap: var(--spacing-md);
+  color: var(--text-primary);
+}
+
+.poll-creator-title h2 {
+  margin: 0;
+  font-size: var(--font-size-xl);
+}
+
+.poll-creator-close-btn {
+  background: none;
+  border: none;
+  cursor: pointer;
+  color: var(--text-muted);
+  padding: var(--spacing-sm);
+  border-radius: var(--radius-full);
+  transition: var(--transition-base);
+  display: flex;
+  align-items: center;
+}
+
+.poll-creator-close-btn:hover {
+  background: var(--bg-elevated);
+  color: var(--text-primary);
+}
+
+.poll-creator-content {
+  flex: 1;
+  overflow-y: auto;
+  padding: var(--spacing-lg);
+  display: flex;
+  flex-direction: column;
+  gap: var(--spacing-md);
+}
+
+.poll-creator-section {
+  display: flex;
+  flex-direction: column;
+  gap: var(--spacing-md);
+}
+
+.poll-creator-section label {
+  font-weight: 600;
+  color: var(--text-primary);
+  font-size: var(--font-size-sm);
+}
+
+.poll-creator-section input[type="text"] {
+  padding: var(--spacing-md);
+  background: var(--bg-elevated);
+  border: 2px solid var(--border-default);
+  border-radius: var(--radius-lg);
+  color: var(--text-primary);
+  font-size: var(--font-size-base);
+  transition: var(--transition-base);
+}
+
+.poll-creator-section input[type="text"]:focus {
+  outline: none;
+  border-color: var(--accent-primary);
+  background: var(--bg-surface);
+}
+
+.poll-options-list {
+  display: flex;
+  flex-direction: column;
+  gap: var(--spacing-sm);
+}
+
+.poll-option-input-container {
+  display: flex;
+  gap: var(--spacing-sm);
+  align-items: center;
+}
+
+.poll-option-input-container input {
+  flex: 1;
+}
+
+.poll-remove-option-btn {
+  background: var(--bg-elevated);
+  border: 2px solid var(--border-default);
+  border-radius: var(--radius-md);
+  padding: var(--spacing-sm);
+  cursor: pointer;
+  color: var(--text-danger);
+  transition: var(--transition-base);
+  display: flex;
+  align-items: center;
+}
+
+.poll-remove-option-btn:hover {
+  background: var(--bg-danger);
+  border-color: var(--text-danger);
+}
+
+.poll-add-option-btn {
+  background: var(--bg-elevated);
+  border: 2px solid var(--border-default);
+  border-radius: var(--radius-lg);
+  padding: var(--spacing-md);
+  cursor: pointer;
+  color: var(--text-muted);
+  font-weight: var(--font-weight-medium);
+  transition: var(--transition-base);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--spacing-sm);
+}
+
+.poll-add-option-btn:hover {
+  background: var(--bg-accent);
+  border-color: var(--accent-primary);
+  color: var(--text-primary);
+}
+
+.poll-settings {
+  border-top: 2px solid var(--border-default);
+  padding-top: var(--spacing-lg);
+}
+
+.checkbox-container {
+  padding: var(--spacing-md);
+  background: var(--bg-elevated);
+  border-radius: var(--radius-lg);
+}
+
+.checkbox-container:hover {
+  background: var(--bg-accent);
+}
+
+.poll-setting-item input[type="checkbox"] {
+  width: 20px;
+  height: 20px;
+  cursor: pointer;
+}
+
+.checkbox-container span {
+  color: var(--text-primary);
+  font-weight: var(--font-weight-medium);
+}
+
+.poll-time-limit-input {
+  display: flex;
+  align-items: center;
+  gap: var(--spacing-sm);
+  padding: var(--spacing-sm) var(--spacing-md);
+  background: var(--bg-elevated);
+  border-radius: var(--radius-lg);
+}
+
+.poll-time-limit-input label {
+  font-size: var(--font-size-md);
+  color: var(--text-primary);
+  font-weight: var(--font-weight-medium);
+}
+
+.poll-time-limit-controls {
+  display: flex;
+  align-items: center;
+  gap: var(--spacing-sm);
+}
+
+.poll-time-limit-controls input {
+  width: 50px;
+  padding: var(--spacing-sm);
+  background: var(--bg-surface);
+  border: 2px solid var(--border-default);
+  border-radius: var(--radius-md);
+  color: var(--text-primary);
+}
+
+.poll-time-limit-controls input:focus {
+  outline: none;
+  border-color: var(--accent-primary);
+}
+
+.poll-time-limit-controls span {
+  color: var(--text-muted);
+  font-size: var(--font-size-sm);
+}
+
+.poll-creator-footer {
+  display: flex;
+  gap: var(--spacing-md);
+  padding: var(--spacing-lg);
+  border-top: 3px solid var(--border-strong);
+  justify-content: flex-end;
+}
+
+.poll-cancel-btn,
+.poll-create-btn {
+  padding: var(--spacing-md) var(--spacing-xl);
+  border-radius: var(--radius-lg);
+  font-weight: 600;
+  cursor: pointer;
+  transition: var(--transition-base);
+  border: 2px solid var(--border-default);
+}
+
+.poll-cancel-btn {
+  background: var(--bg-elevated);
+  color: var(--text-muted);
+}
+
+.poll-cancel-btn:hover {
+  background: var(--bg-accent);
+  color: var(--text-primary);
+}
+
+.poll-create-btn {
+  background: var(--accent-primary);
+  color: var(--text-primary);
+  border-color: var(--accent-primary);
+}
+
+.poll-create-btn:hover {
+  background: var(--accent-hover);
+}
+
+.poll-create-btn:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+@keyframes fadeIn {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+@keyframes slideIn {
+  from {
+    transform: translateY(-20px);
+    opacity: 0;
+  }
+  to {
+    transform: translateY(0);
+    opacity: 1;
+  }
+}

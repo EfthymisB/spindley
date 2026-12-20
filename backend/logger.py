@@ -19,6 +19,8 @@ def setup_logger(name="chat_app", level=logging.INFO, verbose=False):
     logger.handlers = []
 
     # Create console handler
+    if hasattr(sys.stdout, "reconfigure"):
+        sys.stdout.reconfigure(errors="backslashreplace")
     handler = logging.StreamHandler(sys.stdout)
     handler.setLevel(level)
 
@@ -50,5 +52,3 @@ VERBOSE_LOGGING = os.getenv("VERBOSE_LOGGING", "false").lower() == "true"
 logger = setup_logger(
     name="chat_app", level=getattr(logging, LOG_LEVEL), verbose=VERBOSE_LOGGING
 )
-# Global logger instance
-logger = setup_logger()

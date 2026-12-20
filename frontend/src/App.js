@@ -1,66 +1,64 @@
+import cryptoService from './services/crypto'
 import React, { useState, useEffect } from 'react'
 import Login from './components/Login'
 import Chat from './components/Chat'
-import { setSessionToken, clearSessionToken } from './services/api'
+import { getCurrentUser } from './services/api'
+import { getApiUrl } from './config'
 import './App.css'
 
 function App () {
   const [user, setUser] = useState(null)
 
-  useEffect(() => {
-    // Check if user is already logged in with verified E2EE
-    const token = localStorage.getItem('token')
-    const userId = localStorage.getItem('userId')
-    const username = localStorage.getItem('username')
-    const e2eeVerified = localStorage.getItem('e2ee_verified')
+  const [checking, setChecking] = useState(true)
 
-    if (token && userId && username && e2eeVerified === 'true') {
-      setUser({ userId: parseInt(userId), username, token, isVerified: true })
-    }
-    // If not fully verified, don't set user (will show login screen)
+  useEffect(() => {
+    let cancelled = false
+    for (const key of ['token', 'userId', 'username', 'e2ee_verified']) localStorage.removeItem(key)
+    getCurrentUser().then(async ({ data }) => {
+      if (cancelled || !(await cryptoService.hasKeys(data.id))) return
+      if (!cancelled) setUser({ userId: data.id, username: data.username })
+    }).catch(() => {
+      if (!cancelled) setUser(null)
+    }).finally(() => {
+      if (!cancelled) setChecking(false)
+    })
+    return () => { cancelled = true }
   }, [])
 
-  const handleLogin = userData => {
-    // Set session token for API calls during E2EE setup
-    setSessionToken(userData.token)
-    setUser(userData)
-  }
-
-  const handleLogout = () => {
-    localStorage.removeItem('token')
-    localStorage.removeItem('userId')
-    localStorage.removeItem('username')
-    localStorage.removeItem('e2ee_verified')
-    clearSessionToken()
+  const handleLogout = (scope = 'local') => {
+    if (user && scope !== 'local') {
+      const url = getApiUrl() + '/logout' + (scope === 'all' ? '?all_devices=true' : '')
+      setChecking(true)
+      fetch(url, {
+        method: 'POST', keepalive: true,
+        credentials: 'include', headers: { 'X-Chat-Request': '1' }
+      }).then(response => {
+        if (!response.ok && response.status !== 401) throw new Error()
+      }).catch(() => {
+        window.alert('Sign-out could not be confirmed. Clear site cookies on this device before leaving it unattended.')
+      }).finally(() => setChecking(false))
+    }
+    cryptoService.accountId = null
+    cryptoService.keyPair = null
+    cryptoService.groupKeys = Object.create(null)
+    cryptoService.groupKeyHistory = Object.create(null)
+    cryptoService.roomVersions.clear()
+    cryptoService.clearMessageCache()
     setUser(null)
   }
 
-  const handleE2EEVerified = (userId, username, token) => {
-    // Persist credentials to localStorage ONLY after E2EE verification succeeds
-    localStorage.setItem('token', token)
-    localStorage.setItem('userId', userId)
-    localStorage.setItem('username', username)
-    localStorage.setItem('e2ee_verified', 'true')
-
-    // Clear session token since we're now using localStorage
-    clearSessionToken()
-
-    // Update user state to verified
-    setUser({ userId: parseInt(userId), username, token, isVerified: true })
-  }
+  if (checking) return null
 
   return (
     <div className='App'>
       {!user ? (
-        <Login onLogin={handleLogin} />
+        <Login onLogin={setUser} />
       ) : (
         <>
           <Chat
             username={user.username}
             userId={user.userId}
-            token={user.token}
             onLogout={handleLogout}
-            onE2EEVerified={handleE2EEVerified}
           />
         </>
       )}

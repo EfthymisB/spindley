@@ -4,21 +4,7 @@
  * Handles environment detection and API/Socket URLs for all components.
  */
 
-/**
- * Detect if we're in development mode
- * Development = localhost OR local network IP (192.168.x.x, 10.x.x.x)
- */
-export const isDevelopment = () => {
-  const hostname = window.location.hostname
-  return (
-    hostname === 'localhost' ||
-    hostname === '127.0.0.1' ||
-    hostname.startsWith('192.168.') ||
-    hostname.startsWith('10.') ||
-    hostname.startsWith('172.') ||
-    hostname === 'efthymios.local'
-  )
-}
+export const isDevelopment = () => import.meta.env.DEV
 
 /**
  * Get the base API URL
@@ -67,16 +53,15 @@ export const getMediaUrl = () => {
 export const getFullMediaUrl = relativePath => {
   if (!relativePath) return null
 
-  // If it's already a full URL, return as-is
-  if (
-    relativePath.startsWith('http://') ||
-    relativePath.startsWith('https://')
-  ) {
-    return relativePath
-  }
-
-  // Otherwise, prepend the media base URL
-  const baseUrl = getMediaUrl()
-  const path = relativePath.startsWith('/') ? relativePath : `/${relativePath}`
-  return `${baseUrl}${path}`
+  try {
+    const url = new URL(relativePath, getMediaUrl())
+    if (url.origin === getMediaUrl()) return url.href
+    if (import.meta.env.GIPHY_API_KEY && /^https:\/\/media[0-9]*\.giphy\.com\//.test(url.href)) return url.href
+  } catch {}
+  return null
 }
+
+export const iceServers = (import.meta.env.VITE_STUN_URLS || '').split(',')
+  .map(url => url.trim())
+  .filter(url => /^stun:[a-z0-9.-]+(:[0-9]{1,5})?$/i.test(url))
+  .map(urls => ({ urls }))

@@ -222,6 +222,8 @@ const ChatMessages = React.memo(
                 onStartThread={onStartThread}
                 onOpenThread={onOpenThread}
                 setToast={setToast}
+                socket={socket}
+                currentRoom={currentRoom}
               />
             ))
           )}

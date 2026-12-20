@@ -1,6 +1,4 @@
-import * as pdfjsLib from 'pdfjs-dist'
-import pdfWorker from 'pdfjs-dist/build/pdf.worker.min.mjs'
-// pdfjsLib.GlobalWorkerOptions.workerSrc = pdfWorker
+import pdfjsLib from '../components/pdfjs'
 
 /**
  * Generate a thumbnail from an image file

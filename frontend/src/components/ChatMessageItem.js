@@ -18,6 +18,7 @@ import MessageActions from './MessageActions'
 import ProcessContent from './MentionUtils'
 import VoiceMemoPlayer from './VoiceMemoPlayer'
 import MediaDisplay from './MediaDisplay'
+import PollMessage from './PollMessage'
 import Utils from './Utils'
 
 const ChatMessageItem = React.memo(
@@ -35,7 +36,9 @@ const ChatMessageItem = React.memo(
     onReply,
     onStartThread,
     onOpenThread,
-    setToast
+    setToast,
+    socket,
+    currentRoom
   }) => {
     const messageActionsRef = useRef(null)
 
@@ -229,6 +232,24 @@ const ChatMessageItem = React.memo(
                     ) : null}
                     <em>{msg.content}</em>
                   </div>
+                ) : msg.message_type === 'poll' ? (
+                  (console.log(msg.content),
+                  (
+                    <PollMessage
+                      poll={{
+                        ...JSON.parse(msg.content),
+                        votes: msg.poll_data?.votes || {},
+                        allowMultipleAnswers:
+                          msg.poll_data?.allow_multiple || false,
+                        expiresAt: msg.poll_data?.expires_at,
+                        id: msg.id
+                      }}
+                      userId={userId}
+                      socket={socket}
+                      currentRoom={currentRoom}
+                      allUsers={allUsers}
+                    />
+                  ))
                 ) : msg.message_type === 'voice_memo' ? (
                   <VoiceMemoPlayer
                     voiceMemoUrl={msg.voice_memo_url}
@@ -266,9 +287,7 @@ const ChatMessageItem = React.memo(
                       content={msg.content}
                       currentUser={username}
                       mentionedUsers={allUsers
-                        .filter(user =>
-                          msg.mentioned_user_ids.includes(user.id)
-                        )
+                        .filter(user => msg.mentioned_user_ids?.includes(user.id))
                         .map(user => user.username)}
                     />
                   </>
@@ -357,7 +376,9 @@ const ChatMessageItem = React.memo(
       prevProps.msg.is_edited === nextProps.msg.is_edited &&
       prevProps.msg.reactions === nextProps.msg.reactions &&
       prevProps.index === nextProps.index &&
-      prevProps.index !== prevProps.messages.length - 1 // Always re-render if it's the second to last message
+      prevProps.index !== prevProps.messages.length - 1 && // Always re-render if it's the second to last message
+      JSON.stringify(prevProps.msg.poll_data) ===
+        JSON.stringify(nextProps.msg.poll_data)
     )
   }
 )

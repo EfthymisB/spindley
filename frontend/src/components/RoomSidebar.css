@@ -189,25 +189,6 @@
   padding: var(--spacing-md);
 }
 
-/* Scrollbar styling */
-.room-sidebar-content::-webkit-scrollbar {
-  width: 8px;
-}
-
-.room-sidebar-content::-webkit-scrollbar-track {
-  background: var(--border-strong);
-  border-radius: var(--radius-sm);
-}
-
-.room-sidebar-content::-webkit-scrollbar-thumb {
-  background: var(--text-muted);
-  border-radius: var(--radius-sm);
-}
-
-.room-sidebar-content::-webkit-scrollbar-thumb:hover {
-  background: var(--text-secondary);
-}
-
 .room-sidebar-section {
   display: flex;
   flex-direction: column;
