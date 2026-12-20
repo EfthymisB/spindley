@@ -1,0 +1,45 @@
+.resizable-panel { display: contents; }
+.panel-divider { display: none; }
+@media (min-width: 769px) {
+  .resizable-panel {
+    display: flex;
+    position: relative;
+    flex: none;
+    width: var(--panel-width);
+    max-width: 38vw;
+    min-width: 0;
+  }
+  .panel-right { max-width: 48vw; min-width: 300px; flex-shrink: 1; }
+  .panel-left { min-width: 230px; flex-shrink: 1; }
+  .chat-container > .chat-main { min-width: 360px; }
+  .resizable-panel > :is(.sidebar, .thread-view, .room-sidebar-open) {
+    width: 100%; box-sizing: border-box; min-width: 0;
+  }
+  .panel-divider {
+    display: grid;
+    place-items: center;
+    position: absolute;
+    inset-block: 0;
+    width: 10px;
+    touch-action: none;
+    user-select: none;
+    cursor: col-resize;
+    z-index: 4;
+  }
+  .panel-left .panel-divider { right: -5px; }
+  .panel-right .panel-divider { left: -5px; }
+  .panel-divider::before {
+    content: ''; width: 3px; height: 36px;
+    background: #59627b; border-radius: 3px;
+  }
+  .panel-divider:is(:hover, :focus-visible, :active)::before {
+    background: #aeb6ff; height: 100%;
+  }
+}
+@media (max-width: 1024px) {
+  .chat-container .panel-right { position: fixed; inset: 0 0 0 auto; z-index: 1001; max-width: 85vw; }
+  .chat-container .room-sidebar-open { position: fixed; inset: 0 0 0 auto; width: 100%; z-index: 1001; }
+}
+@media (min-width: 769px) and (max-width: 1024px) {
+  .panel-right .room-sidebar-open { position: static; z-index: auto; }
+}
