@@ -268,6 +268,8 @@ const VoiceCall = forwardRef(({ socket, username, userId }, ref) => {
   }
 
   const acceptCall = async () => {
+    // Stops the ringing on our other devices straight away
+    socket.emit('answer_call', { target_sid: incomingCall.from_sid })
     stopAllSounds()
     clearTimeout(callTimeoutRef.current)
     hasTimedOutRef.current = false

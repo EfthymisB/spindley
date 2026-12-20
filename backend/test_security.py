@@ -116,6 +116,36 @@ async def exercise():
                           json={"new_content":"updated","key_version":key})
             assert await main.join_call("b", {"roomName":"private","userId":1}) is False
             assert not main.active_calls
+            # A direct call rings on every device of the person. The first to answer gets it.
+            def told(event):
+                return {c.kwargs.get("to") or c.kwargs.get("room") for c in emit.await_args_list if c.args[0] == event}
+            assert await connect("b2", tb, 2)
+            async def ring():
+                emit.reset_mock()
+                await main.call_user("a", {"target_username":"bob","signal":"offer"})
+                assert told("incoming_call") == {"b", "b2"}
+            await ring()
+            await main.answer_call("b2", {"target_sid":"a"})
+            assert told("call_ended") == {"b"}
+            for late in (main.accept_call, main.answer_call, main.call_declined, main.call_ended):
+                await late("b", {"target_sid":"a"})
+            await main.call_missed("b", {"from_sid":"a"})
+            assert not told("call_accepted") | told("call_declined") | told("call_missed")
+            await main.accept_call("b2", {"target_sid":"a","signal":"answer"})
+            assert told("call_accepted") == {"a"}
+            await main.call_ended("a", {"target_sid":"b2"})
+            assert told("call_ended") == {"b", "b2"} and not main.direct_calls
+            await ring()
+            await main.call_ended("a", {"target_sid":None})
+            assert told("call_ended") == {"b", "b2"} and not main.direct_calls
+            await ring()
+            await main.call_declined("b", {"target_sid":"a"})
+            assert told("call_ended") == {"b2"} and told("call_declined") == {"a"} and not main.direct_calls
+            await ring()
+            await main.disconnect("b2")
+            assert not told("call_ended") and main.direct_calls == {"a": {"b"}}
+            await main.call_ended("b", {"target_sid":"a"})
+            assert told("call_ended") == {"a"} and not main.direct_calls
             with tempfile.TemporaryDirectory() as folder, patch.object(main, "VOICE_MEMOS_DIR", Path(folder)):
                 files = {"file": ("voice.webm", b"ciphertext", "audio/webm")}
                 await request("POST","upload-voice-memo?room=private",tb,403,files=files)

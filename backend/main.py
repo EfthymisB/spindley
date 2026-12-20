@@ -211,7 +211,7 @@ sio = socketio.AsyncServer(
 active_users: Dict[str, dict] = {}  # sid -> {username, user_id}
 active_calls = {}  # { roomName: { userId: { username, stream_type } } }
 user_last_message_time = {}
-direct_calls = {}  # caller sid -> recipient sid
+direct_calls = {}  # caller sid -> recipient sids: every device while ringing, then the one that answers
 
 
 def authenticated_event(handler):
@@ -3137,10 +3137,13 @@ async def connect(sid, environ, auth):
 @sio.event
 async def disconnect(sid):
     user_data = active_users.get(sid)
-    for caller, recipient in list(direct_calls.items()):
-        if sid in (caller, recipient):
-            direct_calls.pop(caller, None)
-            await sio.emit("call_ended", to=recipient if caller == sid else caller)
+    for caller, recipients in list(direct_calls.items()):
+        if sid == caller:
+            await stop_direct_call(caller, sid)
+        elif sid in recipients:
+            recipients.discard(sid)
+            if not recipients:
+                await stop_direct_call(caller, sid)
     if user_data:
         if user_data["timer"] is not asyncio.current_task():
             user_data["timer"].cancel()
@@ -3903,41 +3906,67 @@ async def typing(sid, data):
 
 
 # WebRTC signaling (keeping existing)
+async def stop_direct_call(caller, by_sid):
+    """End a direct call and tell every device in it except the one that ended it"""
+    for s in {caller, *direct_calls.pop(caller, ())} - {by_sid}:
+        await sio.emit("call_ended", to=s)
+
+
+async def claim_direct_call(caller, sid):
+    """The first device to answer gets the call and the others stop ringing"""
+    others = direct_calls[caller] - {sid}
+    direct_calls[caller] = {sid}
+    for s in others:
+        await sio.emit("call_ended", to=s)
+
+
+def is_called(caller, sid):
+    return isinstance(caller, str) and sid in direct_calls.get(caller, ())
+
+
 @authenticated_event
 async def call_user(sid, data):
     target_username = data.get("target_username")
-    target_sid = None
-    for s, u in active_users.items():
-        if u["username"] == target_username:
-            target_sid = s
-            break
+    target_sids = {s for s, u in active_users.items() if u["username"] == target_username} - {sid}
 
-    if target_sid and target_sid != sid:
-        if any(x in direct_calls or x in direct_calls.values() for x in (sid, target_sid)):
+    if target_sids:
+        if ({sid} | target_sids) & set(direct_calls).union(*direct_calls.values()):
             await sio.emit("call_failed", {"reason": "Busy"}, to=sid)
             return
-        direct_calls[sid] = target_sid
+        direct_calls[sid] = target_sids
         caller = active_users[sid]["username"]
         logger.info(f"📞 {caller} calling {target_username}")
-        await sio.emit(
-            "incoming_call",
-            {
-                "from_sid": sid,
-                "from_username": active_users[sid]["username"],
-                "signal": data.get("signal"),
-            },
-            room=target_sid,
-        )
+        for target_sid in list(target_sids):
+            if not is_called(sid, target_sid):
+                continue  # Already answered elsewhere or cancelled
+            await sio.emit(
+                "incoming_call",
+                {
+                    "from_sid": sid,
+                    "from_username": caller,
+                    "signal": data.get("signal"),
+                },
+                room=target_sid,
+            )
     else:
         logger.warning(f"❌ Cannot call {target_username} - user not online")
         await sio.emit("call_failed", {"reason": "User is not online"}, room=sid)
 
 
 @authenticated_event
+async def answer_call(sid, data):
+    """Sent when someone taps Answer, before the microphone and connection are ready"""
+    caller = data.get("target_sid")
+    if is_called(caller, sid):
+        await claim_direct_call(caller, sid)
+
+
+@authenticated_event
 async def accept_call(sid, data):
     target_sid = data.get("target_sid")
-    if not isinstance(target_sid, str) or direct_calls.get(target_sid) != sid:
+    if not is_called(target_sid, sid):
         return
+    await claim_direct_call(target_sid, sid)
     logger.debug(
         f"📞 Call accepted by {active_users.get(sid, {}).get('username', 'unknown')}"
     )
@@ -3951,9 +3980,10 @@ async def accept_call(sid, data):
 @authenticated_event
 async def call_declined(sid, data):
     target_sid = data.get("target_sid")
-    if not isinstance(target_sid, str) or direct_calls.get(target_sid) != sid:
+    if not is_called(target_sid, sid):
         return
-    direct_calls.pop(target_sid)
+    await claim_direct_call(target_sid, sid)
+    direct_calls.pop(target_sid, None)
     username = active_users[sid]["username"]
     logger.info(f"📞 {username} declined call")
 
@@ -3963,9 +3993,12 @@ async def call_declined(sid, data):
 @authenticated_event
 async def call_missed(sid, data):
     from_sid = data.get("from_sid")
-    if not isinstance(from_sid, str) or direct_calls.get(from_sid) != sid:
+    if not is_called(from_sid, sid):
         return
-    direct_calls.pop(from_sid)
+    await claim_direct_call(from_sid, sid)
+    direct_calls.pop(from_sid, None)
+    if from_sid not in active_users:
+        return
     from_username = active_users[from_sid]["username"]
     to_username = active_users[sid]["username"]
 
@@ -4047,22 +4080,11 @@ async def call_missed(sid, data):
 
 @authenticated_event
 async def call_ended(sid, data):
-    """Notify specific user that call ended"""
-    target_sid = data.get("target_sid") or direct_calls.get(sid)
-
-    if not isinstance(target_sid, str):
-        return
-    if direct_calls.get(sid) == target_sid:
-        direct_calls.pop(sid)
-    elif direct_calls.get(target_sid) == sid:
-        direct_calls.pop(target_sid)
-    else:
-        return
-    if target_sid:
-        logger.info(f"📴 Call ended - notifying {target_sid}")
-        await sio.emit("call_ended", room=target_sid)
-    else:
-        logger.warning("❌ call_ended: No target_sid provided")
+    """End a direct call for everyone in it"""
+    caller = sid if sid in direct_calls else data.get("target_sid")
+    if caller == sid or is_called(caller, sid):
+        logger.info("📴 Call ended")
+        await stop_direct_call(caller, sid)
 
 
 async def announce_call(room_name, user_id, username, action):
