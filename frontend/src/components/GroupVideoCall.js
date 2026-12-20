@@ -1,5 +1,6 @@
 import { getIceServers } from '../services/api'
 import React, { useState, useRef, useEffect } from 'react'
+import { createPortal } from 'react-dom'
 import Peer from 'simple-peer'
 import {
   Camera,
@@ -23,7 +24,8 @@ import {
 
 import './GroupVideoCall.css'
 
-function GroupVideoCall ({ socket, username, userId, roomName }) {
+// Stays mounted on every screen so a call survives navigation. Only the start buttons move into the open room's header.
+function GroupVideoCall ({ socket, username, userId, roomName, rooms, buttonSlot, onStart }) {
   const [inCall, setInCall] = useState(false)
   const [peers, setPeers] = useState({})
   const [audioEnabled, setAudioEnabled] = useState(true)
@@ -53,11 +55,11 @@ function GroupVideoCall ({ socket, username, userId, roomName }) {
 
   // Auto-switch to PiP mode when room changes while in a call
   useEffect(() => {
-    if (inCall && callRoomName && roomName !== callRoomName && !pipMode) {
+    if (inCall && callRoomName && roomName !== callRoomName) {
       console.log('⚠️ Room changed while in call, switching to PiP mode')
       setPipMode(true)
     }
-  }, [roomName, callRoomName, inCall, pipMode])
+  }, [roomName, callRoomName, inCall])
 
   useEffect(() => {
     if (localStreamRef.current && localVideoRef.current) {
@@ -208,6 +210,7 @@ function GroupVideoCall ({ socket, username, userId, roomName }) {
 
   const startCall = async (withVideo = false) => {
     const attempt = ++requestId.current
+    onStart()
     try {
       console.log(
         '🎙️ Starting call, video:',
@@ -470,189 +473,190 @@ function GroupVideoCall ({ socket, username, userId, roomName }) {
     }
   }
 
-  return (
-    <div className='group-video-call'>
-      {!inCall ? (
-        <div className='call-start-section'>
-          {/* Quality Settings */}
-          <div className='quality-settings'>
-            {showSettings && (
-              <div className='quality-dropdown'>
-                {Object.entries(VIDEO_QUALITY_PRESETS).map(([key, preset]) => (
-                  <button
-                    key={key}
-                    className={`quality-option ${
-                      videoQuality === key ? 'active' : ''
-                    }`}
-                    onClick={() => {
-                      setVideoQuality(key)
-                      setShowSettings(false)
-                    }}
-                  >
-                    <div className='quality-option-label'>{preset.label}</div>
-                    {key === detectOptimalQuality() && (
-                      <span className='recommended-badge'>Recommended</span>
-                    )}
-                  </button>
-                ))}
-              </div>
-            )}
-          </div>
-
-          {/* Call Buttons */}
-          <div className='call-start-buttons'>
-            <button
-              onClick={() => startCall(false)}
-              className='audio-call-btn'
-              title={
-                callActive
-                  ? `Join call (${participantCount} in call)`
-                  : 'Start audio call'
-              }
-            >
-              <Headset size={18} />
-            </button>
-            <button
-              onClick={() => startCall(true)}
-              className='video-call-btn'
-              title={
-                callActive
-                  ? `Join with video (${participantCount} in call)`
-                  : 'Start video call'
-              }
-            >
-              <Video size={18} />
-            </button>
-            {/* <button
-              className='settings-toggle'
-              onClick={() => setShowSettings(!showSettings)}
-              title='Video quality settings'
-            >
-              <Settings size={18} />
-            </button> */}
-          </div>
+  if (!inCall) {
+    return buttonSlot && createPortal(
+      <div className='call-start-section'>
+        {/* Quality Settings */}
+        <div className='quality-settings'>
+          {showSettings && (
+            <div className='quality-dropdown'>
+              {Object.entries(VIDEO_QUALITY_PRESETS).map(([key, preset]) => (
+                <button
+                  key={key}
+                  className={`quality-option ${
+                    videoQuality === key ? 'active' : ''
+                  }`}
+                  onClick={() => {
+                    setVideoQuality(key)
+                    setShowSettings(false)
+                  }}
+                >
+                  <div className='quality-option-label'>{preset.label}</div>
+                  {key === detectOptimalQuality() && (
+                    <span className='recommended-badge'>Recommended</span>
+                  )}
+                </button>
+              ))}
+            </div>
+          )}
         </div>
-      ) : (
-        <div
-          ref={pipWindowRef}
-          className={`call-interface ${pipMode ? 'pip-mode' : ''}`}
-          onMouseDown={handleMouseDown}
-          onClick={e => {
-            // On phones the minimized call is a bar that opens when tapped
-            if (
-              pipMode &&
-              window.matchMedia('(max-width: 768px)').matches &&
-              !e.target.closest('button')
-            ) {
-              togglePipMode()
-            }
-          }}
-        >
-          {/* PiP Toggle Button */}
-          <button
-            className='pip-toggle-btn'
-            onClick={togglePipMode}
-            title={pipMode ? 'Expand call' : 'Minimize to corner'}
-          >
-            {pipMode ? <Maximize2 size={20} /> : <Minimize2 size={20} />}
-          </button>
 
-          <div className='video-grid'>
-            {/* Local video */}
-            <div className='video-container local'>
-              {isVideoCall ? (
-                <video ref={localVideoRef} autoPlay muted playsInline />
-              ) : (
-                <div className='audio-only-avatar'>
-                  <div className='avatar-circle'>
-                    {username[0].toUpperCase()}
-                  </div>
-                </div>
-              )}
-              <div className='video-label'>
-                {username} (You)
-                {!videoEnabled && isVideoCall && <CameraOff size={14} />}
-                {!audioEnabled && <MicOff size={14} />}
+        {/* Call Buttons */}
+        <div className='call-start-buttons'>
+          <button
+            onClick={() => startCall(false)}
+            className='audio-call-btn'
+            title={
+              callActive
+                ? `Join call (${participantCount} in call)`
+                : 'Start audio call'
+            }
+          >
+            <Headset size={18} />
+          </button>
+          <button
+            onClick={() => startCall(true)}
+            className='video-call-btn'
+            title={
+              callActive
+                ? `Join with video (${participantCount} in call)`
+                : 'Start video call'
+            }
+          >
+            <Video size={18} />
+          </button>
+          {/* <button
+            className='settings-toggle'
+            onClick={() => setShowSettings(!showSettings)}
+            title='Video quality settings'
+          >
+            <Settings size={18} />
+          </button> */}
+        </div>
+      </div>,
+      buttonSlot
+    )
+  }
+
+  return (
+    <div
+      ref={pipWindowRef}
+      className={`call-interface ${pipMode ? 'pip-mode' : ''}`}
+      onMouseDown={handleMouseDown}
+      onClick={e => {
+        // On phones the minimized call is a bar that opens when tapped
+        if (
+          pipMode &&
+          window.matchMedia('(max-width: 768px)').matches &&
+          !e.target.closest('button')
+        ) {
+          togglePipMode()
+        }
+      }}
+    >
+      {/* PiP Toggle Button */}
+      <button
+        className='pip-toggle-btn'
+        onClick={togglePipMode}
+        title={pipMode ? 'Expand call' : 'Minimize to corner'}
+      >
+        {pipMode ? <Maximize2 size={20} /> : <Minimize2 size={20} />}
+      </button>
+
+      <div className='video-grid'>
+        {/* Local video */}
+        <div className='video-container local'>
+          {isVideoCall ? (
+            <video ref={localVideoRef} autoPlay muted playsInline />
+          ) : (
+            <div className='audio-only-avatar'>
+              <div className='avatar-circle'>
+                {username[0].toUpperCase()}
               </div>
             </div>
-
-            {/* Remote videos */}
-            {Object.entries(peers).map(([peerId, peerData]) => (
-              <RemoteVideo
-                key={peerId}
-                stream={peerData.stream}
-                username={peerData.username}
-              />
-            ))}
+          )}
+          <div className='video-label'>
+            {username} (You)
+            {!videoEnabled && isVideoCall && <CameraOff size={14} />}
+            {!audioEnabled && <MicOff size={14} />}
           </div>
+        </div>
 
-          <div className='call-controls'>
+        {/* Remote videos */}
+        {Object.entries(peers).map(([peerId, peerData]) => (
+          <RemoteVideo
+            key={peerId}
+            stream={peerData.stream}
+            username={peerData.username}
+          />
+        ))}
+      </div>
+
+      <div className='call-controls'>
+        <button
+          onClick={toggleAudio}
+          className={`control-btn ${!audioEnabled ? 'disabled' : ''}`}
+          title={audioEnabled ? 'Mute' : 'Unmute'}
+        >
+          {audioEnabled ? <Mic size={20} /> : <MicOff size={20} />}
+        </button>
+
+        {isVideoCall && (
+          <button
+            onClick={toggleVideo}
+            className={`control-btn ${!videoEnabled ? 'disabled' : ''}`}
+            title={videoEnabled ? 'Stop video' : 'Start video'}
+          >
+            {videoEnabled ? <Camera size={20} /> : <CameraOff size={20} />}
+          </button>
+        )}
+
+        {/* Quality settings during call */}
+        {isVideoCall && (
+          <div className='quality-control-in-call'>
             <button
-              onClick={toggleAudio}
-              className={`control-btn ${!audioEnabled ? 'disabled' : ''}`}
-              title={audioEnabled ? 'Mute' : 'Unmute'}
+              className='control-btn'
+              onClick={() => setShowSettings(!showSettings)}
+              title='Change quality'
             >
-              {audioEnabled ? <Mic size={20} /> : <MicOff size={20} />}
+              <Settings size={20} />
             </button>
-
-            {isVideoCall && (
-              <button
-                onClick={toggleVideo}
-                className={`control-btn ${!videoEnabled ? 'disabled' : ''}`}
-                title={videoEnabled ? 'Stop video' : 'Start video'}
-              >
-                {videoEnabled ? <Camera size={20} /> : <CameraOff size={20} />}
-              </button>
-            )}
-
-            {/* Quality settings during call */}
-            {isVideoCall && (
-              <div className='quality-control-in-call'>
-                <button
-                  className='control-btn'
-                  onClick={() => setShowSettings(!showSettings)}
-                  title='Change quality'
-                >
-                  <Settings size={20} />
-                </button>
-                {showSettings && (
-                  <div className='quality-dropdown-in-call'>
-                    {Object.entries(VIDEO_QUALITY_PRESETS).map(
-                      ([key, preset]) => (
-                        <button
-                          key={key}
-                          className={`quality-option ${
-                            videoQuality === key ? 'active' : ''
-                          }`}
-                          onClick={() => {
-                            changeVideoQuality(key)
-                            setShowSettings(false)
-                          }}
-                        >
-                          {preset.label.split(' - ')[0]}
-                        </button>
-                      )
-                    )}
-                  </div>
+            {showSettings && (
+              <div className='quality-dropdown-in-call'>
+                {Object.entries(VIDEO_QUALITY_PRESETS).map(
+                  ([key, preset]) => (
+                    <button
+                      key={key}
+                      className={`quality-option ${
+                        videoQuality === key ? 'active' : ''
+                      }`}
+                      onClick={() => {
+                        changeVideoQuality(key)
+                        setShowSettings(false)
+                      }}
+                    >
+                      {preset.label.split(' - ')[0]}
+                    </button>
+                  )
                 )}
               </div>
             )}
-
-            <button onClick={() => endCall()} className='end-call-btn'>
-              <PhoneOff size={20} />
-            </button>
           </div>
+        )}
 
-          <div className='call-info'>
-            <Users size={16} />
-            {Object.keys(peers).length + 1} in call
-            {roomName !== callRoomName && <span> • in {callRoomName}</span>}
-            <span className='quality-indicator'>
-              • {VIDEO_QUALITY_PRESETS[videoQuality].label.split(' - ')[0]}
-            </span>
-          </div>
-        </div>
-      )}
+        <button onClick={() => endCall()} className='end-call-btn'>
+          <PhoneOff size={20} />
+        </button>
+      </div>
+
+      <div className='call-info'>
+        <Users size={16} />
+        {Object.keys(peers).length + 1} in call
+        {roomName !== callRoomName && <span> • in {rooms.find(room => room.name === callRoomName)?.display_name || callRoomName}</span>}
+        <span className='quality-indicator'>
+          • {VIDEO_QUALITY_PRESETS[videoQuality].label.split(' - ')[0]}
+        </span>
+      </div>
     </div>
   )
 }
