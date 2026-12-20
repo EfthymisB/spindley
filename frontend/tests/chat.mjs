@@ -294,6 +294,31 @@ try {
     await bar.locator('.call-info').click()
     await alice.waitForFunction(() => document.querySelector('.call-interface').getBoundingClientRect().height === innerHeight)
   }
+  // The call goes on while Alice visits the home screen and comes back.
+  const callState = () => alice.evaluate(() => ({
+    connections: window.connections.length,
+    live: window.tracks.filter(t => t.readyState === 'live').length,
+    played: document.querySelector('.video-container.remote video').currentTime,
+    height: document.querySelector('.call-interface').getBoundingClientRect().height
+  }))
+  const started = await callState()
+  await alice.locator('.pip-toggle-btn').click()
+  await alice.locator('.mobile-menu-btn').click()
+  await alice.getByRole('button', { name: 'Spindley home' }).click()
+  await alice.locator('.welcome-page').waitFor()
+  await alice.locator('.call-info').getByText('in family').waitFor()
+  assert.ok((await alice.locator('.home-menu').boundingBox()).y >= 52)
+  await alice.locator('.call-info').click()
+  await alice.waitForTimeout(500)
+  assert.equal((await callState()).height, 844)
+  await alice.locator('.pip-toggle-btn').click()
+  await alice.locator('.recent-chat').first().click()
+  await alice.locator('.chat-header').waitFor()
+  await alice.waitForTimeout(500)
+  const { connections, live, played } = await callState()
+  assert.deepEqual([connections, live], [started.connections, started.live])
+  assert.ok(live && played > started.played + 1)
+  console.log('Call continued on the home screen')
   for (const page of [bob, alice]) {
     await page.locator('.end-call-btn').click()
     await page.setViewportSize({ width: 1440, height: 960 })

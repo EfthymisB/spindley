@@ -91,6 +91,7 @@ function Chat ({ username, userId, onLogout }) {
   const [currentRoomMuted, setCurrentRoomMuted] = useState(false)
   const [showRoomSettings, setShowRoomSettings] = useState(false)
   const [showRoomActions, setShowRoomActions] = useState(false)
+  const [callButtonSlot, setCallButtonSlot] = useState(null)
   const [toast, setToast] = useState(null)
   const [sidebarOpen, setSidebarOpen] = useState(false)
   const [touchStart, setTouchStart] = useState(null)
@@ -1917,13 +1918,8 @@ function Chat ({ username, userId, onLogout }) {
                     onClick={event => {
                       if (event.target.closest('button')) setShowRoomActions(false)
                     }}>
-                      {currentRoom !== 'general' && socket && (
-                        <GroupVideoCall
-                          socket={socket}
-                          username={username}
-                          userId={userId}
-                          roomName={currentRoom}
-                        />
+                      {currentRoom !== 'general' && (
+                        <div ref={setCallButtonSlot} className='group-video-call' />
                       )}
                       <button
                         onClick={handleToggleMute}
@@ -2021,6 +2017,17 @@ function Chat ({ username, userId, onLogout }) {
               onMessageSent={handleMessageSent}
             />
           </>
+        )}
+        {socket && (
+          <GroupVideoCall
+            socket={socket}
+            username={username}
+            userId={userId}
+            roomName={currentRoom}
+            rooms={rooms}
+            buttonSlot={callButtonSlot}
+            onStart={() => setShowRoomActions(false)}
+          />
         )}
       </div>
       {currentRoom && currentRoomData && showRoomSettings && (

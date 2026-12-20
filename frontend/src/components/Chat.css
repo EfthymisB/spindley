@@ -913,9 +913,6 @@
     z-index: var(--z-dropdown);
   }
   .chat-header-expand-actions-btn + .chat-header-actions.expanded { display: flex; }
-  /* Keep a running call mounted and visible when the toolbar closes. */
-  .chat-header-actions:not(.expanded):has(.call-interface) { display: contents; }
-  .chat-header-actions:not(.expanded):has(.call-interface) > button { display: none; }
 }
 
 .message-count-container {

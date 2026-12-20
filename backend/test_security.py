@@ -204,7 +204,7 @@ def run(check=exercise):
                         stdout=subprocess.DEVNULL, check=True)
         pw.unlink()
         subprocess.run(["pg_ctl","-D",data,"-l",str(root/"db.log"),"-o",
-                        f"-h 127.0.0.1 -p {port}","-w","start"],check=True)
+                        f"-h 127.0.0.1 -p {port} -c unix_socket_directories=","-w","start"],check=True)
         try:
             with patch.dict(os.environ, dict(
                 DATABASE_URL=f"postgresql+asyncpg://tester:{password}@127.0.0.1:{port}/postgres",
