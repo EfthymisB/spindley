@@ -211,6 +211,8 @@ sio = socketio.AsyncServer(
 active_users: Dict[str, dict] = {}  # sid -> {username, user_id}
 active_calls = {}  # { roomName: { userId: { username, stream_type } } }
 user_last_message_time = {}
+call_started = {}  # roomName -> time.monotonic()
+direct_answered = {}  # caller sid -> time.monotonic()
 direct_calls = {}  # caller sid -> recipient sids: every device while ringing, then the one that answers
 
 
@@ -1088,28 +1090,19 @@ async def get_rooms(
 
     room_data = []
     for room, room_member in user_rooms:
-        # Get unread count
-        if room_member.last_read_message_id:
-            unread_result = await session.execute(
-                select(func.count(Message.id)).where(
-                    and_(
-                        Message.room == room.name,
-                        Message.id > room_member.last_read_message_id,
-                        Message.sender_id != current_user.id,
-                    )
-                )
+        # Key rotations and calls that came and went are not something to read
+        unread_count = await session.scalar(
+            select(func.count(Message.id)).where(
+                Message.room == room.name,
+                Message.id > (room_member.last_read_message_id or 0),
+                Message.sender_id != current_user.id,
+                or_(
+                    Message.message_type.is_(None),
+                    Message.message_type.not_like("system.%"),
+                    Message.message_type == "system.missed_call",
+                ),
             )
-        else:
-            unread_result = await session.execute(
-                select(func.count(Message.id)).where(
-                    and_(
-                        Message.room == room.name,
-                        Message.sender_id != current_user.id,
-                    )
-                )
-            )
-
-        unread_count = unread_result.scalar() or 0
+        )
 
         # Get last message preview
         last_message_result = await session.execute(
@@ -1161,6 +1154,7 @@ async def get_rooms(
                 "display_name": display_name,
                 "room_type": room.room_type,
                 "unread_count": unread_count,
+                "call": call_info(room.name),
                 "member_count": len(room.members),
                 "members": [
                     {
@@ -1782,6 +1776,7 @@ async def delete_room(
 
     await sio.emit("call_revoked", room=f"call_{room_name}")
     active_calls.pop(room_name, None)
+    call_started.pop(room_name, None)
     await sio.close_room(f"call_{room_name}")
     # Notify all members that room was deleted
     await emit_users({m.user_id for m in members},
@@ -2651,7 +2646,7 @@ async def mark_messages_as_read(
     if len(rooms) != len(ids) or len(set(rooms)) != 1:
         raise HTTPException(403, "Invalid room messages")
     room_name = rooms[0]
-    await require_member(session, room_name, current_user.id)
+    room_id = await require_member(session, room_name, current_user.id)
     data.message_ids = list(ids)
     # Build values for upsert
     now = datetime.now(timezone.utc)
@@ -2677,6 +2672,16 @@ async def mark_messages_as_read(
     )
 
     await session.execute(stmt)
+    # The unread count in the room list starts after this message
+    await session.execute(
+        update(RoomMember)
+        .where(
+            RoomMember.room_id == room_id,
+            RoomMember.user_id == current_user.id,
+            func.coalesce(RoomMember.last_read_message_id, 0) < max(ids),
+        )
+        .values(last_read_message_id=max(ids))
+    )
     await session.commit()
 
     # Deliver read receipts within the authorized room only.
@@ -3140,10 +3145,10 @@ async def disconnect(sid):
     for caller, recipients in list(direct_calls.items()):
         if sid == caller:
             await stop_direct_call(caller, sid)
-        elif sid in recipients:
+        elif recipients == {sid}:
+            await stop_direct_call(caller, sid)
+        else:
             recipients.discard(sid)
-            if not recipients:
-                await stop_direct_call(caller, sid)
     if user_data:
         if user_data["timer"] is not asyncio.current_task():
             user_data["timer"].cancel()
@@ -3908,8 +3913,13 @@ async def typing(sid, data):
 # WebRTC signaling (keeping existing)
 async def stop_direct_call(caller, by_sid):
     """End a direct call and tell every device in it except the one that ended it"""
-    for s in {caller, *direct_calls.pop(caller, ())} - {by_sid}:
+    recipients = direct_calls.pop(caller, set())
+    started = direct_answered.pop(caller, None)
+    users = [active_users.get(s) for s in (caller, *recipients)]
+    for s in {caller, *recipients} - {by_sid}:
         await sio.emit("call_ended", to=s)
+    if started and all(users):
+        await announce_direct_call(*users, f"Voice call ended · {call_duration(started)}", "system.call_ended")
 
 
 async def claim_direct_call(caller, sid):
@@ -3934,6 +3944,7 @@ async def call_user(sid, data):
             await sio.emit("call_failed", {"reason": "Busy"}, to=sid)
             return
         direct_calls[sid] = target_sids
+        direct_answered.pop(sid, None)
         caller = active_users[sid]["username"]
         logger.info(f"📞 {caller} calling {target_username}")
         for target_sid in list(target_sids):
@@ -3966,6 +3977,7 @@ async def accept_call(sid, data):
     target_sid = data.get("target_sid")
     if not is_called(target_sid, sid):
         return
+    direct_answered.setdefault(target_sid, time.monotonic())
     await claim_direct_call(target_sid, sid)
     logger.debug(
         f"📞 Call accepted by {active_users.get(sid, {}).get('username', 'unknown')}"
@@ -3975,6 +3987,16 @@ async def accept_call(sid, data):
         {"signal": data.get("signal"), "from_sid": sid},
         room=target_sid,
     )
+
+
+@authenticated_event
+async def direct_signal(sid, data):
+    """Pass on connection details found after the call or the answer was sent"""
+    caller = sid if sid in direct_calls else data.get("target_sid")
+    if caller != sid and not is_called(caller, sid):
+        return
+    for s in list(direct_calls[sid]) if caller == sid else [caller]:
+        await sio.emit("direct_signal", {"from_sid": sid, "signal": data.get("signal")}, to=s)
 
 
 @authenticated_event
@@ -3997,85 +4019,13 @@ async def call_missed(sid, data):
         return
     await claim_direct_call(from_sid, sid)
     direct_calls.pop(from_sid, None)
-    if from_sid not in active_users:
+    caller, recipient = active_users.get(from_sid), active_users[sid]
+    if not caller:
         return
-    from_username = active_users[from_sid]["username"]
-    to_username = active_users[sid]["username"]
-
-    if from_sid:
-        await sio.emit("call_missed", {"username": to_username}, room=from_sid)
-
-    from database import async_session_maker
-
-    async with async_session_maker() as session:
-        from_user_result = await session.execute(
-            select(User).where(User.username == from_username)
-        )
-        to_user_result = await session.execute(
-            select(User).where(User.username == to_username)
-        )
-
-        from_user = from_user_result.scalar_one_or_none()
-        to_user = to_user_result.scalar_one_or_none()
-
-        if not from_user or not to_user:
-            return
-
-        dm_name = f"dm_{min(from_user.id, to_user.id)}_{max(from_user.id, to_user.id)}"
-        room_result = await session.execute(
-            select(Room).options(selectinload(Room.members)).where(Room.name == dm_name)
-        )
-        room = room_result.scalar_one_or_none()
-
-        if room and (room.room_type != "dm" or {m.user_id for m in room.members} != {from_user.id, to_user.id}):
-            return
-        if not room:
-            # Create DM room if doesn't exist
-            room = Room(name=dm_name, room_type="dm", created_by=from_user.id)
-            session.add(room)
-            await session.flush()
-
-            session.add(RoomMember(room_id=room.id, user_id=from_user.id))
-            session.add(RoomMember(room_id=room.id, user_id=to_user.id))
-            await session.commit()
-            await session.refresh(room, ["members"])
-
-        # Create missed call message
-        missed_call_msg = Message(
-            content=f"📞 Missed call from {from_username}",
-            sender_id=from_user.id,
-            room=dm_name,
-            message_type="system.missed_call",
-        )
-        session.add(missed_call_msg)
-        await session.commit()
-        await session.refresh(missed_call_msg)
-        await session.refresh(missed_call_msg, ["sender"])
-
-        # Update room's last message
-        room.last_message_id = missed_call_msg.id
-        await session.commit()
-
-        # Broadcast the missed call message
-        await emit_room(dm_name,
-            "new_message",
-            {
-                "id": missed_call_msg.id,
-                "username": from_username,
-                "sender_username": from_username,
-                "content": missed_call_msg.content,
-                "timestamp": missed_call_msg.timestamp.isoformat(),
-                "sender_id": from_user.id,
-                "room": {
-                    "name": room.name,
-                    "display_name": room.display_name or room.name,
-                    "room_type": room.room_type,
-                    "avatar_url": room.avatar_url,
-                    "member_user_ids": [member.user_id for member in room.members],
-                },
-                "message_type": "system.missed_call",
-            },
-        )
+    await sio.emit("call_missed", {"username": recipient["username"]}, room=from_sid)
+    await announce_direct_call(
+        caller, recipient, f"📞 Missed call from {caller['username']}", "system.missed_call"
+    )
 
 
 @authenticated_event
@@ -4087,46 +4037,93 @@ async def call_ended(sid, data):
         await stop_direct_call(caller, sid)
 
 
-async def announce_call(room_name, user_id, username, action):
-    """Tell the room about a call with a system message"""
+def call_duration(started):
+    minutes, seconds = divmod(int(time.monotonic() - started), 60)
+    hours, minutes = divmod(minutes, 60)
+    return f"{hours}:{minutes:02}:{seconds:02}" if hours else f"{minutes}:{seconds:02}"
+
+
+def call_info(room_name):
+    """Who is in the room call and for how long it has been going"""
+    if not active_calls.get(room_name):
+        return None
+    return {
+        "user_ids": list(active_calls[room_name]),
+        "seconds": int(time.monotonic() - call_started[room_name]),
+    }
+
+
+async def direct_room_name(user_id, other_id):
+    """Name of the direct message room of two people, created when missing"""
+    name = f"dm_{min(user_id, other_id)}_{max(user_id, other_id)}"
     async with async_session_maker() as session:
         room = await session.scalar(
-            select(Room).options(selectinload(Room.members)).where(Room.name == room_name)
+            select(Room).options(selectinload(Room.members)).where(Room.name == name)
         )
-        message = Message(
-            content=f"{username} {action}",
-            sender_id=user_id,
-            room=room_name,
-            message_type="system.call_joined",
-        )
-        session.add(message)
-        await session.flush()
-        room.last_message_id = message.id
-        payload = {
-            "id": message.id,
-            "username": username,
-            "sender_username": username,
-            "content": message.content,
-            "timestamp": message.timestamp.isoformat(),
-            "sender_id": user_id,
-            "room": {
-                "name": room.name,
-                "display_name": room.display_name or room.name,
-                "room_type": room.room_type,
-                "avatar_url": room.avatar_url,
-                "member_user_ids": [member.user_id for member in room.members],
-            },
-            "message_type": message.message_type,
-        }
-        await session.commit()
-    await emit_room(room_name, "new_message", payload)
+        if not room:
+            room = Room(name=name, room_type="dm", created_by=user_id)
+            session.add(room)
+            await session.flush()
+            session.add_all(RoomMember(room_id=room.id, user_id=i) for i in {user_id, other_id})
+            await session.commit()
+        elif room.room_type != "dm" or {m.user_id for m in room.members} != {user_id, other_id}:
+            return None
+    return name
+
+
+async def announce_direct_call(caller, recipient, content, message_type):
+    try:
+        room_name = await direct_room_name(caller["user_id"], recipient["user_id"])
+    except Exception:
+        logger.exception("❌ Failed to open the direct message room")
+        return
+    if room_name:
+        await announce_call(room_name, caller, content, message_type)
+
+
+async def announce_call(room_name, user, content, message_type):
+    """Tell the room about a call with a system message. Calls work without it, so it never raises."""
+    try:
+        async with async_session_maker() as session:
+            room = await session.scalar(
+                select(Room).options(selectinload(Room.members)).where(Room.name == room_name)
+            )
+            message = Message(
+                content=content,
+                sender_id=user["user_id"],
+                room=room_name,
+                message_type=message_type,
+            )
+            session.add(message)
+            await session.flush()
+            room.last_message_id = message.id
+            payload = {
+                "id": message.id,
+                "username": user["username"],
+                "sender_username": user["username"],
+                "content": message.content,
+                "timestamp": message.timestamp.isoformat(),
+                "sender_id": user["user_id"],
+                "room": {
+                    "name": room.name,
+                    "display_name": room.display_name or room.name,
+                    "room_type": room.room_type,
+                    "avatar_url": room.avatar_url,
+                    "member_user_ids": [member.user_id for member in room.members],
+                },
+                "message_type": message.message_type,
+            }
+            await session.commit()
+        await emit_room(room_name, "new_message", payload)
+    except Exception:
+        logger.exception("❌ Failed to announce call")
 
 
 @authenticated_event
 async def join_call(sid, data):
     room_name = data.get("roomName")
-    username = active_users[sid]["username"]
-    user_id = active_users[sid]["user_id"]
+    user = active_users[sid]
+    username, user_id = user["username"], user["user_id"]
     async with async_session_maker() as db:
         await require_member(db, room_name, user_id)
     if any(user_id in users for users in active_calls.values()):
@@ -4137,6 +4134,7 @@ async def join_call(sid, data):
 
     if room_name not in active_calls:
         active_calls[room_name] = {}
+        call_started[room_name] = time.monotonic()
 
     active_calls[room_name][user_id] = {
         "username": username,
@@ -4157,14 +4155,7 @@ async def join_call(sid, data):
     )
 
     # Broadcast call status to room (for "Join" button)
-    await emit_room(room_name,
-        "call_status",
-        {
-            "roomName": room_name,
-            "active": True,
-            "participantCount": len(active_calls[room_name]),
-        },
-    )
+    await emit_room(room_name, "call_status", {"roomName": room_name, "call": call_info(room_name)})
 
     logger.info(
         f"✅ {username} joined call ({participants} participants)"
@@ -4173,11 +4164,7 @@ async def join_call(sid, data):
     action = "joined the call"
     if participants == 1:
         action = "started a video call" if is_video else "started a voice call"
-    try:
-        await announce_call(room_name, user_id, username, action)
-    except Exception:
-        # The call itself works without the message
-        logger.exception("❌ Failed to announce call")
+    await announce_call(room_name, user, f"{username} {action}", "system.call_joined")
 
     return True
 
@@ -4223,7 +4210,8 @@ async def leave_call(sid, data):
     logger.info(f"📴 User {user_id} leaving call in {room_name}")
 
     if room_name in active_calls and user_id in active_calls[room_name]:
-        username = active_calls[room_name][user_id]["username"]
+        user = active_users[sid]
+        username = user["username"]
         del active_calls[room_name][user_id]
 
         # Notify others
@@ -4236,22 +4224,13 @@ async def leave_call(sid, data):
         await sio.leave_room(sid, f"call_{room_name}")
 
         # Update call status
-        if active_calls[room_name]:
-            await emit_room(room_name,
-                "call_status",
-                {
-                    "roomName": room_name,
-                    "active": True,
-                    "participantCount": len(active_calls[room_name]),
-                },
-            )
-        else:
-            # No one left, call ended
+        ended = active_calls.get(room_name) == {}
+        if ended:
             del active_calls[room_name]
-            await emit_room(room_name,
-                "call_status",
-                {"roomName": room_name, "active": False, "participantCount": 0},
-            )
+            duration = call_duration(call_started.pop(room_name))
+        await emit_room(room_name, "call_status", {"roomName": room_name, "call": call_info(room_name)})
+        if ended:
+            await announce_call(room_name, user, f"Call ended · {duration}", "system.call_ended")
 
         logger.info(f"✅ {username} left call")
 

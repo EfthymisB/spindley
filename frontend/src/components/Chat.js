@@ -16,6 +16,9 @@ import {
   Hash,
   LogOut,
   Menu,
+  Headset,
+  Phone,
+  PhoneCall,
   PhoneOutgoing,
   Search,
   Settings,
@@ -27,7 +30,8 @@ import {
   Ellipsis,
   MessageSquareLock,
   PanelRightOpen,
-  PanelRightClose
+  PanelRightClose,
+  Video
 } from 'lucide-react'
 
 import {
@@ -54,6 +58,7 @@ import ChatMessages from './ChatMessages'
 import cryptoService from '../services/crypto'
 import E2EESetupModal from './E2EESetupModal'
 import GroupVideoCall from './GroupVideoCall'
+import CallTimer from './CallTimer'
 import KeyBackup from './KeyBackup'
 import KeyWarning from './KeyWarning'
 import Roadmap from './Roadmap'
@@ -69,6 +74,9 @@ import ThreadView from './ThreadView'
 import { getSocketUrl } from '../config'
 
 const MESSAGES_CHUNK_SIZE = 50
+
+// The server sends how long a call has been going, as device clocks differ
+const withStart = call => call && { ...call, since: Date.now() - call.seconds * 1000 }
 
 function Chat ({ username, userId, onLogout }) {
   console.debug('🔴 Chat component rendered')
@@ -92,6 +100,8 @@ function Chat ({ username, userId, onLogout }) {
   const [showRoomSettings, setShowRoomSettings] = useState(false)
   const [showRoomActions, setShowRoomActions] = useState(false)
   const [callButtonSlot, setCallButtonSlot] = useState(null)
+  const [directCallWith, setDirectCallWith] = useState(null)
+  const groupCallRef = useRef(null)
   const [toast, setToast] = useState(null)
   const [sidebarOpen, setSidebarOpen] = useState(false)
   const [touchStart, setTouchStart] = useState(null)
@@ -733,6 +743,8 @@ function Chat ({ username, userId, onLogout }) {
       }
 
       console.debug('📨 New message')
+      // No message sound for hanging up
+      const silent = data.sender_id === userId || data.message_type === 'system.call_ended'
       if (data.room.name === currentRoom) {
         // Skip thread messages from main chat - they should only appear in ThreadView
         // But don't return early, we still need to handle other side effects
@@ -792,7 +804,7 @@ function Chat ({ username, userId, onLogout }) {
 
           const isMentioned = data.mentioned_user_ids?.includes(userId)
 
-          if (data.sender_id !== userId && !document.hasFocus()) {
+          if (!silent && !document.hasFocus()) {
             if (isMentioned || !currentRoomMuted) {
               playNotificationSound()
             }
@@ -800,7 +812,7 @@ function Chat ({ username, userId, onLogout }) {
         } // End of !data.thread_id check
       } else {
         // Message in a different room
-        if (data.sender_id !== userId) {
+        if (!silent) {
           const isMentioned = data.mentioned_user_ids?.includes(userId)
 
           // Get the mute status of the room where the message was sent
@@ -1336,6 +1348,21 @@ function Chat ({ username, userId, onLogout }) {
     }
   }, [socket, currentRoom])
 
+  useEffect(() => {
+    if (!socket) return
+    const updateCall = ({ roomName, call }) =>
+      setRooms(prev =>
+        prev.map(room =>
+          room.name === roomName ? { ...room, call: withStart(call) } : room
+        )
+      )
+    socket.on('call_status', updateCall)
+    return () => socket.off('call_status', updateCall)
+  }, [socket])
+
+  const roomWithCall = rooms.find(room => room.name === currentRoom && room.call)
+  const inRoomCall = rooms.some(room => room.call?.user_ids.includes(userId))
+
   // Filter rooms based on search
   const filteredRooms = rooms.filter(room => {
     const displayName = (room.display_name || room.name).toLowerCase()
@@ -1715,7 +1742,9 @@ function Chat ({ username, userId, onLogout }) {
                 handleRoomChangeMobile(room)
               }}
               userId={userId}
-              onRoomsLoaded={setRooms}
+              onRoomsLoaded={loaded =>
+                setRooms(loaded.map(room => ({ ...room, call: withStart(room.call) })))
+              }
               searching={Boolean(roomSearch.trim())}
               rooms={filteredRooms}
               users={allUsers}
@@ -1783,14 +1812,25 @@ function Chat ({ username, userId, onLogout }) {
 
                       {user.is_online ? (
                         <button
-                          className='user-call-icon'
+                          className={`user-call-icon ${directCallWith === user.username ? 'in-call' : ''}`}
                           onClick={e => {
                             e.stopPropagation()
                             handleCallUser(user.username)
                           }}
-                          title={`Call ${user.username}`}
+                          disabled={Boolean(directCallWith) || inRoomCall}
+                          title={
+                            directCallWith === user.username
+                              ? `In a call with ${user.username}`
+                              : directCallWith || inRoomCall
+                              ? 'You are already in a call'
+                              : `Call ${user.username}`
+                          }
                         >
-                          <PhoneOutgoing size={16} />
+                          {directCallWith === user.username ? (
+                            <PhoneCall size={16} />
+                          ) : (
+                            <PhoneOutgoing size={16} />
+                          )}
                         </button>
                       ) : user.last_login ? (
                         <time className='user-last-seen' dateTime={user.last_login}
@@ -1963,6 +2003,36 @@ function Chat ({ username, userId, onLogout }) {
               </div>
             </div>
 
+            {roomWithCall && !roomWithCall.call.user_ids.includes(userId) && (
+              <div className='call-banner'>
+                <Phone size={18} />
+                <p>
+                  <span role='status'>
+                    {roomWithCall.members
+                      .filter(member => roomWithCall.call.user_ids.includes(member.id))
+                      .map(member => member.username)
+                      .join(', ')}{' '}
+                    in a call
+                  </span>{' '}
+                  · <CallTimer since={roomWithCall.call.since} />
+                </p>
+                <button
+                  onClick={() => groupCallRef.current.startCall(false)}
+                  disabled={Boolean(directCallWith) || inRoomCall}
+                  title={directCallWith || inRoomCall ? 'You are already in a call' : 'Join by voice'}
+                >
+                  <Headset size={18} /> Join
+                </button>
+                <button
+                  onClick={() => groupCallRef.current.startCall(true)}
+                  disabled={Boolean(directCallWith) || inRoomCall}
+                  title={directCallWith || inRoomCall ? 'You are already in a call' : 'Join with video'}
+                >
+                  <Video size={18} /> Join
+                </button>
+              </div>
+            )}
+
             <ChatMessages
               messages={messages}
               loadingOlder={loadingOlder}
@@ -2008,6 +2078,8 @@ function Chat ({ username, userId, onLogout }) {
             rooms={rooms}
             buttonSlot={callButtonSlot}
             onStart={() => setShowRoomActions(false)}
+            busy={Boolean(directCallWith) || inRoomCall}
+            ref={groupCallRef}
           />
         )}
       </div>
@@ -2083,7 +2155,7 @@ function Chat ({ username, userId, onLogout }) {
         <VoiceCall
           socket={socket}
           username={username}
-          userId={userId}
+          onPeerChange={setDirectCallWith}
           ref={voiceCallRef}
         />
       )}

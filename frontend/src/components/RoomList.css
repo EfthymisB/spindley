@@ -71,6 +71,19 @@
   padding: 0;
 }
 
+.room-call {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  flex-shrink: 0;
+  margin-left: auto;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: var(--voice-green);
+  color: white;
+  font-size: var(--font-size-xs);
+}
+
 .room-timestamp {
   flex-shrink: 0;
   font-size: var(--font-size-xs);

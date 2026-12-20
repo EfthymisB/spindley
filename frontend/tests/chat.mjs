@@ -5,7 +5,7 @@ import assert from 'node:assert/strict'
 const origin = process.argv[2]
 assert.match(origin, /^http:\/\/127\.0\.0\.1:\d+$/)
 const browser = await chromium.launch({ channel: process.env.CHAT_BROWSER || 'msedge', headless: true,
-  args: ['--use-fake-ui-for-media-stream', '--use-fake-device-for-media-stream'] })
+  args: ['--use-fake-ui-for-media-stream', '--use-fake-device-for-media-stream=device-count=3'] })
 const password = randomUUID()
 const errors = []
 async function open () {
@@ -20,6 +20,8 @@ async function open () {
     window.RTCPeerConnection = class extends window.RTCPeerConnection {
       constructor (options) {
         if (Boolean(options.iceServers?.length) !== relay) throw new Error('Unexpected ICE services')
+        // Like a phone on a network where finding every route takes long
+        if (window.slowNetwork) options.iceServers = [...options.iceServers, { urls: 'stun:192.0.2.1:3478' }]
         super(relay ? { ...options, iceTransportPolicy: 'relay' } : options)
         window.connections.push(this)
       }
@@ -74,7 +76,7 @@ async function register (name) {
 }
 
 async function enter (page) {
-  await page.locator('.room-item').first().click()
+  await page.locator('.room-item').filter({ hasText: 'family' }).click()
   await page.locator('textarea:visible').first().waitFor()
 }
 try {
@@ -258,6 +260,13 @@ try {
     await page.locator('.message-content').getByText(sameAccount).first().waitFor()
   }
   console.log('Message readable at once on all devices of the sender')
+  // Alice has the chat open, so nothing in it counts as unread.
+  const unread = page => page.evaluate(async () =>
+    (await (await fetch('/api/rooms', { headers: { 'X-Chat-Request': '1' } })).json()).rooms[0].unread_count)
+  for (let i = 0; i < 20 && await unread(alice); i++) await alice.waitForTimeout(250)
+  assert.equal(await unread(alice), 0)
+  await alice.locator('.room-item .unread-badge').waitFor({ state: 'detached' })
+  console.log('Messages read in an open chat are not counted as unread')
   await alice.getByLabel('Message options').click()
   await alice.locator('.voice-memo-button').click()
   await alice.waitForTimeout(1200)
@@ -365,13 +374,25 @@ try {
   await alice.locator('.mobile-menu-btn').click()
   await alice.locator('.sidebar-tabs').getByText('People').click()
   await alice.getByLabel('Search people').fill('')
+  for (const page of [alice, bob]) await page.evaluate(() => { window.slowNetwork = true })
+  let clock = Date.now()
   await alice.getByTitle('Call bob').click()
   for (const page of [bob, device]) await page.getByText('alice is calling').waitFor()
+  assert.ok(Date.now() - clock < 2500, 'Slow to ring: ' + (Date.now() - clock))
   const answer = await bob.getByTitle('Answer').boundingBox()
   assert.ok(answer.x >= 0 && answer.x + answer.width <= 390 && answer.y >= 0 && answer.y < 300)
+  clock = Date.now()
   await bob.getByTitle('Answer').click()
   await device.getByText('alice is calling').waitFor({ state: 'detached' })
-  for (const page of [alice, bob]) await page.locator('.active-call').getByText('In call').waitFor()
+  await alice.locator('.active-call').getByText(/0:0\d · bob/).waitFor()
+  await bob.locator('.active-call').getByText(/0:0\d · alice/).waitFor()
+  assert.ok(Date.now() - clock < 2500, 'Slow to answer: ' + (Date.now() - clock))
+  // Nobody can start another call now.
+  assert.ok(await alice.getByTitle('In a call with bob').isDisabled())
+  for (const page of [alice, bob]) {
+    for (const button of ['.audio-call-btn', '.video-call-btn']) assert.ok(await page.locator(button).isDisabled())
+    await page.evaluate(() => { window.slowNetwork = false })
+  }
   assert.equal((await bob.locator('.active-call').boundingBox()).height, 52)
   assert.ok((await bob.locator('.chat-header').boundingBox()).y >= 52)
   await alice.getByTitle('Hang up').click()
@@ -380,7 +401,8 @@ try {
   await alice.getByTitle('Call bob').click()
   await device.getByTitle('Answer').click()
   await bob.getByText('alice is calling').waitFor({ state: 'detached' })
-  for (const page of [alice, device]) await page.locator('.active-call').getByText('In call').waitFor()
+  await alice.locator('.active-call').getByText(/0:0\d · bob/).waitFor()
+  await device.locator('.active-call').getByText(/0:0\d · alice/).waitFor()
   await device.getByTitle('Hang up').click()
   await alice.locator('.active-call').waitFor({ state: 'detached' })
   await alice.getByTitle('Call bob').click()
@@ -391,11 +413,28 @@ try {
   await alice.getByRole('button', { name: 'Close navigation' }).click()
   for (const page of [alice, bob]) await page.setViewportSize({ width: 1440, height: 960 })
   console.log('Direct call rang on both devices and was answered on each')
-  for (const page of [alice, bob]) {
-    assert.ok(await page.locator('.chat-header-expand-actions-btn').isHidden())
-    await page.locator('.video-call-btn').click()
-    await page.locator('.end-call-btn').waitFor()
-  }
+  // The end of a direct call shows in the chat of the two. A room call shows to everyone in the room.
+  await alice.locator('.room-item').filter({ hasText: 'bob' }).click()
+  await alice.locator('.system-message-content').getByText(/^Voice call ended · 0:\d\d$/).first().waitFor()
+  await alice.locator('.room-item').filter({ hasText: 'family' }).click()
+  await alice.locator('.system-message-content').getByText(/^Call ended · 0:\d\d$/).first().waitFor()
+  assert.equal(await bob.locator('.call-banner').count(), 0)
+  assert.ok(await alice.locator('.chat-header-expand-actions-btn').isHidden())
+  await alice.locator('.video-call-btn').click()
+  await alice.locator('.call-info').getByText(/1 in call · 0:0\d/).waitFor()
+  await bob.locator('.room-item').filter({ hasText: 'family' }).locator('.room-call').waitFor()
+  await bob.locator('.call-banner').getByText(/alice in a call · 0:\d\d/).waitFor()
+  await bob.reload()
+  await bob.locator('.room-item').filter({ hasText: 'family' }).click()
+  await bob.locator('.call-banner').getByTitle('Join with video').click()
+  await bob.locator('.end-call-btn').waitFor()
+  await bob.locator('.call-banner').waitFor({ state: 'detached' })
+  await device.locator('.sidebar-tabs').getByText('People').click()
+  assert.ok(await device.locator('.user-call-icon').isDisabled())
+  await device.locator('.sidebar-tabs').getByText('Rooms').click()
+  // Calls that came and went do not count as unread.
+  assert.equal(await bob.locator('.room-item .unread-badge').count(), 0)
+  console.log('Running call shown in the room and joined from there')
   await alice.locator('.video-container.remote:not(.loading)').waitFor()
   const inspect = () => alice.evaluate(async () => {
     const pc = window.connections.at(-1)
@@ -410,6 +449,41 @@ try {
   for (let i = 0; i < 30 && !(call = await inspect()); i++) await alice.waitForTimeout(500)
   assert.deepEqual(call, { relayed: Boolean(process.env.TURN_URL), limited: true })
   console.log('Synthetic video call connected', process.env.TURN_URL ? 'through the relay' : 'directly')
+  // Another microphone and camera, keeping the microphone muted.
+  const label = kind => alice.evaluate(kind => {
+    const { track } = window.connections.at(-1).getSenders().find(s => s.track?.kind === kind)
+    return [track.label, track.enabled, track.readyState].join()
+  }, kind)
+  await alice.getByTitle('Mute', { exact: true }).click()
+  await alice.getByTitle('Choose microphone').click()
+  await alice.locator('.call-menu').getByText('Fake Audio Input 2').click()
+  await alice.locator('.call-menu').waitFor({ state: 'detached' })
+  await alice.waitForFunction(() => !document.querySelector('.device-menu-btn').disabled)
+  assert.equal(await label('audio'), 'Fake Audio Input 2,false,live')
+  await alice.waitForTimeout(1500)
+  assert.equal(await bob.locator('.video-container.remote.speaking').count(), 0)
+  await alice.getByTitle('Unmute').click()
+  await speaks(alice, 'local')
+  await speaks(bob, 'remote')
+  // Edge's fake_device_1 never sends any video, so use the one after it.
+  await alice.getByTitle('Choose camera').click()
+  await alice.locator('.call-menu').getByText('fake_device_2').click()
+  await alice.waitForFunction(() => !document.querySelector('.device-menu-btn').disabled)
+  assert.equal(await label('video'), 'fake_device_2,true,live')
+  const frames = () => bob.evaluate(() => document.querySelector('.video-container.remote video').getVideoPlaybackQuality().totalVideoFrames)
+  const seen = await frames()
+  await bob.waitForTimeout(1500)
+  assert.ok(await frames() > seen)
+  await alice.getByTitle('Choose microphone').click()
+  assert.equal(await alice.locator('.call-menu .active').textContent(), 'Fake Audio Input 2')
+  console.log('Microphone and camera switched during the call')
+  // Hanging up with a menu open leaves nothing behind.
+  await alice.locator('.end-call-btn').click()
+  await alice.locator('.chat-header .audio-call-btn').waitFor()
+  assert.equal(await alice.locator('.call-menu, .quality-option').count(), 0)
+  await alice.locator('.call-banner').getByTitle('Join with video').click()
+  await alice.locator('.video-container.remote:not(.loading)').waitFor()
+  assert.equal(await label('audio'), 'Fake Audio Input 2,true,live')
   const popup = alice.locator('.call-interface')
   for (let i = 0; i < 2; i++) {
     await alice.locator('.pip-toggle-btn').click()
@@ -434,7 +508,7 @@ try {
   assert.equal(removed, 200)
   await rotated
   for (const page of [bob, device]) {
-    await page.locator('.room-item').first().waitFor({ state: 'detached' })
+    await page.locator('.room-item').filter({ hasText: 'family' }).waitFor({ state: 'detached' })
     assert.equal(await page.evaluate(async () => (await fetch('/api/messages?room=family', {
       headers: { 'X-Chat-Request': '1' }
     })).status), 403)

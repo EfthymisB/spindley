@@ -200,7 +200,9 @@
   cursor: pointer;
   border-radius: 50%;
 }
-.user-call-icon:hover { background: var(--success-bg); }
+.user-call-icon:is(:hover:enabled, .in-call) { background: var(--success-bg); }
+.user-call-icon:disabled { cursor: not-allowed; }
+.user-call-icon:disabled:not(.in-call) { opacity: 0.4; }
 
 .user-icon-wrapper {
   position: relative;
@@ -394,6 +396,7 @@
 .message-container.system:is(
     .member_added,
     .call_joined,
+    .call_ended,
     .member_removed,
     .avatar_changed,
     .name_changed,
@@ -406,6 +409,7 @@
 .message-container.system:is(
     .member_added,
     .call_joined,
+    .call_ended,
     .member_removed,
     .avatar_changed,
     .name_changed,
@@ -417,6 +421,7 @@
 .message-container.system:is(
     .member_added,
     .call_joined,
+    .call_ended,
     .member_removed,
     .avatar_changed,
     .name_changed,
@@ -429,6 +434,7 @@
 .message-container.system:is(
     .member_added,
     .call_joined,
+    .call_ended,
     .member_removed,
     .avatar_changed,
     .name_changed,
@@ -441,6 +447,7 @@
 .message-container.system:is(
     .member_added,
     .call_joined,
+    .call_ended,
     .member_removed,
     .avatar_changed,
     .name_changed,
@@ -1153,6 +1160,7 @@
   .message-container.system:is(
       .member_added,
       .call_joined,
+      .call_ended,
       .member_removed,
       .avatar_changed,
       .name_changed,
@@ -1166,6 +1174,7 @@
   .message-container.system:is(
       .member_added,
       .call_joined,
+      .call_ended,
       .member_removed,
       .avatar_changed,
       .name_changed,
