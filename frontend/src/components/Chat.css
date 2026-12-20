@@ -393,6 +393,7 @@
 /* Common selector for all system variants */
 .message-container.system:is(
     .member_added,
+    .call_joined,
     .member_removed,
     .avatar_changed,
     .name_changed,
@@ -404,6 +405,7 @@
 
 .message-container.system:is(
     .member_added,
+    .call_joined,
     .member_removed,
     .avatar_changed,
     .name_changed,
@@ -414,6 +416,7 @@
 
 .message-container.system:is(
     .member_added,
+    .call_joined,
     .member_removed,
     .avatar_changed,
     .name_changed,
@@ -425,6 +428,7 @@
 
 .message-container.system:is(
     .member_added,
+    .call_joined,
     .member_removed,
     .avatar_changed,
     .name_changed,
@@ -436,6 +440,7 @@
 
 .message-container.system:is(
     .member_added,
+    .call_joined,
     .member_removed,
     .avatar_changed,
     .name_changed,
@@ -471,7 +476,7 @@
   gap: var(--spacing-sm);
 }
 
-.system-message-content.member_added {
+.system-message-content:is(.member_added, .call_joined) {
   color: var(--voice-green);
 }
 
@@ -852,7 +857,7 @@
 /* Sound toggle */
 .sound-toggle {
   padding: var(--spacing-lg);
-  margin-top: inherit;
+  margin-top: auto;
 }
 
 .sound-toggle label {
@@ -1147,6 +1152,7 @@
 
   .message-container.system:is(
       .member_added,
+      .call_joined,
       .member_removed,
       .avatar_changed,
       .name_changed,
@@ -1159,6 +1165,7 @@
 
   .message-container.system:is(
       .member_added,
+      .call_joined,
       .member_removed,
       .avatar_changed,
       .name_changed,

@@ -7,6 +7,7 @@ import {
   FolderArchive,
   ImagePlus,
   Pencil,
+  Phone,
   ShieldCheck,
   UserMinus2,
   UserPlus2,
@@ -229,6 +230,8 @@ const ChatMessageItem = React.memo(
                       <Pencil size={20} />
                     ) : getSystemMessageSubType(msg) === 'room_keys_rotated' ? (
                       <ShieldCheck size={20} />
+                    ) : getSystemMessageSubType(msg) === 'call_joined' ? (
+                      <Phone size={20} />
                     ) : null}
                     <em>{msg.content}</em>
                   </div>

@@ -102,10 +102,11 @@ const RoomItem = memo(
               {room.last_message?.content ? (
                 <span className='preview-text'>
                   {room.room_type === 'group' &&
+                    !room.last_message.type?.startsWith('system.') &&
                     `${
                       room.last_message.sender_id === userId
                         ? 'You: '
-                        : room.last_message.sender_username
+                        : room.last_message.sender_username + ': '
                     }`}
                   {room.last_message.type === 'deleted'
                     ? 'Deleted message'
