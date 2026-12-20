@@ -1,5 +1,14 @@
 # Fresh private chat VM
 
+> **Tested on 20 December 2026.** For a new install, change these parts of the guide below:
+>
+> - Run `deploy/package.py` first. An archive already in `dev/` may be older than the code.
+> - Give the VM the `isolated` Proxmox firewall group and turn off IPv6 inside it, because that group blocks IPv6 and downloads then stall.
+> - Allow SSH by key only, and only from the home LAN, because the VM's Tailscale address is shared with chat users.
+> - Install `unattended-upgrades` and disable Tailscale key expiry for the VM.
+> - 2 GB RAM and a 32 GB disk are enough to start with.
+> - The installer also sets up the call relay, see section 9.
+
 This guide assumes an x86-64 Proxmox host, a dedicated Debian 13 VM, and Tailscale on each client device. Windows remains the development machine. No old users, chats, uploaded files or keys are imported. The installer is for a fresh VM only.
 
 ## 1. Create the VM in Proxmox
@@ -51,7 +60,7 @@ sudo bash /root/chat-vm/install.sh
 sudo systemctl status chatapp --no-pager
 ```
 
-Installation uses local PostgreSQL [peer authentication](https://www.postgresql.org/docs/current/auth-peer.html) on Debian's default cluster. It generates new keys in /opt/chatapp/backend/.env.production and creates a database owner and a restricted runtime account. The app runs under systemd on loopback. There is no need to install Node on the server. Keep the Tailscale DNS name stable. If installation fails, inspect the error before making changes. The installer refuses to overwrite existing services or data. Never use it to upgrade a running VM.
+Installation uses local PostgreSQL [peer authentication](https://www.postgresql.org/docs/current/auth-peer.html) on Debian's default cluster. It generates new keys in /opt/chatapp/backend/.env.production and creates a database owner and a restricted runtime account. The app runs under systemd on loopback. There is no need to install Node on the server. Keep the Tailscale DNS name stable. If installation fails, inspect the error before making changes. The installer refuses to overwrite existing services or data. To upgrade a running VM, see section 8.
 
 ## 5. Enable private HTTPS
 
@@ -81,7 +90,31 @@ sudo systemctl restart chatapp
 
 ## 7. Verify and protect the VM
 
-- Confirm a permitted device can sign in, exchange messages, reconnect, recover, upload and call. Test an unauthorized device separately. Check access after reboot. Remote calls may need additional ICE services across networks.
+- Confirm a permitted device can sign in, exchange messages, reconnect, recover, upload and call. Test an unauthorized device separately. Check access after reboot.
 - Check `sudo journalctl -u chatapp -n 60 --no-pager`, `sudo tailscale serve status`, `df -h` and `sudo ss -lntp`. Keep ports 8000 and 5432 local only. To pause chat, run `sudo systemctl stop chatapp`.
 - Before inviting others, schedule encrypted Proxmox guest backups to separate storage, set retention, and rehearse restoring to an isolated network. A powered-off backup provides a simple consistent baseline. Keep all guest disks included. Preserve PostgreSQL, /opt/chatapp/backend/.env.production and the media, avatars and voice_memos directories together. Guest backups contain sensitive keys and the VM's Tailscale identity. Never connect a restored clone alongside the original with the same identity. Keep client recovery and historical key backups separately.
-- For later updates, stage new code and the matching frontend together. Preserve configuration, upload directories and PostgreSQL. Review schema changes and new grants before switching versions.
+
+## 8. Update a running server
+
+From the repository root on the Windows PC run `.\update.bat`. It builds what is in your working folder, including uncommitted changes, copies it through the `spindley` SSH alias and runs `deploy/update.sh` there.
+
+- The app is offline for a few seconds. Accounts, messages, uploads, `.env.production` and its keys stay.
+- If the new version does not start, the old code and Python packages are put back automatically.
+- The database is copied to `/var/backups/chatapp` first. The last five copies are kept. They are not restored automatically: the database step runs in one transaction, so a failed one changes nothing.
+- New tables need their grants added to `backend/runtime_permissions.sql`. New settings have to be added to `.env.production` on the server by hand, before updating.
+- New backend files have to be added to the list in `deploy/package.py`.
+
+## 9. Call relay
+
+Calls connect directly when they can. Otherwise they go through coturn on this VM, which listens on UDP 3478 of the Tailscale address only. Nothing is opened on the router and no outside service is used. Audio and video stay encrypted between the callers.
+
+`install.sh` sets it up on a new server. On a server installed before the relay existed, update it as in section 8, then run this once:
+
+```powershell
+ssh spindley "sudo bash /root/chat-vm/setup-calls.sh"
+```
+
+- It installs coturn, adds `TURN_URL` and `TURN_SECRET` to `.env.production`, and restarts the app. Running it again is safe. Run it again if the VM's Tailscale address changes.
+- Signed-in users get a relay login that lasts 12 hours. The relay refuses every address except its own, so it cannot be used to reach your home network.
+- Everyone who calls needs Tailscale access to UDP 3478 on this VM. If you limit ports in the Tailscale access rules, allow that one too.
+- `sudo journalctl -u coturn` shows relay problems.

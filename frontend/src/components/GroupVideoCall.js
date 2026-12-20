@@ -1,4 +1,4 @@
-import { iceServers } from '../config'
+import { getIceServers } from '../services/api'
 import React, { useState, useRef, useEffect } from 'react'
 import Peer from 'simple-peer'
 import {
@@ -17,7 +17,8 @@ import {
 import {
   VIDEO_QUALITY_PRESETS,
   detectOptimalQuality,
-  getVideoConstraints
+  getVideoConstraints,
+  limitVideoBitrate
 } from '../utils/videoQuality'
 
 import './GroupVideoCall.css'
@@ -38,6 +39,8 @@ function GroupVideoCall ({ socket, username, userId, roomName }) {
   const localStreamRef = useRef(null)
   const activeRoomRef = useRef(null)
   const requestId = useRef(0)
+  const iceServersRef = useRef([])
+  const qualityRef = useRef('auto')
   const localVideoRef = useRef(null)
   const peersRef = useRef({})
   const pipWindowRef = useRef(null)
@@ -150,7 +153,7 @@ function GroupVideoCall ({ socket, username, userId, roomName }) {
       trickle: true, // ← CHANGED: Enable ICE trickling
       stream: stream,
       config: {
-        iceServers
+        iceServers: iceServersRef.current
       }
     })
 
@@ -179,6 +182,9 @@ function GroupVideoCall ({ socket, username, userId, roomName }) {
 
     peer.on('connect', () => {
       console.log('🎉 Peer connected:', targetUserId)
+      limitVideoBitrate(peer._pc, qualityRef.current).catch(err =>
+        console.error('Failed to limit video bitrate:', err)
+      )
     })
 
     peer.on('error', err => {
@@ -225,6 +231,7 @@ function GroupVideoCall ({ socket, username, userId, roomName }) {
       })
 
       console.log('✅ Got media stream:', stream.getTracks())
+      const iceServers = await getIceServers()
 
       if (withVideo) {
         const videoTrack = stream.getVideoTracks()[0]
@@ -239,6 +246,8 @@ function GroupVideoCall ({ socket, username, userId, roomName }) {
         return
       }
       activeRoomRef.current = roomName
+      iceServersRef.current = iceServers
+      qualityRef.current = videoQuality
       localStreamRef.current = stream
       setInCall(true)
       setCallRoomName(roomName)
@@ -411,6 +420,7 @@ function GroupVideoCall ({ socket, username, userId, roomName }) {
 
   const changeVideoQuality = async newQuality => {
     setVideoQuality(newQuality)
+    qualityRef.current = newQuality
 
     // If in a video call, restart stream with new quality
     if (inCall && isVideoCall && localStreamRef.current) {
@@ -455,6 +465,9 @@ function GroupVideoCall ({ socket, username, userId, roomName }) {
             .find(s => s.track?.kind === 'video')
           if (sender) {
             sender.replaceTrack(newVideoTrack)
+            limitVideoBitrate(peer._pc, newQuality).catch(err =>
+              console.error('Failed to limit video bitrate:', err)
+            )
             console.log('✅ Replaced track in peer connection')
           }
         })

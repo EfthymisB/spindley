@@ -21,7 +21,7 @@ files.extend(build / name for name in (
 ))
 files.extend(sorted((build / "assets").glob("*")))
 files.extend(sorted(build.rglob("*.mp3")))
-deploy = [Path("deploy", name) for name in ("install.sh", "chatapp.service", "chat-invite")]
+deploy = [Path("deploy", name) for name in ("install.sh", "update.sh", "setup-calls.sh", "chatapp.service", "chat-invite")]
 out = Path("dev/chat-vm.tar.gz")
 out.parent.mkdir(exist_ok=True)
 with tarfile.open(out, "w:gz") as tar:
