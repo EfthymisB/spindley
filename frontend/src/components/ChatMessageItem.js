@@ -38,6 +38,7 @@ const ChatMessageItem = React.memo(
     onReply,
     onStartThread,
     onOpenThread,
+    onViewImage,
     setToast,
     socket,
     currentRoom
@@ -234,8 +235,6 @@ const ChatMessageItem = React.memo(
                           mediaUrl={msg.reply_to.media_url}
                           mediaType={msg.reply_to.message_type}
                           thumbnailUrl={msg.reply_to.media_thumbnail_url}
-                          width={msg.reply_to.media_width}
-                          height={msg.reply_to.media_height}
                           filename={msg.reply_to.media_filename}
                           isReply={true}
                           roomName={msg.room.name}
@@ -320,13 +319,11 @@ const ChatMessageItem = React.memo(
                     mediaUrl={msg.media_url}
                     mediaType={msg.message_type}
                     thumbnailUrl={msg.media_thumbnail_url}
-                    width={msg.media_width}
-                    height={msg.media_height}
                     pages={msg.media_pages}
                     mediaSize={msg.media_size}
-                    timestamp={msg.timestamp}
                     filename={msg.media_filename}
                     roomName={msg.room.name}
+                    onOpen={() => onViewImage(msg.id)}
                   />
                 ) : (
                   <>
@@ -345,6 +342,8 @@ const ChatMessageItem = React.memo(
                       mentionedUsers={allUsers
                         .filter(user => msg.mentioned_user_ids?.includes(user.id))
                         .map(user => user.username)}
+                      taggedRoom={msg.mentioned_user_ids?.length > 0}
+                      mentionsMe={msg.mentioned_user_ids?.includes(userId)}
                     />
                   </>
                 )}

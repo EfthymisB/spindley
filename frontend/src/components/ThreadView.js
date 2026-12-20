@@ -8,6 +8,7 @@ import Avatar from './Avatar'
 import ChatInput from './ChatInput'
 import ChatMessages from './ChatMessages'
 import ChatMessageItem from './ChatMessageItem'
+import ImageViewer from './ImageViewer'
 import cryptoService from '../services/crypto'
 import ProcessContent from './MentionUtils'
 
@@ -15,6 +16,7 @@ function ThreadView ({
   parentMessage,
   currentRoom,
   currentRoomData,
+  members,
   userId,
   username,
   userInfo,
@@ -26,6 +28,7 @@ function ThreadView ({
 }) {
   const [threadMessages, setThreadMessages] = useState([])
   const [loading, setLoading] = useState(true)
+  const [viewedImageId, setViewedImageId] = useState(null)
   const messagesEndRef = useRef(null)
 
   // Scroll to bottom when new messages arrive
@@ -155,6 +158,7 @@ function ThreadView ({
                 userId={userId}
                 username={username}
                 allUsers={allUsers}
+                onViewImage={setViewedImageId}
                 onEdit={() => {}} // Not implemented in thread for simplicity
                 onDelete={() => {}} // Not implemented in thread
               />
@@ -163,6 +167,14 @@ function ThreadView ({
         )}
         <div ref={messagesEndRef} />
       </div>
+
+      {viewedImageId && (
+        <ImageViewer
+          messages={threadMessages}
+          openedId={viewedImageId}
+          onClose={() => setViewedImageId(null)}
+        />
+      )}
 
       {/* Thread Input */}
       <ChatInput
@@ -177,6 +189,7 @@ function ThreadView ({
         setToast={setToast}
         messagesEndRef={messagesEndRef}
         threadId={parentMessage.id}
+        members={members}
       />
     </div>
   )

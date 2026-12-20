@@ -40,6 +40,7 @@ const ChatInput = React.memo(
       setToast,
       messagesEndRef,
       onMessageSent, // Callback when message is sent (for optimistic updates)
+      members = [], // Of the room, for @all and @here
       messages = [], // Arrow up edits the latest of our own
       threadId = null // Optional: if sending to a thread
     },
@@ -465,7 +466,11 @@ const ChatInput = React.memo(
 
         console.debug('✅ Message encrypted for current room')
 
-        const { mentionedUserIds } = parseMentions(plaintextMessage, allUsers)
+        const { mentionedUserIds } = parseMentions(
+          plaintextMessage,
+          allUsers,
+          members.filter(member => member.id !== userId)
+        )
 
         socket.emit('send_message', {
           key_version: keyVersion,
@@ -649,6 +654,7 @@ const ChatInput = React.memo(
             onUpFromTop={messages.length > 0 ? handleUpFromTop : undefined}
             placeholder={`Message ${currentRoomDisplay}...`}
             users={allUsers}
+            canTagRoom={Boolean(currentRoomData) && currentRoomData.room_type !== 'dm'}
             currentUserId={userId}
           />
 

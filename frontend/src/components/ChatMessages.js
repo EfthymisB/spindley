@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from 'react'
 import {
+  ArrowDown,
   LoaderCircle,
   MessageCircle,
   MessageCircleOff,
@@ -9,6 +10,7 @@ import {
 import { getMediaTypes } from '../services/api'
 
 import ChatMessageItem from './ChatMessageItem'
+import ImageViewer from './ImageViewer'
 
 const USER_NAME_COLOURS = [
   '#89ceff', '#72e2be', '#f8db80', '#ffb488', '#ff9ba8', '#e4a6ff'
@@ -20,6 +22,7 @@ const ChatMessages = React.memo(
     chatInputRef,
     loadingOlder,
     hasMoreMessages,
+    onLoadOlder,
     currentRoomData,
     userId,
     username,
@@ -35,6 +38,8 @@ const ChatMessages = React.memo(
     setToast
   }) => {
     const [typingUsers, setTypingUsers] = useState({})
+    const [viewedImageId, setViewedImageId] = useState(null)
+    const [scrolledUp, setScrolledUp] = useState(false)
     const [dragActive, setDragActive] = useState(false)
     const [mediaTypes, setMediaTypes] = useState([])
     const [colourPerUserID, setColourPerUserID] = useState({})
@@ -104,6 +109,28 @@ const ChatMessages = React.memo(
       }
     }, [])
 
+    useEffect(() => {
+      setViewedImageId(null)
+      setScrolledUp(false)
+    }, [currentRoom])
+
+    // Keep the latest messages in view when the message box or the keyboard takes up space
+    useEffect(() => {
+      const list = messagesContainerRef.current
+      let height = list.clientHeight
+      const observer = new ResizeObserver(() => {
+        if (list.clientHeight < height) list.scrollTop += height - list.clientHeight
+        height = list.clientHeight
+      })
+      observer.observe(list)
+      return () => observer.disconnect()
+    }, [])
+
+    const handleScroll = e => {
+      const { scrollHeight, scrollTop, clientHeight } = e.currentTarget
+      setScrolledUp(scrollHeight - scrollTop - clientHeight > 300)
+    }
+
     const handleDrag = e => {
       e.preventDefault()
       e.stopPropagation()
@@ -162,6 +189,7 @@ const ChatMessages = React.memo(
         <div
           className={`messages ${dragActive ? 'drag-active' : ''}`}
           ref={messagesContainerRef}
+          onScroll={handleScroll}
           onDragEnter={handleDrag}
           onDragLeave={handleDrag}
           onDragOver={handleDrag}
@@ -214,6 +242,7 @@ const ChatMessages = React.memo(
                 onReply={handleReplyToMessage}
                 onStartThread={onStartThread}
                 onOpenThread={onOpenThread}
+                onViewImage={setViewedImageId}
                 setToast={setToast}
                 socket={socket}
                 currentRoom={currentRoom}
@@ -224,6 +253,26 @@ const ChatMessages = React.memo(
           <div ref={messagesEndRef} />
           <div id='media-preview-placeholder' />
         </div>
+        {scrolledUp && (
+          <div className='jump-to-bottom'>
+            <button
+              title='Jump to the latest message'
+              onClick={() => messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' })}
+            >
+              <ArrowDown size={20} />
+            </button>
+          </div>
+        )}
+        {viewedImageId && (
+          <ImageViewer
+            messages={mainChatMessages}
+            openedId={viewedImageId}
+            onClose={() => setViewedImageId(null)}
+            hasOlder={hasMoreMessages}
+            loadingOlder={loadingOlder}
+            onLoadOlder={onLoadOlder}
+          />
+        )}
         {currentRoomTyping.length > 0 && (
           <div className='typing-indicator-message'>
             <div className='typing-dots'>

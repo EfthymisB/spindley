@@ -2,6 +2,7 @@
 import asyncio
 import os
 import socket
+import tempfile
 import secrets
 import hashlib
 import asyncpg
@@ -42,15 +43,16 @@ async def prepare_runtime():
     os.environ["AUTO_CREATE_SCHEMA"] = "false"
 
 
-async def check():
+async def check(uploads):
     await prepare_runtime()
     with socket.socket() as listener:
         listener.bind(("127.0.0.1", 0))
         port = listener.getsockname()[1]
         origin = f"http://127.0.0.1:{port}"
-        os.environ.update(ALLOWED_ORIGINS=origin, ALLOWED_HOSTS="127.0.0.1",
+        os.environ.update(ALLOWED_IMAGE_TYPES="image/png", ALLOWED_ORIGINS=origin, ALLOWED_HOSTS="127.0.0.1",
                           ALLOW_REGISTRATION="true", DEV_MODE="false")
         import main
+        main.MEDIA_DIR = Path(uploads)
         main.limiter.enabled = False  # All test browsers share one address
         from database import engine
         server = uvicorn.Server(uvicorn.Config(main.socket_app, log_level="warning",
@@ -74,4 +76,5 @@ async def check():
 
 
 if __name__ == "__main__":
-    run(check)
+    with tempfile.TemporaryDirectory() as uploads:
+        run(lambda: check(uploads))
