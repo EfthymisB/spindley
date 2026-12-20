@@ -175,6 +175,13 @@ async def exercise():
             payload = {"room_name":"private","username":"bob"}
             await request("POST","rooms/members/add",ta,json=payload)
             await request("GET","messages?room=private",tb)
+            # Bob has not set up encryption yet. The room works without him until he does.
+            await request("POST","rooms/private/keys",ta,json={"encrypted_keys":{"1":"before bob"}})
+            emit.reset_mock()
+            await request("POST","users/me/public-key",tb,json={"public_key":"bob"})
+            main.limiter.reset()  # The key limit is checked later on
+            assert "a" in told("room_key_rotation_needed"), told("room_key_rotation_needed")
+            assert (await request("GET","rooms/private/keys",ta))["needs_setup"]
             await request("POST","rooms/private/keys",ta,409,json={"encrypted_keys":{"1":"incomplete"}})
             await request("POST","rooms/private/keys",ta,json={"encrypted_keys":{"1":"a","2":"b"}})
             await request("POST","rooms/members/remove",ta,json=payload)

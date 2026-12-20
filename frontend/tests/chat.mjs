@@ -908,6 +908,61 @@ try {
     return result.version === 1 && result.ciphertext instanceof ArrayBuffer
   }))
   console.log('Retained member can read local history after rotation and reload')
+  // Carol signs up but stops before her encryption keys are made.
+  let carol = await open()
+  await carol.locator('.link-button').click()
+  await carol.getByPlaceholder('Username').fill('carol')
+  await carol.getByPlaceholder('Invitation code').fill(process.env.TEST_INVITE_carol)
+  await carol.getByPlaceholder('Email').fill('carol@test.invalid')
+  await carol.locator('input[type=password]').fill(password)
+  await carol.locator('form button[type=submit]').click()
+  await carol.locator('.word-text').first().waitFor()
+  await carol.context().close()
+  // A room with her in it still works for the others.
+  await alice.reload()
+  await alice.getByTitle('Create a Room').waitFor()
+  await alice.getByTitle('Create a Room').click()
+  await alice.getByPlaceholder('Group name').fill('trio')
+  for (const name of ['bob', 'carol']) await alice.locator('.user-item-selectable').filter({ hasText: name }).click()
+  // The page makes the key, then fetches the finished one
+  let posted = false
+  const keyReady = new Promise(resolve => alice.on('response', function ready (response) {
+    if (!response.url().endsWith('/trio/keys')) return
+    if (response.request().method() === 'POST') posted = response.ok()
+    else if (posted) resolve(alice.off('response', ready))
+  }))
+  await alice.locator('.create-btn').click()
+  await keyReady
+  await alice.waitForTimeout(300)
+  await field.fill('before carol')
+  await field.press('Enter')
+  await bob.locator('.room-item').filter({ hasText: 'trio' }).click()
+  await bob.locator('.message-content').getByText('before carol').waitFor()
+  // Once she signs in, she gets the key for what comes next.
+  const rotations = await alice.locator('.system-message-content').filter({ hasText: 'Room keys rotated' }).count()
+  carol = await open()
+  await carol.getByPlaceholder('Username').fill('carol')
+  await carol.locator('input[type=password]').fill(password)
+  await carol.locator('form button[type=submit]').click()
+  await carol.locator('.word-text').first().waitFor()
+  const carolWords = await carol.locator('.word-text').allTextContents()
+  await carol.locator('.continue-button').click()
+  await carol.locator('.verification-input').fill(carolWords.join(' '))
+  await carol.locator('.verify-button').click()
+  await carol.locator('.skip-button').click()
+  await carol.locator('.room-item').filter({ hasText: 'trio' }).click()
+  await alice.waitForFunction(([count]) => [...document.querySelectorAll('.system-message-content')]
+    .filter(m => m.textContent.includes('Room keys rotated')).length > count, [rotations])
+  // Reopened so the new key is surely in use
+  await alice.reload()
+  await alice.locator('.room-item').filter({ hasText: 'trio' }).click()
+  await alice.locator('.message-content').getByText('before carol').waitFor()
+  await field.fill('after carol')
+  await field.press('Enter')
+  for (const page of [bob, carol]) await page.locator('.message-content').getByText('after carol').waitFor()
+  assert.equal(errors.length, 0, errors.join())
+  await carol.context().close()
+  console.log('Room works before a member sets up encryption, and includes them after')
   device.once('dialog', dialog => dialog.accept())
   await device.getByTitle('Sign out on all devices').click()
   await bob.getByPlaceholder('Username').waitFor()

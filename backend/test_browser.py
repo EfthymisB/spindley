@@ -26,7 +26,7 @@ async def prepare_runtime():
         assert not await admin_db.fetchval(
             "SELECT has_table_privilege('chat_runtime', 'invitations', 'INSERT')"
         )
-        for name in ("alice", "bob"):
+        for name in ("alice", "bob", "carol"):
             code = secrets.token_urlsafe(32)
             os.environ["TEST_INVITE_" + name] = code
             await admin_db.execute(

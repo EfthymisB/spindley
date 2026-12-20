@@ -59,6 +59,9 @@ roadmap:
         completed: true
         time: "00:31"
     bugfixes:
+      - bug: "**New rooms** work when a member has not signed in for the first time yet. They can read the room from their first sign-in on."
+        fixed: true
+        time: "21:10"
       - bug: "**Chats stay at the latest message** while images and files are still loading."
         fixed: true
         time: "19:35"
