@@ -8,12 +8,13 @@ const browser = await chromium.launch({ channel: process.env.CHAT_BROWSER || 'ms
   args: ['--use-fake-ui-for-media-stream', '--use-fake-device-for-media-stream=device-count=3'] })
 const password = randomUUID()
 const errors = []
-async function open () {
+async function open (vendor) {
   const context = await browser.newContext({ viewport: { width: 1440, height: 960 } })
   await context.route('**/*', route => {
     const url = new URL(route.request().url())
     return url.origin === origin || url.protocol === 'blob:' ? route.continue() : route.abort()
   })
+  if (vendor) await context.addInitScript(vendor => Object.defineProperty(navigator, 'vendor', { value: vendor }), vendor)
   await context.addInitScript(relay => {
     // Exercise WebRTC with synthetic hardware and host candidates only, or with TURN_URL set, the relay only.
     window.connections = []
@@ -243,7 +244,8 @@ try {
   await alice.locator('.chat-header .room-name').getByText('family').waitFor()
   assert.ok(await alice.evaluate(() => document.documentElement.scrollWidth <= innerWidth))
   await alice.setViewportSize({ width: 1440, height: 960 })
-  const device = await open()
+  // Bob's other device says it is an iPhone or Mac
+  const device = await open('Apple Computer, Inc.')
   await device.getByPlaceholder('Username').fill('bob')
   await device.locator('input[type=password]').fill(password)
   await device.locator('form button[type=submit]').click()
@@ -394,6 +396,29 @@ try {
     await page.evaluate(() => { window.slowNetwork = false })
   }
   assert.equal((await bob.locator('.active-call').boundingBox()).height, 52)
+  // Alice silences Bob for herself and picks another microphone and sound output.
+  const heard = page => page.evaluate(async () => {
+    const media = document.querySelector('.video-container.remote video') || document.querySelectorAll('.voice-call audio')[1]
+    const output = (await navigator.mediaDevices.enumerateDevices()).find(d => d.kind === 'audiooutput' && d.deviceId === media.sinkId)
+    return [media.muted, media.paused, output?.label || 'default'].join()
+  })
+  const hears = async (page, expected) => {
+    for (let i = 0; i < 20 && await heard(page) !== expected; i++) await page.waitForTimeout(100)
+    assert.equal(await heard(page), expected)
+  }
+  await hears(alice, 'false,false,default')
+  await alice.getByTitle('Mute bob for me').click()
+  await alice.locator('.active-call').getByTitle('Choose microphone and sound output').click()
+  await alice.locator('.call-menu').getByText('Fake Audio Output 2').click()
+  await hears(alice, 'true,false,Fake Audio Output 2')
+  await alice.locator('.active-call').getByTitle('Choose microphone and sound output').click()
+  const menuBox = await alice.locator('.call-menu').boundingBox()
+  assert.ok(menuBox.x >= 0 && menuBox.x + menuBox.width <= 390 && menuBox.y >= 52)
+  await alice.locator('.call-menu').getByText('Fake Audio Input 1').click()
+  await alice.waitForFunction(() => window.connections.at(-1).getSenders()[0].track.label === 'Fake Audio Input 1')
+  await hears(bob, 'false,false,default')
+  await alice.getByTitle('Unmute bob for me').click()
+  await hears(alice, 'false,false,Fake Audio Output 2')
   assert.ok((await bob.locator('.chat-header').boundingBox()).y >= 52)
   await alice.getByTitle('Hang up').click()
   for (const page of [alice, bob]) await page.locator('.active-call').waitFor({ state: 'detached' })
@@ -403,6 +428,11 @@ try {
   await bob.getByText('alice is calling').waitFor({ state: 'detached' })
   await alice.locator('.active-call').getByText(/0:0\d · bob/).waitFor()
   await device.locator('.active-call').getByText(/0:0\d · alice/).waitFor()
+  // Muting ended with the last call, the output is kept. Safari gets no list of outputs.
+  await hears(alice, 'false,false,Fake Audio Output 2')
+  await device.locator('.active-call').getByTitle('Choose microphone and sound output').click()
+  await device.locator('.call-menu').getByText('no separate sound output choice').waitFor()
+  assert.equal(await device.locator('.call-menu').getByText('Fake Audio Output').count(), 0)
   await device.getByTitle('Hang up').click()
   await alice.locator('.active-call').waitFor({ state: 'detached' })
   await alice.getByTitle('Call bob').click()
@@ -475,8 +505,25 @@ try {
   await bob.waitForTimeout(1500)
   assert.ok(await frames() > seen)
   await alice.getByTitle('Choose microphone').click()
-  assert.equal(await alice.locator('.call-menu .active').textContent(), 'Fake Audio Input 2')
+  await alice.locator('.call-menu .active').first().waitFor()
+  assert.deepEqual(await alice.locator('.call-menu .active').allTextContents(), ['Fake Audio Input 2', 'Fake Audio Output 2'])
   console.log('Microphone and camera switched during the call')
+  await alice.getByTitle('Mute bob for me').click()
+  await hears(alice, 'true,false,Fake Audio Output 2')
+  await hears(bob, 'false,false,default')
+  // An unplugged output falls back to the default one, and comes back.
+  const plug = there => alice.evaluate(there => {
+    const devices = navigator.mediaDevices
+    window.listDevices ??= devices.enumerateDevices.bind(devices)
+    devices.enumerateDevices = async () => (await window.listDevices()).filter(d => there || d.label !== 'Fake Audio Output 2')
+    devices.dispatchEvent(new Event('devicechange'))
+  }, there)
+  await plug(false)
+  await hears(alice, 'true,false,default')
+  await plug(true)
+  await hears(alice, 'true,false,Fake Audio Output 2')
+  await alice.getByTitle('Choose microphone').click()
+  console.log('Bob silenced for Alice only, and sound output switched')
   // Hanging up with a menu open leaves nothing behind.
   await alice.locator('.end-call-btn').click()
   await alice.locator('.chat-header .audio-call-btn').waitFor()

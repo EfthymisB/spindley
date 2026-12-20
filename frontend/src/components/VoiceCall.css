@@ -22,6 +22,35 @@
   color: var(--text-primary);
 }
 
+.call-option {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 40px;
+  height: 40px;
+  padding: 0;
+  border: none;
+  border-radius: var(--radius-full);
+  background: var(--bg-accent);
+  color: var(--text-primary);
+  cursor: pointer;
+}
+
+.call-option.disabled {
+  background: var(--voice-red);
+}
+
+.call-option:disabled {
+  opacity: 0.5;
+  cursor: wait;
+}
+
+/* The call bar is at the top, so its menu opens downwards */
+.voice-call .call-menu {
+  top: calc(100% + var(--spacing-sm));
+  bottom: auto;
+}
+
 .active-call {
   border-color: var(--success);
 }
