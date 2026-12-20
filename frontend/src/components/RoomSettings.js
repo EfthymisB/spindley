@@ -28,9 +28,7 @@ import {
   leaveRoom,
   deleteRoom
 } from '../services/api'
-import { getFullMediaUrl } from '../config'
 import Avatar from './Avatar'
-import ConfirmModal from './ConfirmModal'
 import Utils from './Utils'
 import './RoomSettings.css'
 
@@ -39,8 +37,7 @@ function RoomSettings ({
   allUsers,
   setToast,
   onClose,
-  onAvatarUpdate,
-  onDisplayNameUpdate
+  onRoomUpdate
 }) {
   const [members, setMembers] = useState([])
   const [isOwner, setIsOwner] = useState(false)
@@ -55,7 +52,13 @@ function RoomSettings ({
     roomData.display_name || roomData.name
   )
   const [updatingName, setUpdatingName] = useState(false)
-  const [showDeleteConfirm, setShowDeleteConfirm] = useState(false)
+  const confirmRef = useRef(null)
+  const cancelDeleteRef = useRef(null)
+  const [deleting, setDeleting] = useState(false)
+  const [membersError, setMembersError] = useState(false)
+  const [settingsFailed, setSettingsFailed] = useState(false)
+  const [settingsReady, setSettingsReady] = useState(false)
+  const roomName = roomData.display_name || roomData.name
   const [deleteStep, setDeleteStep] = useState(1)
 
   const avatarInputRef = useRef(null)
@@ -64,7 +67,7 @@ function RoomSettings ({
   useEffect(() => {
     loadMembers()
     loadSettings()
-  }, [roomData])
+  }, [roomData.name])
 
   useEffect(() => {
     setNewDisplayName(roomData.display_name || roomData.name)
@@ -79,6 +82,7 @@ function RoomSettings ({
 
   const loadMembers = async () => {
     try {
+      setMembersError(false)
       setLoading(true)
       const response = await getRoomMembers(roomData.name)
       setMembers(await Promise.all(response.data.members.map(async member => ({
@@ -86,6 +90,7 @@ function RoomSettings ({
       }))))
       setIsOwner(response.data.is_owner)
     } catch (err) {
+      setMembersError(true)
       console.error('Failed to load members:', err)
       setToast({
         message: 'Failed to load room members',
@@ -101,8 +106,9 @@ function RoomSettings ({
       const response = await getRoomSettings(roomData.name)
       setSlowModeEnabled(response.data.slow_mode_enabled)
       setSlowModeInterval(response.data.slow_mode_interval)
-      setIsOwner(response.data.is_owner)
+      setSettingsReady(true)
     } catch (err) {
+      setSettingsFailed(true)
       console.error('Failed to load settings:', err)
     }
   }
@@ -198,12 +204,7 @@ function RoomSettings ({
     try {
       const response = await uploadRoomAvatar(roomData.name, file)
 
-      // Update UI
-      if (onAvatarUpdate) {
-        onAvatarUpdate(roomData.name, response.data.avatar_url)
-      }
-
-      roomData.avatar_url = response.data.avatar_url
+      onRoomUpdate(roomData.name, { avatar_url: response.data.avatar_url })
 
       setToast({
         message: 'Room avatar updated!',
@@ -247,10 +248,7 @@ function RoomSettings ({
       )
       const response = await updateRoomDisplayName(roomData.name, trimmedName)
 
-      if (onDisplayNameUpdate) {
-        onDisplayNameUpdate(roomData.name, response.data.display_name)
-      }
-
+      onRoomUpdate(roomData.name, { display_name: response.data.display_name })
       setEditingName(false)
     } catch (err) {
       console.error('Failed to update display name:', err)
@@ -272,6 +270,7 @@ function RoomSettings ({
     if (e.key === 'Enter') {
       handleDisplayNameSave()
     } else if (e.key === 'Escape') {
+      e.stopPropagation()
       handleDisplayNameCancel()
     }
   }
@@ -306,24 +305,27 @@ function RoomSettings ({
 
   const handleDeleteRoomClick = () => {
     setDeleteStep(1)
-    setShowDeleteConfirm(true)
+    confirmRef.current.showModal()
+    cancelDeleteRef.current.focus()
   }
 
   const handleDeleteConfirm = async () => {
     if (deleteStep === 1) {
       // First confirmation - move to second step
+      cancelDeleteRef.current.focus()
       setDeleteStep(2)
       return
     }
 
-    // Second confirmation - actually delete
+    if (deleting) return
+    setDeleting(true)
     try {
       await deleteRoom(roomData.name)
       setToast({
         message: `Deleted ${roomData.display_name || roomData.name}`,
         type: 'success'
       })
-      setShowDeleteConfirm(false)
+      confirmRef.current?.close()
       setDeleteStep(1)
       onClose()
       // Refresh will happen via socket event
@@ -333,14 +335,11 @@ function RoomSettings ({
         message: err.response?.data?.detail || 'Failed to delete room',
         type: 'error'
       })
-      setShowDeleteConfirm(false)
+      confirmRef.current?.close()
       setDeleteStep(1)
+    } finally {
+      setDeleting(false)
     }
-  }
-
-  const handleDeleteCancel = () => {
-    setShowDeleteConfirm(false)
-    setDeleteStep(1)
   }
 
   // Users not in the room
@@ -349,47 +348,38 @@ function RoomSettings ({
   )
 
   return (
-    <div className='room-settings-overlay' onClick={onClose}>
-      <div className='room-settings-modal' onClick={e => e.stopPropagation()}>
-        <div className='room-settings-header'>
-          <h2>Room Settings: {roomData.display_name || roomData.name}</h2>
-          <button onClick={onClose}>
-            <X size={24} />
-          </button>
+    <aside className='room-preferences' aria-label='Room settings'
+      onKeyDown={event => {
+        if (event.key === 'Escape' && !confirmRef.current?.open) onClose()
+      }}>
+      <div className='room-settings-header'>
+        <div>
+          <h2>{roomData.room_type === 'dm' ? 'Conversation details' : 'Room settings'}</h2>
+          <span>{roomName}</span>
         </div>
-
-        <div className='room-settings-content'>
-          {loading ? (
-            <div className='loading'>Loading members...</div>
-          ) : (
-            <>
+        <button autoFocus aria-label='Close settings' onClick={onClose}><X size={20} /></button>
+      </div>
+      <div className='room-settings-content'>
+        {loading ? (
+          <p role='status'>Loading members...</p>
+        ) : membersError ? (
+          <button onClick={loadMembers}>Retry loading members</button>
+        ) : (
+          <>
               {/* Room Info Section - only for non-DM rooms */}
               {roomData.room_type !== 'dm' && (
                 <div className='settings-section room-info-section'>
                   {/* Avatar */}
                   <div className='room-info-header'>
                     <div className='avatar-upload-section'>
-                      <div className='current-avatar'>
-                        {roomData.avatar_url ? (
-                          <img
-                            src={getFullMediaUrl(roomData.avatar_url)}
-                            alt={roomData.name}
-                          />
-                        ) : (
-                          <Avatar
-                            username={roomData.display_name || roomData.name}
-                            size='xxl'
-                          />
-                        )}
-                      </div>
-
+                      <Avatar avatarUrl={roomData.avatar_url} username={roomName} size='medium' />
                       <button
                         className='upload-avatar-btn'
                         onClick={() => avatarInputRef.current?.click()}
                         disabled={uploadingAvatar}
                       >
                         <Camera size={18} />
-                        {uploadingAvatar ? 'Uploading...' : 'Change Avatar'}
+                        {uploadingAvatar ? 'Uploading...' : 'Change photo'}
                       </button>
 
                       <input
@@ -404,11 +394,11 @@ function RoomSettings ({
 
                   {/* Display Name */}
                   <div className='room-display-name-section'>
-                    <label>Room Name</label>
+                    <label htmlFor='room-name-input'>Room name</label>
                     {editingName ? (
                       <div className='name-edit-container'>
                         <input
-                          ref={nameInputRef}
+                          id='room-name-input' ref={nameInputRef}
                           type='text'
                           value={newDisplayName}
                           onChange={e => setNewDisplayName(e.target.value)}
@@ -455,11 +445,14 @@ function RoomSettings ({
                 </div>
               )}
 
-              {/* Slow Mode Settings */}
-              {isOwner && roomData.room_type !== 'dm' && (
+              {/* Slow mode Settings */}
+              {isOwner && !settingsReady && roomData.room_type !== 'dm' && settingsFailed && (
+                <button onClick={loadSettings}>Retry loading slow mode</button>
+              )}
+              {isOwner && settingsReady && roomData.room_type !== 'dm' && (
                 <div className='settings-section'>
                   <h3>
-                    <Clock size={20} /> Slow Mode
+                    <Clock size={20} /> Slow mode
                   </h3>
                   <p className='settings-description'>
                     Limit how often members can send messages
@@ -468,20 +461,19 @@ function RoomSettings ({
                   <div className='slow-mode-toggle'>
                     <label className='toggle-switch'>
                       <input
-                        type='checkbox'
+                        type='checkbox' aria-label='Slow mode' role='switch'
                         checked={slowModeEnabled}
                         onChange={handleSlowModeToggle}
                       />
-                      <span className='toggle-slider'></span>
                     </label>
                     <span>{slowModeEnabled ? 'Enabled' : 'Disabled'}</span>
                   </div>
 
                   {slowModeEnabled && (
                     <div className='slow-mode-interval'>
-                      <label>Message interval (seconds)</label>
+                      <label htmlFor='message-interval'>Message interval</label>
                       <select
-                        value={slowModeInterval}
+                        id='message-interval' value={slowModeInterval}
                         onChange={e =>
                           handleSlowModeIntervalChange(parseInt(e.target.value))
                         }
@@ -519,15 +511,8 @@ function RoomSettings ({
                             title={member.is_online ? 'Online' : 'Offline'}
                           ></span>
                         </div>
-                        <span className='member-name'>
+                        <div className='member-name'>
                           {member.username}
-                          {member.fingerprint && (
-                            <details style={{ whiteSpace: 'normal', fontSize: '0.8rem' }}>
-                              <summary>Verify encryption key</summary>
-                              Compare this SHA-256 fingerprint in person or by phone.
-                              <div><code>{member.fingerprint}</code></div>
-                            </details>
-                          )}
                           {roomData.room_type !== 'dm' && member.is_owner && (
                             <Crown
                               size={20}
@@ -535,7 +520,14 @@ function RoomSettings ({
                               title='Room Owner'
                             />
                           )}
-                        </span>
+                          {member.fingerprint && (
+                            <details>
+                              <summary>Verify encryption key</summary>
+                              Compare this SHA-256 fingerprint in person or by phone.
+                              <div><code>{member.fingerprint}</code></div>
+                            </details>
+                          )}
+                        </div>
 
                         {roomData.room_type !== 'dm' &&
                           isOwner &&
@@ -543,7 +535,7 @@ function RoomSettings ({
                             <button
                               className='remove-user-btn'
                               onClick={() => handleRemoveUser(member.username)}
-                              title='Remove user'
+                              title={`Remove ${member.username}`}
                             >
                               <UserMinus size={20} />
                             </button>
@@ -603,12 +595,12 @@ function RoomSettings ({
                       onClick={() => setAddingUser(true)}
                     >
                       <UserPlus size={20} />
-                      Add User
+                      Add member
                     </button>
                   ) : (
                     <div className='add-user-form'>
                       <select
-                        value={selectedUser}
+                        aria-label='New member' value={selectedUser}
                         onChange={e => setSelectedUser(e.target.value)}
                       >
                         <option value=''>Select a user...</option>
@@ -647,62 +639,37 @@ function RoomSettings ({
             </>
           )}
 
-          {/* Leave/Delete Room Actions */}
-          <div className='room-actions-section'>
-            <h3>Room Actions</h3>
-
-            {
-              roomData.room_type === 'dm' ? (
-                <div className='not-owner-message'>
-                  Cannot make changes in DM room.
-                </div>
+          {!loading && !membersError && roomData.room_type !== 'dm' && (
+            <div className='room-actions-section'>
+              {isOwner ? (
+                <button className='delete-room-btn' onClick={handleDeleteRoomClick}>
+                  <Trash2 size={16} /> Delete room
+                </button>
               ) : (
-                <>
-                  {!isOwner && (
-                    <button
-                      className='leave-room-btn'
-                      onClick={handleLeaveRoom}
-                    >
-                      <LogOut size={16} />
-                      Leave Room
-                    </button>
-                  )}
-                  {isOwner && (
-                    <button
-                      className='delete-room-btn'
-                      onClick={handleDeleteRoomClick}
-                    >
-                      <Trash2 size={16} />
-                      Delete Room
-                    </button>
-                  )}
-                </>
-              )
-              // )
-            }
-          </div>
-        </div>
+                <button className='leave-room-btn' onClick={handleLeaveRoom}>
+                  <LogOut size={16} /> Leave room
+                </button>
+              )}
+            </div>
+          )}
       </div>
-
-      {/* Delete Confirmation Modal */}
-      {showDeleteConfirm && (
-        <ConfirmModal
-          title={deleteStep === 1 ? 'Delete Room?' : 'Are you absolutely sure?'}
-          message={
-            deleteStep === 1
-              ? `Are you sure you want to DELETE ${
-                  roomData.display_name || roomData.name
-                }? This will remove all messages and members. This action cannot be undone!`
-              : 'This is permanent and cannot be reversed! All messages, reactions, and room data will be permanently deleted.'
-          }
-          confirmText={deleteStep === 1 ? 'Yes, Delete' : 'Permanently Delete'}
-          cancelText='Cancel'
-          onConfirm={handleDeleteConfirm}
-          onCancel={handleDeleteCancel}
-          variant='danger'
-        />
-      )}
-    </div>
+      <dialog ref={confirmRef} aria-labelledby='delete-heading' aria-describedby='delete-description'
+        onCancel={event => { if (deleting) event.preventDefault() }}>
+        <h3 id='delete-heading'>{deleteStep === 1 ? 'Delete this room?' : 'Permanently delete this room?'}</h3>
+        <p id='delete-description'>
+          {deleteStep === 1
+            ? `Everyone will lose access to "${roomName}" and its messages.`
+            : `Deleting "${roomName}" removes all its messages and reactions. This cannot be undone.`}
+        </p>
+        <div>
+          <button ref={cancelDeleteRef} disabled={deleting} onClick={() => confirmRef.current.close()}>Cancel</button>
+          <button disabled={deleting} className={deleteStep === 2 ? 'confirm-delete' : ''}
+            onClick={handleDeleteConfirm}>
+            {deleting ? 'Deleting...' : deleteStep === 1 ? 'Continue' : 'Permanently delete'}
+          </button>
+        </div>
+      </dialog>
+    </aside>
   )
 }
 

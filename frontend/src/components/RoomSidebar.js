@@ -111,6 +111,7 @@ function RoomSidebar ({
   onClose,
   messages,
   hasMoreMessages,
+  loadingOlder,
   onLoadMoreMessages,
   currentRoom,
   allUsers
@@ -269,7 +270,7 @@ function RoomSidebar ({
     <div className={`room-sidebar ${isOpen ? 'room-sidebar-open' : ''}`}>
       <div className='room-sidebar-header'>
         <span>Room Info</span>
-        <button className='room-sidebar-close-btn' onClick={onClose}>
+        <button className='room-sidebar-close-btn' aria-label='Close room details' onClick={onClose}>
           <X size={20} />
         </button>
       </div>
@@ -279,6 +280,7 @@ function RoomSidebar ({
           className={`room-sidebar-tab ${
             activeTab === 'search' ? 'active' : ''
           }`}
+          aria-pressed={activeTab === 'search'}
           onClick={() => setActiveTab('search')}
         >
           <Search size={16} />
@@ -288,36 +290,39 @@ function RoomSidebar ({
           className={`room-sidebar-tab ${
             activeTab === 'media' ? 'active' : ''
           }`}
+          aria-pressed={activeTab === 'media'}
           onClick={() => setActiveTab('media')}
         >
           <Image size={16} />
           <span>Media</span>
           {mediaMessages.length > 0 && (
-            <span className='tab-count'>{mediaMessages.length}</span>
+            <span className='tab-count' title={String(mediaMessages.length)}>{mediaMessages.length > 99 ? '99+' : mediaMessages.length}</span>
           )}
         </button>
         <button
           className={`room-sidebar-tab ${
             activeTab === 'links' ? 'active' : ''
           }`}
+          aria-pressed={activeTab === 'links'}
           onClick={() => setActiveTab('links')}
         >
           <Link size={16} />
           <span>Links</span>
           {linkMessages.length > 0 && (
-            <span className='tab-count'>{linkMessages.length}</span>
+            <span className='tab-count' title={String(linkMessages.length)}>{linkMessages.length > 99 ? '99+' : linkMessages.length}</span>
           )}
         </button>
         <button
           className={`room-sidebar-tab ${
             activeTab === 'files' ? 'active' : ''
           }`}
+          aria-pressed={activeTab === 'files'}
           onClick={() => setActiveTab('files')}
         >
           <File size={16} />
           <span>Files</span>
           {fileMessages.length > 0 && (
-            <span className='tab-count'>{fileMessages.length}</span>
+            <span className='tab-count' title={String(fileMessages.length)}>{fileMessages.length > 99 ? '99+' : fileMessages.length}</span>
           )}
         </button>
       </div>
@@ -613,6 +618,7 @@ function RoomSidebar ({
       <div className='room-sidebar-footer'>
         {hasMoreMessages ? (
           <button
+            disabled={loadingOlder || !messages.length}
             className='parse-more-btn'
             onClick={() => onLoadMoreMessages(messages[0].id)}
           >
@@ -620,7 +626,7 @@ function RoomSidebar ({
           </button>
         ) : (
           <span className='all-messages-parse'>
-            All {messages.length} messages parsed
+            All messages loaded
           </span>
         )}
       </div>

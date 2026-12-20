@@ -276,13 +276,13 @@
 }
 
 .poll-create-btn {
-  background: var(--accent-primary);
+  background: var(--button-primary);
   color: var(--text-primary);
   border-color: var(--accent-primary);
 }
 
 .poll-create-btn:hover {
-  background: var(--accent-hover);
+  background: var(--button-primary-hover);
 }
 
 .poll-create-btn:disabled {

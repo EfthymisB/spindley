@@ -10,7 +10,7 @@
 .voice-memo-recording button,
 .voice-memo-preview button {
   padding: var(--spacing-sm);
-  background: var(--accent-primary);
+  background: var(--button-primary);
   color: var(--text-primary);
   border: none;
   border-radius: var(--radius-md);
@@ -35,16 +35,13 @@
   background: var(--error) !important;
 }
 
-button:hover {
-  background: var(--accent-hover);
-}
 
 .voice-memo-play-button:hover {
   background: transparent;
 }
 
 .voice-memo-button:hover:not(:disabled) {
-  background: var(--accent-hover);
+  background: var(--button-primary-hover);
 }
 
 .voice-memo-button:disabled {

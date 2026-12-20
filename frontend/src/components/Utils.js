@@ -116,7 +116,24 @@ const handleMessageClick = messageId => {
 /**
  * Single Utils export
  */
+function lastSeen (value, now = new Date()) {
+  const date = new Date(value)
+  if (Number.isNaN(date.getTime())) return 'Offline'
+  if (date.toDateString() === now.toDateString()) {
+    const time = date.toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' })
+    return 'Last seen at ' + time
+  }
+  const yesterday = new Date(now)
+  yesterday.setDate(now.getDate() - 1)
+  if (date.toDateString() === yesterday.toDateString()) return 'Last seen yesterday'
+  return 'Last seen ' + date.toLocaleDateString(undefined, {
+    day: 'numeric', month: 'short',
+    ...(date.getFullYear() === now.getFullYear() ? {} : { year: 'numeric' })
+  })
+}
+
 const Utils = {
+  lastSeen,
   formatDate,
   formatTimestamp,
   isSystemMessage,

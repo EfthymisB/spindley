@@ -98,7 +98,7 @@ function ThreadView ({
             </p>
           </div>
         </div>
-        <button className='thread-close' onClick={onClose}>
+        <button className='thread-close' aria-label='Close thread' onClick={onClose}>
           <X size={20} />
         </button>
       </div>
@@ -164,25 +164,6 @@ function ThreadView ({
         )}
         <div ref={messagesEndRef} />
       </div>
-
-      {/* <ChatMessages
-        messages={threadMessages}
-        loadingMoreRef={loadingMoreRef}
-        chatInputRef={chatInputRef}
-        hasMoreMessages={hasMoreMessages}
-        currentRoomData={currentRoomData}
-        userId={userId}
-        username={username}
-        allUsers={memoizedAllUsers}
-        lastReadMessageId={lastReadMessageId}
-        typingUsers={typingUsers}
-        currentRoom={currentRoom}
-        onStartThread={handleStartThread}
-        onOpenThread={handleOpenThread}
-        messagesEndRef={messagesEndRef}
-        messagesContainerRef={messagesContainerRef}
-        setToast={setToast}
-      /> */}
 
       {/* Thread Input */}
       <ChatInput

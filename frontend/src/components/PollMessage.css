@@ -99,7 +99,7 @@
 
 .poll-checkbox.checked,
 .poll-radio.checked {
-  background: var(--accent-primary);
+  background: var(--button-primary);
   border-color: var(--accent-primary);
 }
 
@@ -175,7 +175,7 @@
 
 .poll-progress-fill {
   height: 100%;
-  background: var(--accent-primary);
+  background: var(--button-primary);
   border-radius: var(--radius-md);
   transition: width var(--transition-slow);
 }
@@ -191,8 +191,8 @@
   display: flex;
   align-items: center;
   gap: var(--spacing-md);
-  padding-left: var(--spacing-xs);
-  border-top: 2px solid var(--border-default);
+  padding: 10px 4px 4px;
+  border-top: 1px solid var(--border-default);
   flex-wrap: wrap;
 }
 
@@ -284,8 +284,5 @@
   .poll-option-content {
     min-height: 18px;
   }
-  .poll-footer {
-    padding: 0;
-    padding-left: var(--spacing-sm);
-  }
+
 }

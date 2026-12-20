@@ -110,12 +110,12 @@
 }
 
 .confirm-modal-btn.cancel {
-  background: var(--accent-primary);
+  background: var(--button-primary);
   color: var(--text-primary, #fff);
 }
 
 .confirm-modal-btn.cancel:hover {
-  background: var(--accent-hover);
+  background: var(--button-primary-hover);
 }
 
 .confirm-modal-btn.confirm {

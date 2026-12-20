@@ -73,6 +73,7 @@ const ChatInput = React.memo(
           if (
             inputActionsRef.current &&
             !inputActionsRef.current.contains(e.target) &&
+            !e.target.closest('.expand-input-actions-btn') &&
             // ensure we haven't clicked on 'voice-memo-recording' or 'voice-memo-preview'
             !inputActionsRef.current.querySelector('.voice-memo-recording') &&
             !inputActionsRef.current.querySelector('.voice-memo-preview')
@@ -84,8 +85,16 @@ const ChatInput = React.memo(
 
       if (!showInputActions) return
 
+      const dismiss = event => {
+        if (event.key === 'Escape' && !inputActionsRef.current?.querySelector('.voice-memo-recording, .voice-memo-preview, .emoji-picker-popup, .gif-picker-popup')) {
+          setShowInputActions(false)
+          inputActionsRef.current?.previousElementSibling?.focus()
+        }
+      }
+      document.addEventListener('keydown', dismiss)
       document.addEventListener('click', handleClickOutsideInputActions)
       return () => {
+        document.removeEventListener('keydown', dismiss)
         document.removeEventListener('click', handleClickOutsideInputActions)
       }
     }, [showInputActions])
@@ -557,6 +566,7 @@ const ChatInput = React.memo(
             className={`expand-input-actions-btn ${
               showInputActions ? 'expanded' : ''
             }`}
+            aria-label='Message options' aria-expanded={showInputActions}
             onClick={toggleShowInputActions}
           >
             <Plus size={22} />
@@ -583,7 +593,7 @@ const ChatInput = React.memo(
               disabled={!socket}
             />
             <PollButton
-              onClick={() => setShowPollCreator(true)}
+              onClick={() => { setShowInputActions(false); setShowPollCreator(true) }}
               disabled={!socket}
             />
           </div>
@@ -599,7 +609,7 @@ const ChatInput = React.memo(
           />
 
           <button
-            className='send-button'
+            className='send-button' aria-label='Send message'
             onClick={sendMessage}
             disabled={!inputMessage.trim()}
           >

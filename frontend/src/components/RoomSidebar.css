@@ -81,59 +81,41 @@
    ROOM SIDEBAR - Tabs
    ========================================================================== */
 .room-sidebar-tabs {
-  display: flex;
-  gap: var(--spacing-xs);
-  padding: var(--spacing-md);
-  border-bottom: 1px solid var(--border-strong);
-  background: var(--bg-surface);
-  overflow-x: hidden;
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 2px;
+  padding: 6px 8px;
+  border-bottom: 1px solid var(--border-subtle);
 }
-
-.room-sidebar-tab {
-  flex: 1;
+.room-sidebar-tabs .room-sidebar-tab {
+  position: relative;
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: var(--spacing-xs);
-  padding: var(--spacing-sm) var(--spacing-md);
-  background: transparent;
-  border: 1px solid var(--border-subtle);
-  border-radius: var(--radius-md);
+  justify-content: center;
+  gap: 3px;
+  padding: 5px 0;
+  border: none;
+  border-radius: 9px;
   color: var(--text-secondary);
+  background: transparent;
+  font-size: 12px;
   cursor: pointer;
-  transition: all var(--transition-base);
-  font-size: var(--font-size-xs);
-  position: relative;
-  transition: all var(--transition-base);
 }
-
-.room-sidebar-tab:hover {
-  background: var(--bg-hover);
-  border-color: var(--border-strong);
-  color: var(--text-primary);
-}
-
-.room-sidebar-tab.active {
-  border-color: var(--border-accent);
-  color: var(--text-primary);
-}
-
-.room-sidebar-tab span {
-  white-space: nowrap;
-}
-
-.tab-count {
+.room-sidebar .room-sidebar-tabs .room-sidebar-tab > svg.lucide { width: 16px; height: 16px; }
+.room-sidebar-tab:hover { background: var(--bg-elevated); color: var(--text-primary); }
+.room-sidebar-tab.active { background: var(--accent-muted); color: var(--text-primary); }
+.room-sidebar-tab .tab-count {
   position: absolute;
-  top: -3px;
-  right: -3px;
-  background: var(--accent-primary);
-  color: var(--text-primary);
-  font-size: var(--font-size-xs);
-  font-weight: var(--font-weight-bold);
-  padding: 2px 6px;
-  border-radius: var(--radius-full);
-  /* min-width: 18px; */
-  text-align: center;
+  top: 2px;
+  right: 3px;
+  min-width: 15px;
+  padding: 0 3px;
+  box-sizing: border-box;
+  font: 600 10px/15px system-ui, sans-serif;
+  border-radius: 10px;
+  color: white;
+  background: var(--button-primary);
 }
 
 /* ==========================================================================
@@ -564,7 +546,7 @@
 }
 
 .file-download-btn:hover {
-  background: var(--accent-primary);
+  background: var(--button-primary);
   border-color: var(--accent-primary);
   transform: scale(1.1);
 }
@@ -608,13 +590,6 @@
     grid-template-columns: repeat(3, 1fr);
   }
 
-  .room-sidebar-tabs {
-    padding: var(--spacing-sm);
-  }
-
-  .room-sidebar-tab {
-    padding: var(--spacing-xs) var(--spacing-sm);
-  }
 }
 
 @media (max-width: 480px) {

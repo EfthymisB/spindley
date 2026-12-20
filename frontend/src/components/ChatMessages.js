@@ -10,20 +10,15 @@ import { getMediaTypes } from '../services/api'
 
 import ChatMessageItem from './ChatMessageItem'
 
-var USER_NAME_COLOURS = [
-  'hsl(200, 70%, 40%)',
-  'hsl(150, 70%, 40%)',
-  'hsl(50, 70%, 40%)',
-  'hsl(20, 70%, 40%)',
-  'hsl(0, 70%, 40%)',
-  'hsl(300, 70%, 40%)'
+const USER_NAME_COLOURS = [
+  '#89ceff', '#72e2be', '#f8db80', '#ffb488', '#ff9ba8', '#e4a6ff'
 ]
 
 const ChatMessages = React.memo(
   ({
     messages,
     chatInputRef,
-    loadingMoreRef,
+    loadingOlder,
     hasMoreMessages,
     currentRoomData,
     userId,
@@ -183,11 +178,9 @@ const ChatMessages = React.memo(
           )}
 
           {/* Loading more indicator */}
-          {loadingMoreRef.current && (
-            <div className='loading-more'>
-              <span className='loading-spinner'>
-                <LoaderCircle size={26} />
-              </span>
+          {loadingOlder && hasMoreMessages && (
+            <div className='loading-more' role='status'>
+              <LoaderCircle className='loading-spinner' size={18} aria-hidden />
               Loading older messages...
             </div>
           )}
