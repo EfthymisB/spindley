@@ -271,6 +271,7 @@
 
 .messages {
   flex: 1;
+  overflow-x: hidden;
   overflow-y: auto;
   padding: var(--spacing-sm);
   display: flex;
@@ -366,6 +367,38 @@
 .message-container {
   display: flex;
   align-items: center;
+  /* Sideways swipes reply to the message */
+  touch-action: pan-y pinch-zoom;
+  transition: transform 0.15s;
+}
+
+.message-container.swiping {
+  position: relative;
+  transform: translateX(var(--swipe));
+  transition: none;
+}
+
+/* Slides in from the side of the screen */
+.message-container.swiping::before {
+  content: '\21A9\FE0E';
+  position: absolute;
+  left: -44px;
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  border-radius: var(--radius-full);
+  background: var(--bg-elevated);
+  color: var(--text-primary);
+}
+
+.message-container.swiping.own-message::before {
+  left: auto;
+  right: -44px;
+}
+
+.message-container.swipe-ready::before {
+  background: var(--button-primary);
 }
 
 .message-container.thread-parent {

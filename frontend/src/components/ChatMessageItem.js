@@ -89,6 +89,52 @@ const ChatMessageItem = React.memo(
       return message.message_type.split('.')[1]
     }
 
+    // On phones, slide a message towards the middle to reply to it
+    const swipeRef = useRef(null)
+    const isOwn = msg.sender_id === userId
+    const canReply =
+      onReply && typeof msg.id === 'number' &&
+      msg.message_type !== 'deleted' && !Utils.isSystemMessage(msg)
+
+    const handleTouchStart = e => {
+      const { clientX, clientY } = e.touches[0]
+      // Swipes from the edge of the screen open the side menu
+      swipeRef.current =
+        canReply && e.touches.length === 1 && clientX > 30
+          ? { x: clientX, y: clientY, distance: 0, active: false }
+          : null
+    }
+
+    const handleTouchMove = e => {
+      const swipe = swipeRef.current
+      if (!swipe) return
+      const { clientX, clientY } = e.touches[0]
+      const distance = isOwn ? swipe.x - clientX : clientX - swipe.x
+      if (!swipe.active) {
+        // Scrolling, or the other way
+        if (Math.abs(clientY - swipe.y) > 10 || distance < -10) swipeRef.current = null
+        if (!swipeRef.current || distance < 10) return
+        swipe.active = true
+      }
+      e.stopPropagation()
+      swipe.distance = Math.min(Math.max(distance, 0), 80)
+      const row = e.currentTarget
+      row.style.setProperty('--swipe', `${isOwn ? -swipe.distance : swipe.distance}px`)
+      row.classList.add('swiping')
+      row.classList.toggle('swipe-ready', swipe.distance >= 60)
+    }
+
+    const handleTouchEnd = e => {
+      const swipe = swipeRef.current
+      swipeRef.current = null
+      if (!swipe?.active) return
+      e.currentTarget.classList.remove('swiping', 'swipe-ready')
+      if (e.type !== 'touchend') return
+      // Not also a swipe for the side menu
+      e.stopPropagation()
+      if (swipe.distance >= 60) onReply(msg)
+    }
+
     let mediaFileFormat
     let replyToMediaFileFormat
     if (msg.media_url) {
@@ -127,6 +173,10 @@ const ChatMessageItem = React.memo(
             .filter(Boolean)
             .join(' ')}
           onMouseLeave={handleMouseLeave}
+          onTouchStart={handleTouchStart}
+          onTouchMove={handleTouchMove}
+          onTouchEnd={handleTouchEnd}
+          onTouchCancel={handleTouchEnd}
           data-message-id={msg.id}
         >
           {msg.sender_id !== userId && !Utils.isSystemMessage(msg) ? (

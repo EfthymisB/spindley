@@ -74,6 +74,14 @@ const formatTimestamp = isoString => {
 
 const isSystemMessage = message => message?.message_type?.startsWith('system.')
 
+// The server refuses edits after 15 minutes
+const EDIT_WINDOW_MS = 15 * 60 * 1000
+
+const canEditMessage = (message, userId) =>
+  message.sender_id === userId &&
+  message.message_type === 'text' &&
+  Date.now() - new Date(message.timestamp) < EDIT_WINDOW_MS
+
 const getMessageReceiptIcon = message => {
   if (isSystemMessage(message)) return null
 
@@ -137,6 +145,8 @@ const Utils = {
   formatDate,
   formatTimestamp,
   isSystemMessage,
+  EDIT_WINDOW_MS,
+  canEditMessage,
   getMessageReceiptIcon,
   handleMessageClick,
   reactions

@@ -156,7 +156,6 @@ function ThreadView ({
                 username={username}
                 allUsers={allUsers}
                 onEdit={() => {}} // Not implemented in thread for simplicity
-                onReply={() => {}} // Not implemented in thread
                 onDelete={() => {}} // Not implemented in thread
               />
             </div>

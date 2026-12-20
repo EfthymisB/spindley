@@ -49,17 +49,13 @@ const MessageActions = forwardRef(
 
         // Calculate difference in milliseconds
         const diffMs = now - messageTime
-        const diffMinutes = diffMs / 1000 / 60
 
-        const canStillEdit =
-          message.sender_id === currentUserId &&
-          message.message_type === 'text' &&
-          diffMinutes < 15
+        const canStillEdit = Utils.canEditMessage(message, currentUserId)
 
         setCanEdit(canStillEdit)
 
         if (canStillEdit) {
-          const remainingMs = 15 * 60 * 1000 - diffMs
+          const remainingMs = Utils.EDIT_WINDOW_MS - diffMs
           const remainingMinutes = Math.floor(remainingMs / 1000 / 60)
           const remainingSeconds = Math.floor(
             (remainingMs % (1000 * 60)) / 1000
@@ -233,14 +229,16 @@ const MessageActions = forwardRef(
               isOwnMessage ? 'own-message' : ''
             }`}
           >
-            <button
-              onClick={() => {
-                onReply(message)
-                setShowActionsMenu(false)
-              }}
-            >
-              <Reply size={14} /> Reply
-            </button>
+            {onReply && (
+              <button
+                onClick={() => {
+                  onReply(message)
+                  setShowActionsMenu(false)
+                }}
+              >
+                <Reply size={14} /> Reply
+              </button>
+            )}
             {!message.is_thread_parent && !message.thread_id && onStartThread && (
               <button
                 onClick={() => {
