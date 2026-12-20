@@ -2069,6 +2069,7 @@ function Chat ({ username, userId, onLogout }) {
               setToast={setToast}
               messagesEndRef={messagesEndRef}
               onMessageSent={handleMessageSent}
+              messages={messages}
             />
           </>
         )}

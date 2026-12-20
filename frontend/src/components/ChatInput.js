@@ -15,6 +15,8 @@ import MentionInput from './MentionInput'
 import VoiceMemoRecorder from './VoiceMemoRecorder'
 import PollButton from './PollButton'
 import PollCreator from './PollCreator'
+import ConfirmModal from './ConfirmModal'
+import Utils from './Utils'
 import cryptoService from '../services/crypto'
 import { parseMentions } from './MentionUtils'
 import {
@@ -38,6 +40,7 @@ const ChatInput = React.memo(
       setToast,
       messagesEndRef,
       onMessageSent, // Callback when message is sent (for optimistic updates)
+      messages = [], // Arrow up edits the latest of our own
       threadId = null // Optional: if sending to a thread
     },
     ref
@@ -46,6 +49,8 @@ const ChatInput = React.memo(
     const [inputMessage, setInputMessage] = useState('')
     const [replyingTo, setReplyingTo] = useState(null)
     const [editingMessage, setEditingMessage] = useState(null)
+    // Message to edit next, while asking what to do with the changes to this one
+    const [nextEdit, setNextEdit] = useState(null)
     const [showInputActions, setShowInputActions] = useState(false)
     const [showPollCreator, setShowPollCreator] = useState(false)
 
@@ -66,6 +71,13 @@ const ChatInput = React.memo(
         document.querySelector('.input-area textarea')?.focus()
       }
     }))
+
+    // Edits and replies belong to the room they were started in
+    useEffect(() => {
+      setReplyingTo(null)
+      setNextEdit(null)
+      if (editingMessage) cancelEdit()
+    }, [currentRoom])
 
     useEffect(() => {
       function handleClickOutsideInputActions (e) {
@@ -180,6 +192,26 @@ const ChatInput = React.memo(
         sendMessage()
         return
       }
+    }
+
+    const startEditing = message => {
+      setNextEdit(null)
+      setEditingMessage(message)
+      setInputMessage(message.content)
+      mentionInputRef.current.focusEnd()
+    }
+
+    // Arrow up with no line above: edit our message before this one
+    const handleUpFromTop = () => {
+      if (!editingMessage && inputMessage) return
+      const index = messages.findIndex(msg => msg.id === editingMessage?.id)
+      const previous = (index < 0 ? messages : messages.slice(0, index)).findLast(
+        msg =>
+          typeof msg.id === 'number' && !msg.thread_id && Utils.canEditMessage(msg, userId)
+      )
+      if (!previous) return
+      if (editingMessage && inputMessage !== editingMessage.content) setNextEdit(previous)
+      else startEditing(previous)
     }
 
     // Handle emoji select
@@ -320,6 +352,39 @@ const ChatInput = React.memo(
       }
     }
 
+    // Returns whether the edit was saved
+    const saveEdit = async () => {
+      if (!inputMessage.trim()) {
+        setToast({ message: 'A message cannot be empty', type: 'info' })
+        return false
+      }
+      try {
+        const keyVersion = cryptoService.roomVersions.get(currentRoom)
+        if (!cryptoService.groupKeys[currentRoom]) {
+          throw new Error(
+            `No encryption key available for room: ${currentRoom}`
+          )
+        }
+
+        const encryptedContent = await cryptoService.encryptForGroup(
+          inputMessage,
+          currentRoom
+        )
+
+        await editMessageAPI(editingMessage.id, encryptedContent, keyVersion)
+        setEditingMessage(null)
+        setInputMessage('')
+        return true
+      } catch (err) {
+        console.error('Failed to edit message:', err)
+        setToast({
+          message: err.response?.data?.detail || 'Failed to edit message',
+          type: 'error'
+        })
+        return false
+      }
+    }
+
     // Send message
     const sendMessage = async () => {
       const keyVersion = cryptoService.roomVersions.get(currentRoom)
@@ -346,30 +411,8 @@ const ChatInput = React.memo(
         is_typing: false
       })
 
-      // Handle editing
       if (editingMessage) {
-        try {
-          if (!cryptoService.groupKeys[currentRoom]) {
-            throw new Error(
-              `No encryption key available for room: ${currentRoom}`
-            )
-          }
-
-          const encryptedContent = await cryptoService.encryptForGroup(
-            inputMessage,
-            currentRoom
-          )
-
-          await editMessageAPI(editingMessage.id, encryptedContent, keyVersion)
-          setEditingMessage(null)
-          setInputMessage('')
-        } catch (err) {
-          console.error('Failed to edit message:', err)
-          setToast({
-            message: err.response?.data?.detail || 'Failed to edit message',
-            type: 'error'
-          })
-        }
+        await saveEdit()
         return
       }
 
@@ -603,6 +646,7 @@ const ChatInput = React.memo(
             value={inputMessage}
             onChange={handleInputChange}
             onKeyPress={handleKeyPress}
+            onUpFromTop={messages.length > 0 ? handleUpFromTop : undefined}
             placeholder={`Message ${currentRoomDisplay}...`}
             users={allUsers}
             currentUserId={userId}
@@ -616,6 +660,25 @@ const ChatInput = React.memo(
             <Send size={20} />
           </button>
         </div>
+
+        {nextEdit && (
+          <ConfirmModal
+            title='Save your changes?'
+            message='You changed this message. Save it before editing the previous one?'
+            confirmText='Save'
+            cancelText='Discard'
+            onConfirm={async () => {
+              const next = nextEdit
+              setNextEdit(null)
+              if (await saveEdit()) startEditing(next)
+            }}
+            onCancel={() => startEditing(nextEdit)}
+            onClose={() => {
+              setNextEdit(null)
+              mentionInputRef.current.focusInput()
+            }}
+          />
+        )}
 
         {showPollCreator && (
           <PollCreator

@@ -11,7 +11,7 @@ import './MentionInput.css'
 import Avatar from './Avatar'
 
 const MentionInput = forwardRef(
-  ({ value, onChange, onKeyPress, placeholder, users, currentUserId }, ref) => {
+  ({ value, onChange, onKeyPress, onUpFromTop, placeholder, users, currentUserId }, ref) => {
     const [showSuggestions, setShowSuggestions] = useState(false)
     const [suggestions, setSuggestions] = useState([])
     const [selectedIndex, setSelectedIndex] = useState(0)
@@ -128,13 +128,29 @@ const MentionInput = forwardRef(
           }
         }
 
+        if (
+          e.key === 'ArrowUp' && onUpFromTop && !showSuggestions && !e.repeat &&
+          !e.shiftKey && !e.ctrlKey && !e.altKey && !e.metaKey
+        ) {
+          // The browser moves the cursor first. On the top line it stays put or goes to the start.
+          // shortcut: from the very start of a wrapped line it also goes to the start, measure lines if that bothers anyone
+          const { target } = e
+          const { selectionStart, selectionEnd } = target
+          const firstLine = !value.slice(0, selectionStart).includes('\n')
+          setTimeout(() => {
+            const stayed =
+              target.selectionStart === selectionStart && target.selectionEnd === selectionEnd
+            if (stayed || (firstLine && target.selectionEnd === 0)) onUpFromTop()
+          }, 0)
+        }
+
         if (e.key === 'Enter' && !e.shiftKey && !showSuggestions) {
           if (onKeyPress) {
             onKeyPress(e)
           }
         }
       },
-      [showSuggestions, suggestions, selectedIndex, insertMention, onKeyPress]
+      [showSuggestions, suggestions, selectedIndex, insertMention, onKeyPress, onUpFromTop, value]
     )
 
     const focusInput = () => {
@@ -166,7 +182,14 @@ const MentionInput = forwardRef(
             }, 0)
           }
         },
-        focusInput
+        focusInput,
+        // Once the new text is in the field
+        focusEnd: () =>
+          setTimeout(() => {
+            const textarea = textareaRef.current
+            textarea?.focus()
+            textarea?.setSelectionRange(textarea.value.length, textarea.value.length)
+          }, 0)
       }),
       [value, onChange]
     )
