@@ -102,6 +102,9 @@ function Chat ({ username, userId, onLogout }) {
   const [callButtonSlot, setCallButtonSlot] = useState(null)
   const [directCallWith, setDirectCallWith] = useState(null)
   const groupCallRef = useRef(null)
+  // Where the sound of calls plays
+  const [outputId, setOutputId] = useState('')
+  const callOutput = { id: outputId, set: setOutputId }
   const [toast, setToast] = useState(null)
   const [sidebarOpen, setSidebarOpen] = useState(false)
   const [touchStart, setTouchStart] = useState(null)
@@ -2079,6 +2082,7 @@ function Chat ({ username, userId, onLogout }) {
             buttonSlot={callButtonSlot}
             onStart={() => setShowRoomActions(false)}
             busy={Boolean(directCallWith) || inRoomCall}
+            output={callOutput}
             ref={groupCallRef}
           />
         )}
@@ -2156,6 +2160,7 @@ function Chat ({ username, userId, onLogout }) {
           socket={socket}
           username={username}
           onPeerChange={setDirectCallWith}
+          output={callOutput}
           ref={voiceCallRef}
         />
       )}

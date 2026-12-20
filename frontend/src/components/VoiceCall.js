@@ -1,4 +1,6 @@
 import { getIceServers } from '../services/api'
+import { chosenConstraints, replaceDevice, useOutput } from '../utils/callDevices'
+import { DeviceMenu } from './CallMenu'
 import CallTimer from './CallTimer'
 import React, {
   forwardRef,
@@ -8,15 +10,19 @@ import React, {
   useState
 } from 'react'
 import Peer from 'simple-peer'
-import { Phone, PhoneOff, PhoneIncoming } from 'lucide-react'
+import { ChevronDown, Phone, PhoneOff, PhoneIncoming, Volume2, VolumeX } from 'lucide-react'
 import './VoiceCall.css'
 
-const VoiceCall = forwardRef(({ socket, username, onPeerChange }, ref) => {
+const VoiceCall = forwardRef(({ socket, username, onPeerChange, output }, ref) => {
   const [inCall, setInCall] = useState(false)
   const [incomingCall, setIncomingCall] = useState(null)
   const [callStatus, setCallStatus] = useState('')
   const [peerName, setPeerName] = useState(null)
   const [connectedAt, setConnectedAt] = useState(null)
+  // Silences the other person on this device only
+  const [peerMuted, setPeerMuted] = useState(false)
+  const [menuOpen, setMenuOpen] = useState(false)
+  const [switching, setSwitching] = useState(false)
 
   const callRequestedRef = useRef(null)
   const callReceivedRef = useRef(null)
@@ -27,6 +33,7 @@ const VoiceCall = forwardRef(({ socket, username, onPeerChange }, ref) => {
   const streamRef = useRef(null)
   const requestId = useRef(0)
   const userAudio = useRef(null)
+  const remoteAudio = useRef(null)
   const callTimeoutRef = useRef(null)
   const remoteSidRef = useRef(null)
   const hasTimedOutRef = useRef(false)
@@ -46,6 +53,14 @@ const VoiceCall = forwardRef(({ socket, username, onPeerChange }, ref) => {
   }, [])
 
   useEffect(() => onPeerChange(peerName), [peerName])
+  useOutput(remoteAudio, output.id)
+
+  useEffect(() => {
+    if (!menuOpen) return
+    const close = e => !e.target.closest('.active-call') && setMenuOpen(false)
+    document.addEventListener('click', close)
+    return () => document.removeEventListener('click', close)
+  }, [menuOpen])
 
   const playSound = ref => {
     if (ref.current) {
@@ -207,10 +222,34 @@ const VoiceCall = forwardRef(({ socket, username, onPeerChange }, ref) => {
     if (userAudio.current && userAudio.current.srcObject) {
       userAudio.current.srcObject.getTracks().forEach(track => track.stop())
     }
+    if (remoteAudio.current) remoteAudio.current.srcObject = null
+    setPeerMuted(false)
+    setMenuOpen(false)
     remoteSidRef.current = null
     pendingSignals.current = []
     setPeerName(null)
     setConnectedAt(null)
+  }
+
+  const playRemote = stream => {
+    remoteAudio.current.srcObject = stream
+    remoteAudio.current.play().catch(err => console.error('Failed to play call:', err))
+  }
+
+  const switchMicrophone = async deviceId => {
+    const attempt = requestId.current
+    setSwitching(true)
+    try {
+      const track = await replaceDevice(streamRef.current.getAudioTracks()[0], deviceId)
+      if (attempt !== requestId.current) return track.stop()
+      streamRef.current = new MediaStream([track])
+      const sender = peerRef.current?._pc?.getSenders().find(s => s.track?.kind === 'audio')
+      await sender?.replaceTrack(track)
+    } catch (err) {
+      console.error('Failed to switch device:', err)
+    } finally {
+      setSwitching(false)
+    }
   }
 
   const startCall = async targetUsername => {
@@ -228,13 +267,9 @@ const VoiceCall = forwardRef(({ socket, username, onPeerChange }, ref) => {
 
       const attempt = ++requestId.current
       const [stream, iceServers] = await Promise.all([
-        navigator.mediaDevices.getUserMedia({
-          audio: {
-            echoCancellation: true,
-            noiseSuppression: true,
-            autoGainControl: true
-          }
-        }),
+        chosenConstraints('audio').then(audio =>
+          navigator.mediaDevices.getUserMedia({ audio })
+        ),
         getIceServers()
       ])
 
@@ -269,9 +304,7 @@ const VoiceCall = forwardRef(({ socket, username, onPeerChange }, ref) => {
       peer.on('stream', remoteStream => {
         console.log('📡 Received remote stream')
         stopAllSounds()
-        const audio = new Audio()
-        audio.srcObject = remoteStream
-        audio.play()
+        playRemote(remoteStream)
       })
 
       peer.on('connect', () => {
@@ -312,13 +345,9 @@ const VoiceCall = forwardRef(({ socket, username, onPeerChange }, ref) => {
     try {
       const attempt = ++requestId.current
       const [stream, iceServers] = await Promise.all([
-        navigator.mediaDevices.getUserMedia({
-          audio: {
-            echoCancellation: true,
-            noiseSuppression: true,
-            autoGainControl: true
-          }
-        }),
+        chosenConstraints('audio').then(audio =>
+          navigator.mediaDevices.getUserMedia({ audio })
+        ),
         getIceServers()
       ])
 
@@ -350,9 +379,7 @@ const VoiceCall = forwardRef(({ socket, username, onPeerChange }, ref) => {
 
       peer.on('stream', remoteStream => {
         console.log('📡 Received remote stream')
-        const audio = new Audio()
-        audio.srcObject = remoteStream
-        audio.play()
+        playRemote(remoteStream)
       })
 
       peer.on('connect', () => {
@@ -424,6 +451,7 @@ const VoiceCall = forwardRef(({ socket, username, onPeerChange }, ref) => {
   return (
     <div className='voice-call'>
       <audio ref={userAudio} muted />
+      <audio ref={remoteAudio} muted={peerMuted} />
 
       {incomingCall && !inCall && (
         <div className='incoming-call' role='alert'>
@@ -457,6 +485,34 @@ const VoiceCall = forwardRef(({ socket, username, onPeerChange }, ref) => {
               <><CallTimer since={connectedAt} /> · {peerName}</>
             )}
           </p>
+          {callStatus === 'connected' && (
+            <>
+              <button
+                onClick={() => setPeerMuted(!peerMuted)}
+                className={`call-option ${peerMuted ? 'disabled' : ''}`}
+                title={peerMuted ? `Unmute ${peerName} for me` : `Mute ${peerName} for me`}
+              >
+                {peerMuted ? <VolumeX size={18} /> : <Volume2 size={18} />}
+              </button>
+              <button
+                onClick={() => setMenuOpen(!menuOpen)}
+                className='call-option'
+                disabled={switching}
+                aria-expanded={menuOpen}
+                title='Choose microphone and sound output'
+              >
+                <ChevronDown size={18} />
+              </button>
+            </>
+          )}
+          {menuOpen && (
+            <DeviceMenu
+              track={streamRef.current?.getAudioTracks()[0]}
+              onChoose={switchMicrophone}
+              output={output}
+              onClose={() => setMenuOpen(false)}
+            />
+          )}
           <button onClick={endCall} className='end-call-button' title='Hang up'>
             <PhoneOff size={16} style={{ verticalAlign: 'middle' }} />
           </button>
