@@ -3,21 +3,29 @@ import React, {
   useEffect,
   useImperativeHandle,
   useRef,
+  useLayoutEffect,
   useState,
   useMemo,
   useCallback
 } from 'react'
+import { Users } from 'lucide-react'
+import { searchEmojis } from '../utils/emojiSearch'
 import './MentionInput.css'
 import Avatar from './Avatar'
 
+const ROOM_TAGS = [
+  { name: 'all', hint: 'Everyone in the room' },
+  { name: 'here', hint: 'Everyone online now' }
+]
+
 const MentionInput = forwardRef(
-  ({ value, onChange, onKeyPress, onUpFromTop, placeholder, users, currentUserId }, ref) => {
+  ({ value, onChange, onKeyPress, onUpFromTop, placeholder, users, currentUserId, canTagRoom }, ref) => {
     const [showSuggestions, setShowSuggestions] = useState(false)
     const [suggestions, setSuggestions] = useState([])
     const [selectedIndex, setSelectedIndex] = useState(0)
-    const [mentionStart, setMentionStart] = useState(null)
+    // Where the word that a suggestion replaces begins
+    const [wordStart, setWordStart] = useState(null)
     const textareaRef = useRef(null)
-    const filterTimeoutRef = useRef(null)
 
     // Filter users (exclude current user) - memoized
     const availableUsers = useMemo(
@@ -25,86 +33,73 @@ const MentionInput = forwardRef(
       [users, currentUserId]
     )
 
-    // Debounced mention detection
+    // Suggestions for the '@name' or ':emoji' being typed before the cursor
+    const findSuggestions = textBeforeCursor => {
+      const emoji = textBeforeCursor.match(/(?:^|\s):([\w+-]{2,20})$/)
+      if (emoji) {
+        return [
+          textBeforeCursor.length - emoji[1].length - 1,
+          searchEmojis(emoji[1]).map(({ id, native }) => ({ key: id, text: native, emoji: native, label: `:${id}:` }))
+        ]
+      }
+
+      // Not inside an email address
+      const mention = textBeforeCursor.match(/(?<![\w.])@(\w{0,20})$/)
+      if (!mention) return [0, []]
+      const query = mention[1].toLowerCase()
+      return [
+        mention.index,
+        [
+          ...(canTagRoom ? ROOM_TAGS : [])
+            .filter(tag => tag.name.startsWith(query))
+            .map(tag => ({ key: tag.name, text: '@' + tag.name, label: '@' + tag.name, hint: tag.hint })),
+          ...availableUsers
+            .filter(user => user.username.toLowerCase().startsWith(query))
+            .map(user => ({ key: user.id, text: '@' + user.username, label: '@' + user.username, user }))
+        ].slice(0, 5)
+      ]
+    }
+
+    // Debounced, so fast typing does not search on every key
     useEffect(() => {
-      // Clear previous timeout
-      if (filterTimeoutRef.current) {
-        clearTimeout(filterTimeoutRef.current)
-      }
+      const timeout = setTimeout(() => {
+        const textarea = textareaRef.current
+        if (!textarea) return
+        const [start, found] = findSuggestions(value.substring(0, textarea.selectionStart))
+        setWordStart(start)
+        setSuggestions(found)
+        setSelectedIndex(0)
+        setShowSuggestions(found.length > 0)
+      }, 150)
+      return () => clearTimeout(timeout)
+    }, [value, availableUsers, canTagRoom])
 
-      // Debounce by 150ms
-      filterTimeoutRef.current = setTimeout(() => {
+    // As tall as the text, up to the limit in the stylesheet
+    useLayoutEffect(() => {
+      const textarea = textareaRef.current
+      textarea.style.height = 'auto'
+      const border = textarea.offsetHeight - textarea.clientHeight
+      textarea.style.height = `${textarea.scrollHeight + border}px`
+    }, [value])
+
+    const insertSuggestion = useCallback(
+      ({ text }) => {
         const textarea = textareaRef.current
         if (!textarea) return
 
-        const cursorPos = textarea.selectionStart
-        const textBeforeCursor = value.substring(0, cursorPos)
+        const before = value.substring(0, wordStart)
+        const after = value.substring(textarea.selectionStart)
 
-        // Check if we're typing after an @
-        const lastAtIndex = textBeforeCursor.lastIndexOf('@')
-
-        if (lastAtIndex === -1) {
-          if (showSuggestions) setShowSuggestions(false)
-          return
-        }
-
-        const textAfterAt = textBeforeCursor.substring(lastAtIndex + 1)
-        const hasSpaceAfterAt = textAfterAt.includes(' ')
-
-        if (!hasSpaceAfterAt) {
-          const query = textAfterAt.toLowerCase()
-
-          // Only filter if query is reasonable length
-          if (query.length > 20) {
-            if (showSuggestions) setShowSuggestions(false)
-            return
-          }
-
-          const filtered = availableUsers.filter(user =>
-            user.username.toLowerCase().startsWith(query)
-          )
-
-          if (filtered.length > 0) {
-            setSuggestions(filtered)
-            if (!showSuggestions) setShowSuggestions(true)
-            setMentionStart(lastAtIndex)
-            setSelectedIndex(0)
-          } else {
-            if (showSuggestions) setShowSuggestions(false)
-          }
-        } else {
-          if (showSuggestions) setShowSuggestions(false)
-        }
-      }, 150) // Increased debounce to 150ms
-
-      return () => {
-        if (filterTimeoutRef.current) {
-          clearTimeout(filterTimeoutRef.current)
-        }
-      }
-    }, [value, availableUsers, showSuggestions])
-
-    const insertMention = useCallback(
-      username => {
-        const textarea = textareaRef.current
-        if (!textarea) return
-
-        const cursorPos = textarea.selectionStart
-        const textBefore = value.substring(0, mentionStart)
-        const textAfter = value.substring(cursorPos)
-
-        const newText = `${textBefore}@${username} ${textAfter}`
-
-        onChange({ target: { value: newText } })
+        onChange({ target: { value: `${before}${text} ${after}` } })
         setShowSuggestions(false)
 
         setTimeout(() => {
-          const newCursorPos = mentionStart + username.length + 2
-          textarea.setSelectionRange(newCursorPos, newCursorPos)
+          const cursor = wordStart + text.length + 1
+          textarea.setSelectionRange(cursor, cursor)
           focusInput()
         }, 0)
       },
-      [value, mentionStart, onChange]
+      [value, wordStart, onChange]
     )
 
     const handleKeyDown = useCallback(
@@ -120,7 +115,7 @@ const MentionInput = forwardRef(
             )
           } else if (e.key === 'Enter' || e.key === 'Tab') {
             e.preventDefault()
-            insertMention(suggestions[selectedIndex].username)
+            insertSuggestion(suggestions[selectedIndex])
             return
           } else if (e.key === 'Escape') {
             e.preventDefault()
@@ -150,7 +145,7 @@ const MentionInput = forwardRef(
           }
         }
       },
-      [showSuggestions, suggestions, selectedIndex, insertMention, onKeyPress, onUpFromTop, value]
+      [showSuggestions, suggestions, selectedIndex, insertSuggestion, onKeyPress, onUpFromTop, value]
     )
 
     const focusInput = () => {
@@ -207,22 +202,29 @@ const MentionInput = forwardRef(
 
         {showSuggestions && suggestions.length > 0 && (
           <div className='mention-suggestions'>
-            {suggestions.slice(0, 5).map((user, index) => (
+            {suggestions.map((suggestion, index) => (
               <div
-                key={user.id}
+                key={suggestion.key}
                 className={`mention-suggestion ${
                   index === selectedIndex ? 'selected' : ''
                 }`}
-                onClick={() => insertMention(user.username)}
+                onClick={() => insertSuggestion(suggestion)}
                 onMouseDown={e => e.preventDefault()}
               >
-                <Avatar
-                  avatarUrl={user.avatar_url}
-                  username={user.username}
-                  size='tiny'
-                />
-                <span className='mention-username'>@{user.username}</span>
-                {user.is_online && <span className='mention-online-dot'></span>}
+                {suggestion.user ? (
+                  <Avatar
+                    avatarUrl={suggestion.user.avatar_url}
+                    username={suggestion.user.username}
+                    size='tiny'
+                  />
+                ) : (
+                  <span className='mention-icon'>{suggestion.emoji ?? <Users size={18} />}</span>
+                )}
+                <span className='mention-username'>
+                  {suggestion.label}
+                  {suggestion.hint && <small>{suggestion.hint}</small>}
+                </span>
+                {suggestion.user?.is_online && <span className='mention-online-dot'></span>}
               </div>
             ))}
           </div>

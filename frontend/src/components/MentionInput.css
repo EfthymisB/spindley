@@ -41,6 +41,17 @@
   color: var(--accent-hover);
 }
 
+.mention-username small {
+  margin-left: var(--spacing-sm);
+  color: var(--text-secondary);
+}
+
+.mention-icon {
+  display: grid;
+  place-items: center;
+  font-size: var(--font-size-lg);
+}
+
 .mention-online-dot {
   width: 8px;
   height: 8px;

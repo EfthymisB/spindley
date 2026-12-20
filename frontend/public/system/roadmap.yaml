@@ -1,6 +1,21 @@
 roadmap:
   - date: "Dec 20 2026"
     items:
+      - feature: "**Tag everyone with @all**, or everyone who is online with **@here**. Both are in the list when you type @ in a room."
+        completed: true
+        time: "18:55"
+      - feature: "**Move between images** in a chat. Swipe on phones, use the arrow keys or buttons on a computer. Older images load as you go."
+        completed: true
+        time: "18:55"
+      - feature: "**Emoji suggestions** while you type. Try :ey"
+        completed: true
+        time: "18:55"
+      - feature: "**Jump to the latest message** with the arrow button that shows when you scroll up."
+        completed: true
+        time: "18:55"
+      - feature: "**The message box grows** as you type more lines."
+        completed: true
+        time: "18:55"
       - feature: "**Arrow up** in an empty message box edits your last message, then the ones before it. If you changed the text, it asks whether to save it first."
         completed: true
         time: "18:18"
@@ -44,6 +59,9 @@ roadmap:
         completed: true
         time: "00:31"
     bugfixes:
+      - bug: "**Line breaks** in messages are kept."
+        fixed: true
+        time: "18:55"
       - bug: "**Switching rooms while editing** now closes the edit. It could be saved with the key of the other room."
         fixed: true
         time: "18:18"
@@ -475,9 +493,7 @@ wishlist:
   - "Archive / remove rooms (**DMs too**)"
   - "Pin rooms"
   - "Favourite users"
-  - "Navigate to **previous/next image** within the room"
   - "Allow upload of files (**pdf, csv, etc.**)"
-  - "Tag **@all** within a room"
   - "When tagging in a muted room, show a **new count indicator for mentions**"
   - "Add **system welcome message**"
   - "Option to keep rooms that the user left, up to the **last message they were part of** (read-only)"

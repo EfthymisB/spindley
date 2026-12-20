@@ -323,12 +323,7 @@ try {
   await bob.setViewportSize({ width: 390, height: 844 })
   const touch = await bob.context().newCDPSession(bob)
   await touch.send('Emulation.setTouchEmulationEnabled', { enabled: true })
-  const slide = async (content, dx, dy = 0, from, beforeRelease) => {
-    const row = rows(bob).filter({ hasText: content })
-    await row.scrollIntoViewIfNeeded()
-    const box = await row.locator('.message').boundingBox()
-    const x = from ?? box.x + box.width / 2
-    const y = box.y + box.height / 2
+  const drag = async (x, y, dx, dy, beforeRelease) => {
     await touch.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x, y }] })
     for (let i = 1; i <= 10; i++) {
       await touch.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x: x + dx * i / 10, y: y + dy * i / 10 }] })
@@ -336,6 +331,13 @@ try {
     await beforeRelease?.()
     await touch.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] })
     await bob.waitForTimeout(250)
+  }
+  const slide = async (content, dx, dy = 0, from, beforeRelease) => {
+    const row = rows(bob).filter({ hasText: content })
+    await row.scrollIntoViewIfNeeded()
+    const box = await row.locator('.message').boundingBox()
+    const x = from ?? box.x + box.width / 2
+    await drag(x, box.y + box.height / 2, dx, dy, beforeRelease)
   }
   const replying = bob.locator('.reply-preview')
   await slide('edit one', 30)
@@ -360,10 +362,153 @@ try {
   await slide('edit one', 200, 0, 10)
   await bob.locator('.sidebar.sidebar-open').waitFor()
   await bob.getByRole('button', { name: 'Close navigation' }).click()
+  await bob.setViewportSize({ width: 1440, height: 960 })
+  console.log('Messages answered by swiping')
+  // The box grows with the text, and the message keeps its line breaks.
+  const boxHeight = () => field.evaluate(box => box.offsetHeight)
+  const oneLine = await boxHeight()
+  await field.pressSequentially('first')
+  assert.equal(await boxHeight(), oneLine)
+  for (const line of ['second', '', 'fourth']) {
+    await field.press('Shift+Enter')
+    await field.pressSequentially(line)
+  }
+  assert.ok(await boxHeight() > oneLine * 2)
+  assert.ok(await field.evaluate(box => box.scrollHeight <= box.clientHeight), 'The text does not fit')
+  const tall = await boxHeight()
+  await field.press('Enter')
+  const lines = rows(bob).filter({ hasText: 'fourth' }).locator('.message-content')
+  await lines.waitFor()
+  assert.match(await lines.innerText(), /first\nsecond\n\n+fourth/)
+  assert.equal(await boxHeight(), oneLine)
+  await field.fill('line\n'.repeat(30))
+  assert.ok(await boxHeight() <= 152 && await boxHeight() > tall)
+  await field.fill('')
+  console.log('Line breaks kept and message box grown')
+  // Tag the room and pick an emoji from the suggestions.
+  const suggestion = alice.locator('.mention-suggestion')
+  await field.pressSequentially('hi @')
+  await suggestion.filter({ hasText: '@here' }).waitFor()
+  assert.deepEqual(await suggestion.locator('.mention-username').allTextContents(),
+    ['@allEveryone in the room', '@hereEveryone online now', '@bob'])
+  await field.press('Enter')
+  await holds('hi @all ')
+  await field.pressSequentially('look :ey')
+  await suggestion.filter({ hasText: ':eyes:' }).click()
+  await holds('hi @all look 👀 ')
+  await field.press('Enter')
+  await bob.locator('.mention.mention-me').getByText('@all').waitFor()
+  await alice.locator('.mention:not(.mention-me)').getByText('@all').waitFor()
+  for (const typed of ['bob@h', 'at 10:30']) {
+    await field.fill(typed)
+    await alice.waitForTimeout(300)
+    assert.equal(await suggestion.count(), 0)
+  }
+  await field.fill('')
+  console.log('Room tagged and emoji suggested')
+  // Move between the images of a chat, also to ones that are not loaded yet.
+  const picture = async (name, width, height, colour) => {
+    const data = await alice.evaluate(([width, height, colour]) => {
+      const canvas = Object.assign(document.createElement('canvas'), { width, height })
+      const context = canvas.getContext('2d')
+      context.fillStyle = colour
+      context.fillRect(0, 0, width, height)
+      return canvas.toDataURL('image/png').split(',')[1]
+    }, [width, height, colour])
+    const count = await bob.locator('.media-message').count()
+    await alice.locator('.media-upload-container input').first().setInputFiles({ name, mimeType: 'image/png', buffer: Buffer.from(data, 'base64') })
+    await alice.locator('.send-media-btn').click()
+    await bob.locator('.media-message').nth(count).waitFor()
+  }
+  await picture('one.png', 1600, 900, 'teal')
+  for (const content of ['between a', 'between b', 'between c']) {
+    await field.fill(content)
+    await field.press('Enter')
+    await bob.locator('.message-content').getByText(content).waitFor()
+  }
+  await picture('two.png', 600, 1400, 'purple')
+  await picture('three.png', 300, 300, 'orange')
+  const viewer = bob.getByRole('dialog', { name: 'Image preview' })
+  const shows = async name => {
+    await viewer.locator('.image-viewer-info').getByText(name).waitFor()
+    await bob.waitForFunction(name => {
+      const image = document.querySelector('.image-viewer-slide[aria-hidden=false] img')
+      const box = image?.getBoundingClientRect()
+      return image?.alt === name && image.naturalWidth > 0 && box.left >= 0 && box.right <= innerWidth &&
+        box.top >= 0 && box.bottom <= innerHeight && Math.abs(box.left + box.right - innerWidth) < 3
+    }, name)
+  }
+  await bob.locator('.media-message').last().click()
+  await shows('three.png')
+  assert.ok(await viewer.getByLabel('Next image').isDisabled())
+  await bob.keyboard.press('ArrowLeft')
+  await shows('two.png')
+  await viewer.getByLabel('Previous image').click()
+  await shows('one.png')
+  assert.ok(await viewer.getByLabel('Previous image').isDisabled())
+  await bob.keyboard.press('ArrowRight')
+  await bob.keyboard.press('ArrowRight')
+  await shows('three.png')
+  await bob.keyboard.press('Escape')
+  await viewer.waitFor({ state: 'detached' })
+  // A key pressed while the last move settles still counts.
+  for (const delay of [0, 60, 80, 90, 95, 100]) {
+    await bob.locator('.media-message').last().click()
+    await viewer.waitFor()
+    await bob.waitForTimeout(delay)
+    await bob.keyboard.press('ArrowLeft')
+    await bob.waitForTimeout(150)
+    await shows('two.png')
+    await bob.keyboard.press('Escape')
+    await viewer.waitFor({ state: 'detached' })
+  }
+  // On a phone by swiping. The side menu stays closed.
+  await bob.setViewportSize({ width: 390, height: 844 })
+  const swipe = dx => drag(195 - dx / 2, 420, dx, 0)
+  await bob.locator('.media-message').last().click()
+  await shows('three.png')
+  await swipe(250)
+  await shows('two.png')
+  await swipe(250)
+  await shows('one.png')
+  await swipe(-250)
+  await shows('two.png')
+  assert.equal(await bob.locator('.sidebar.sidebar-open').count(), 0)
+  await viewer.getByLabel('Close preview').click()
+  await viewer.waitFor({ state: 'detached' })
   await touch.send('Emulation.setTouchEmulationEnabled', { enabled: false })
   await touch.detach()
   await bob.setViewportSize({ width: 1440, height: 960 })
-  console.log('Messages answered by swiping')
+  // With only two messages loaded at a time, going back loads more until there is another image.
+  await bob.route('**/api/messages?*', route => route.continue({ url: route.request().url().replace('limit=50', 'limit=2') }))
+  await bob.reload()
+  await enter(bob)
+  await bob.locator('.media-message').last().click()
+  await shows('three.png')
+  await bob.keyboard.press('ArrowLeft')
+  await shows('two.png')
+  await bob.keyboard.press('ArrowLeft')
+  await shows('one.png')
+  // There is no image before this one, so it comes back once everything is loaded.
+  await bob.keyboard.press('ArrowLeft')
+  await bob.locator('.no-more-messages').waitFor({ state: 'attached' })
+  await shows('one.png')
+  await bob.keyboard.press('Escape')
+  await bob.unroute('**/api/messages?*')
+  console.log('Moved between images with keys, buttons and swipes')
+  // A button leads back to the latest message.
+  await field.fill(Array.from({ length: 40 }, (_, i) => 'line ' + i).join('\n\n'))
+  await field.press('Enter')
+  await bob.locator('.message-content').getByText('line 39').waitFor()
+  const jump = bob.getByTitle('Jump to the latest message')
+  const distance = () => bob.locator('.messages').evaluate(list => list.scrollHeight - list.scrollTop - list.clientHeight)
+  await bob.locator('.messages').evaluate(list => { list.scrollTop = 100 })
+  await jump.waitFor()
+  await jump.click()
+  await jump.waitFor({ state: 'detached' })
+  await bob.waitForTimeout(800)
+  assert.ok(await distance() < 20, 'Not at the bottom: ' + await distance())
+  console.log('Jumped to the latest message')
   await alice.getByLabel('Message options').click()
   await alice.locator('.voice-memo-button').click()
   await alice.waitForTimeout(1200)
@@ -544,6 +689,11 @@ try {
   await alice.locator('.room-item').filter({ hasText: 'bob' }).click()
   await alice.locator('.reply-preview').waitFor({ state: 'detached' })
   await holds('')
+  // Two people have no room to tag.
+  await field.fill('@')
+  await suggestion.filter({ hasText: '@bob' }).waitFor()
+  assert.equal(await suggestion.filter({ hasText: '@all' }).count(), 0)
+  await field.fill('')
   // The end of a direct call shows in the chat of the two. A room call shows to everyone in the room.
   await alice.locator('.room-item').filter({ hasText: 'bob' }).click()
   await alice.locator('.system-message-content').getByText(/^Voice call ended · 0:\d\d$/).first().waitFor()

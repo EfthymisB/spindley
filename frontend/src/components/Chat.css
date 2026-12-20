@@ -771,6 +771,14 @@
   margin: 0;
 }
 
+.message-paragraph {
+  white-space: pre-line;
+}
+
+p.message-paragraph + p.message-paragraph {
+  margin-top: 1em;
+}
+
 .message-content ul,
 .message-content ol {
   margin: 0.25em 0;
@@ -826,6 +834,33 @@
 }
 
 /* Typing indicator in messages */
+.jump-to-bottom {
+  position: relative;
+}
+
+.jump-to-bottom button {
+  position: absolute;
+  bottom: var(--spacing-md);
+  left: 50%;
+  transform: translateX(-50%);
+  display: grid;
+  place-items: center;
+  width: 40px;
+  height: 40px;
+  padding: 0;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-full);
+  background: var(--bg-elevated);
+  color: var(--text-primary);
+  box-shadow: var(--shadow-lg);
+  cursor: pointer;
+  z-index: 5;
+}
+
+.jump-to-bottom button:hover {
+  background: var(--bg-accent);
+}
+
 .typing-indicator-message {
   display: flex;
   align-items: center;
@@ -1552,7 +1587,7 @@
 .message-container:not(.system) .message { padding: 10px 14px; overflow-wrap: anywhere; }
 .message-content { line-height: 1.5; }
 .input-area { padding: 7px 10px max(7px, env(safe-area-inset-bottom)); gap: 6px; border-top: 1px solid var(--border-subtle); }
-.input-area textarea { border-radius: 14px; border: 1px solid var(--border-strong); padding: 8px 12px; line-height: 1.4; font-size: 16px; }
+.input-area textarea { box-sizing: border-box; max-height: min(152px, 30dvh); border-radius: 14px; border: 1px solid var(--border-strong); padding: 8px 12px; line-height: 1.4; font-size: 16px; }
 .input-area textarea:focus { outline: 0; border-color: #969dff; box-shadow: none; }
 .input-area .send-button:not(:disabled) { background: #5858d9; color: white; border-radius: 12px; }
 @media (min-width: 769px) {

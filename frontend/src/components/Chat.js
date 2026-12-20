@@ -1363,6 +1363,7 @@ function Chat ({ username, userId, onLogout }) {
     return () => socket.off('call_status', updateCall)
   }, [socket])
 
+  const roomMembers = rooms.find(room => room.name === currentRoom)?.members
   const roomWithCall = rooms.find(room => room.name === currentRoom && room.call)
   const inRoomCall = rooms.some(room => room.call?.user_ids.includes(userId))
 
@@ -1441,6 +1442,7 @@ function Chat ({ username, userId, onLogout }) {
             roomListRef.current?.refreshRooms()
           }).catch(() => console.warn('Could not update read status'))
         }
+        return true
       } catch (err) {
         if (request.signal.aborted) return
         if (err.response?.status !== 401) {
@@ -2041,6 +2043,7 @@ function Chat ({ username, userId, onLogout }) {
               loadingOlder={loadingOlder}
               chatInputRef={chatInputRef}
               hasMoreMessages={hasMoreMessages}
+              onLoadOlder={() => loadMessages(messages[0]?.id)}
               currentRoomData={currentRoomData}
               userId={userId}
               username={username}
@@ -2070,6 +2073,7 @@ function Chat ({ username, userId, onLogout }) {
               messagesEndRef={messagesEndRef}
               onMessageSent={handleMessageSent}
               messages={messages}
+              members={roomMembers}
             />
           </>
         )}
@@ -2144,6 +2148,7 @@ function Chat ({ username, userId, onLogout }) {
           parentMessage={activeThread}
           currentRoom={currentRoom}
           currentRoomData={currentRoomData}
+          members={roomMembers}
           userId={userId}
           username={username}
           userInfo={userInfo}

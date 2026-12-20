@@ -1,4 +1,3 @@
-import { fetchAttachment } from '../services/api'
 import React, { useState, useEffect } from 'react'
 import {
   X,
@@ -11,27 +10,22 @@ import {
 
 import './MediaUpload.css'
 import { getFullMediaUrl } from '../config'
-import cryptoService from '../services/crypto'
 import fileHelpers from '../utils/fileHelpers'
+import { downloadFile, useDecryptedFile } from '../utils/decryptedFile'
 import PdfViewer from './PDFViewer'
 
 function MediaDisplay ({
   mediaUrl,
   mediaType,
   thumbnailUrl,
-  width,
-  height,
   pages,
   mediaSize,
-  timestamp,
   filename,
   isReply = false,
-  roomName
+  roomName,
+  onOpen // Shows the image full screen
 }) {
   const [lightboxOpen, setLightboxOpen] = useState(false)
-  const [decryptedMediaUrl, setDecryptedMediaUrl] = useState(null)
-  const [decryptedThumbnailUrl, setDecryptedThumbnailUrl] = useState(null)
-  const [isDecrypting, setIsDecrypting] = useState(false)
   const [arrayBuffer, setArrayBuffer] = useState(null)
   const [fileContent, setFileContent] = useState('')
 
@@ -47,80 +41,29 @@ function MediaDisplay ({
   const isExternalUrl =
     mediaUrl?.startsWith('http://') || mediaUrl?.startsWith('https://')
 
-  // Decrypt media on mount
+  const file = useDecryptedFile(
+    mediaUrl,
+    roomName,
+    mediaType === 'image'
+      ? 'image/jpeg'
+      : mediaType === 'video'
+      ? 'video/mp4'
+      : 'application/octet-stream'
+  )
+  const thumbnail = useDecryptedFile(thumbnailUrl, roomName, 'image/jpeg')
+  const decryptedMediaUrl = file?.url
+  const decryptedThumbnailUrl = thumbnail?.url
+
+  // Contents of documents that have a preview
   useEffect(() => {
-    const decryptMedia = async () => {
-      // Skip if external URL (GIFs from Giphy) or reply preview
-      if (isExternalUrl || !roomName) return
-
-      setIsDecrypting(true)
-      try {
-        // Decrypt main media
-        if (mediaUrl) {
-          const fullMediaUrl = getFullMediaUrl(mediaUrl)
-          const response = await fetchAttachment(fullMediaUrl)
-          const encryptedBlob = await response.blob()
-
-          const mimeType =
-            mediaType === 'image'
-              ? 'image/jpeg'
-              : mediaType === 'video'
-              ? 'video/mp4'
-              : 'application/octet-stream'
-
-          // Decrypt using room key
-          const decryptedBlob = await cryptoService.decryptBlob(
-            encryptedBlob,
-            roomName,
-            mimeType
-          )
-          const url = URL.createObjectURL(decryptedBlob)
-          setDecryptedMediaUrl(url)
-
-          if (fileHelpers.getFileCategory(filename) == 'pdf') {
-            const arrayBuffer = await decryptedBlob.arrayBuffer()
-            setArrayBuffer(new Uint8Array(arrayBuffer))
-          } else if (fileHelpers.getFileCategory(filename) == 'text') {
-            const reader = new FileReader()
-            reader.onload = e => {
-              setFileContent(e.target.result)
-            }
-            reader.onerror = () => {
-              alert('Error reading file. Please try again.')
-            }
-            reader.readAsText(decryptedBlob)
-          }
-        }
-
-        // Decrypt thumbnail if exists
-        if (thumbnailUrl && !thumbnailUrl.startsWith('http')) {
-          const fullThumbnailUrl = getFullMediaUrl(thumbnailUrl)
-          const response = await fetchAttachment(fullThumbnailUrl)
-          const encryptedBlob = await response.blob()
-
-          const decryptedBlob = await cryptoService.decryptBlob(
-            encryptedBlob,
-            roomName,
-            'image/jpeg'
-          )
-          const url = URL.createObjectURL(decryptedBlob)
-          setDecryptedThumbnailUrl(url)
-        }
-      } catch (error) {
-        console.error('Failed to decrypt media:', error)
-      } finally {
-        setIsDecrypting(false)
-      }
+    if (!file) return
+    const category = fileHelpers.getFileCategory(filename)
+    if (category === 'pdf') {
+      file.blob.arrayBuffer().then(buffer => setArrayBuffer(new Uint8Array(buffer)))
+    } else if (category === 'text') {
+      file.blob.text().then(setFileContent)
     }
-
-    decryptMedia()
-
-    // Cleanup object URLs on unmount
-    return () => {
-      if (decryptedMediaUrl) URL.revokeObjectURL(decryptedMediaUrl)
-      if (decryptedThumbnailUrl) URL.revokeObjectURL(decryptedThumbnailUrl)
-    }
-  }, [mediaUrl, thumbnailUrl, roomName, isExternalUrl, isReply, mediaType])
+  }, [file, filename])
 
   // Use decrypted URLs if available, otherwise fall back to encrypted/external
   const fullMediaUrl = isExternalUrl
@@ -133,74 +76,25 @@ function MediaDisplay ({
 
   if (isExternalUrl && !fullMediaUrl) return <span>External media disabled</span>
 
-  const handleDownload = () => {
-    if (!isExternalUrl) {
-      const link = document.createElement('a')
-      link.href = fullMediaUrl
-      link.download = filename || 'download'
-      document.body.appendChild(link)
-      link.click()
-      document.body.removeChild(link)
-    } else {
-      // For external URLs, open in new tab
-      window.open(fullMediaUrl, '_blank', 'noopener,noreferrer')
-    }
-  }
+  const handleDownload = () => downloadFile(fullMediaUrl, filename)
+
   if (mediaType === 'image' || mediaType === 'gif') {
     return (
-      <>
-        <div
-          className={`media-message ${isReply ? 'reply' : ''}`}
-          {...(!isReply && {
-            role: 'button', tabIndex: 0, 'aria-label': 'View full image',
-            onClick: () => setLightboxOpen(true),
-            onKeyDown: event => {
-              if (event.key === 'Enter' || event.key === ' ') {
-                event.preventDefault()
-                setLightboxOpen(true)
-              }
+      <div
+        className={`media-message ${isReply ? 'reply' : ''}`}
+        {...(!isReply && {
+          role: 'button', tabIndex: 0, 'aria-label': 'View full image',
+          onClick: onOpen,
+          onKeyDown: event => {
+            if (event.key === 'Enter' || event.key === ' ') {
+              event.preventDefault()
+              onOpen()
             }
-          })}
-        >
-          <img src={fullThumbnailUrl} alt='Image' />
-        </div>
-
-        {lightboxOpen && (
-          <div className='lightbox' onClick={() => setLightboxOpen(false)}>
-            <div
-              className='lightbox-content'
-              onClick={e => e.stopPropagation()}
-            >
-              <div className='lightbox-btns'>
-                <button
-                  className='lightbox-close' aria-label='Close preview'
-                  onClick={() => setLightboxOpen(false)}
-                >
-                  <X size={24} />
-                </button>
-                <button className='lightbox-download' aria-label='Download file' onClick={handleDownload}>
-                  <Download size={20} />
-                </button>
-              </div>
-              <img src={fullMediaUrl} alt='Full size' />
-              <div className='document-preview'>
-                <div className='document-info'>
-                  <div className='document-filename'>{filename}</div>
-                  <div className='document-meta'>
-                    {[
-                      timestamp && `${new Date(timestamp).toLocaleString()}`,
-                      width && height && `${width} x ${height} `,
-                      mediaSize && `${fileHelpers.formatFileSize(mediaSize)}`
-                    ]
-                      .filter(Boolean)
-                      .join(' • ')}
-                  </div>
-                </div>
-              </div>
-            </div>
-          </div>
-        )}
-      </>
+          }
+        })}
+      >
+        <img src={fullThumbnailUrl} alt='Image' />
+      </div>
     )
   }
 
