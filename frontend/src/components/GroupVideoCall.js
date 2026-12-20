@@ -326,17 +326,9 @@ function GroupVideoCall ({ socket, username, userId, roomName }) {
   }
 
   const togglePipMode = () => {
-    const newPipMode = !pipMode
-    setPipMode(newPipMode)
-
-    // When exiting PiP mode, reset position to fullscreen
-    if (!newPipMode && pipWindowRef.current) {
-      pipWindowRef.current.style.top = '0'
-      pipWindowRef.current.style.left = '0'
-      pipWindowRef.current.style.right = '0'
-      pipWindowRef.current.style.bottom = '0'
-      pipWindowRef.current.style.transform = 'none'
-    }
+    setPipMode(!pipMode)
+    // Drop the dragged position and size, or they override the next layout
+    pipWindowRef.current?.removeAttribute('style')
   }
 
   // Drag functionality for PiP mode
@@ -545,6 +537,16 @@ function GroupVideoCall ({ socket, username, userId, roomName }) {
           ref={pipWindowRef}
           className={`call-interface ${pipMode ? 'pip-mode' : ''}`}
           onMouseDown={handleMouseDown}
+          onClick={e => {
+            // On phones the minimized call is a bar that opens when tapped
+            if (
+              pipMode &&
+              window.matchMedia('(max-width: 768px)').matches &&
+              !e.target.closest('button')
+            ) {
+              togglePipMode()
+            }
+          }}
         >
           {/* PiP Toggle Button */}
           <button
@@ -580,7 +582,6 @@ function GroupVideoCall ({ socket, username, userId, roomName }) {
                 key={peerId}
                 stream={peerData.stream}
                 username={peerData.username}
-                isVideoCall={isVideoCall}
               />
             ))}
           </div>
@@ -657,7 +658,7 @@ function GroupVideoCall ({ socket, username, userId, roomName }) {
 }
 
 // Component for remote video streams
-function RemoteVideo ({ stream, username, isVideoCall }) {
+function RemoteVideo ({ stream, username }) {
   const videoRef = useRef(null)
 
   useEffect(() => {
@@ -675,11 +676,13 @@ function RemoteVideo ({ stream, username, isVideoCall }) {
     )
   }
 
+  const hasVideo = stream.getVideoTracks().length > 0
+
   return (
-    <div className='video-container remote'>
-      {isVideoCall ? (
-        <video ref={videoRef} autoPlay playsInline />
-      ) : (
+    <div className={`video-container remote ${hasVideo ? '' : 'audio-only'}`}>
+      {/* Also plays the sound of people without a camera */}
+      <video ref={videoRef} autoPlay playsInline />
+      {!hasVideo && (
         <div className='audio-only-avatar'>
           <div className='avatar-circle'>{username[0].toUpperCase()}</div>
         </div>

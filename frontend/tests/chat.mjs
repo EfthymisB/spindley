@@ -28,6 +28,8 @@ async function open () {
     const getStream = devices.getUserMedia.bind(devices)
     window.tracks = []
     devices.getUserMedia = async options => {
+      // Phones held upright give a tall picture.
+      if (options.video && innerWidth <= 768) options.video = { width: 360, height: 640 }
       const stream = await getStream(options)
       window.tracks.push(...stream.getTracks())
       return stream
@@ -249,6 +251,54 @@ try {
   await device.locator('.message-content').getByText(text).first().waitFor()
   assert.equal(errors.length, 0)
   console.log('Message recovered on a clean device')
+  await alice.getByLabel('Message options').click()
+  await alice.locator('.voice-memo-button').click()
+  await alice.waitForTimeout(1200)
+  await alice.locator('.voice-memo-recording .stop-button').click()
+  await alice.locator('.send-memo-button').click()
+  await bob.locator('.voice-memo-message .voice-memo-play-button:enabled').waitFor()
+  console.log('Voice memo delivered')
+  // Alice joins by voice and Bob by video, both on phones.
+  for (const [page, button] of [[alice, '.audio-call-btn'], [bob, '.video-call-btn']]) {
+    await page.setViewportSize({ width: 390, height: 844 })
+    await page.getByTitle('Room actions').click()
+    await page.locator(button).click()
+    await page.locator('.end-call-btn').waitFor()
+  }
+  for (const page of [alice, bob]) {
+    await page.locator('.video-container.remote:not(.loading)').waitFor()
+    await page.waitForFunction(() => {
+      const media = document.querySelector('.video-container.remote video')
+      return media && !media.paused && !media.muted && media.currentTime > 0 && media.srcObject.getAudioTracks().length
+    })
+    const boxes = await page.locator('.video-container').evaluateAll(items => items.map(item => item.offsetHeight))
+    assert.ok(Math.abs(boxes[0] - boxes[1]) < 2 && boxes[0] > 250, `Uneven pictures: ${boxes}`)
+  }
+  await alice.waitForFunction(() => document.querySelector('.video-container.remote video').videoWidth > 0)
+  assert.ok(await bob.locator('.video-container.remote .avatar-circle').isVisible())
+  for (let i = 0; i < 2; i++) {
+    await alice.locator('.pip-toggle-btn').click()
+    const bar = alice.locator('.call-interface.pip-mode')
+    await alice.waitForFunction(() => document.querySelector('.call-interface').getBoundingClientRect().height < 60)
+    const { x, y, width, height } = await bar.boundingBox()
+    assert.deepEqual([x, y, width], [0, 0, 390])
+    assert.ok((await alice.locator('.chat-header').boundingBox()).y >= height)
+    const played = () => alice.evaluate(() => document.querySelector('.video-container.remote video').currentTime)
+    const before = await played()
+    await alice.waitForTimeout(500)
+    assert.ok(await played() > before)
+    await alice.locator('.mobile-menu-btn').click()
+    await alice.waitForTimeout(400)
+    assert.ok((await alice.getByRole('button', { name: 'Close navigation' }).boundingBox()).y >= height)
+    await alice.getByRole('button', { name: 'Close navigation' }).click()
+    await bar.locator('.call-info').click()
+    await alice.waitForFunction(() => document.querySelector('.call-interface').getBoundingClientRect().height === innerHeight)
+  }
+  for (const page of [bob, alice]) {
+    await page.locator('.end-call-btn').click()
+    await page.setViewportSize({ width: 1440, height: 960 })
+  }
+  console.log('Phone call heard and seen on both sides')
   for (const page of [alice, bob]) {
     assert.ok(await page.locator('.chat-header-expand-actions-btn').isHidden())
     await page.locator('.video-call-btn').click()
@@ -268,6 +318,18 @@ try {
   for (let i = 0; i < 30 && !(call = await inspect()); i++) await alice.waitForTimeout(500)
   assert.deepEqual(call, { relayed: Boolean(process.env.TURN_URL), limited: true })
   console.log('Synthetic video call connected', process.env.TURN_URL ? 'through the relay' : 'directly')
+  const popup = alice.locator('.call-interface')
+  for (let i = 0; i < 2; i++) {
+    await alice.locator('.pip-toggle-btn').click()
+    await alice.waitForTimeout(400)
+    const { x, y, width, height } = await popup.boundingBox()
+    assert.ok(width < 450 && height < 350 && x > 900 && y > 600, 'The desktop pop-up is misplaced')
+    await popup.locator('.call-info').click()
+    assert.ok(await alice.locator('.call-interface.pip-mode').isVisible())
+    await alice.locator('.pip-toggle-btn').click()
+    await alice.waitForTimeout(400)
+    assert.equal((await popup.boundingBox()).width, 1440)
+  }
   const rotated = alice.waitForResponse(r => r.url().endsWith('/keys') && r.request().method() === 'POST' && r.ok())
   const removed = await alice.evaluate(async () => {
     const result = await fetch('/api/rooms/members/remove', {

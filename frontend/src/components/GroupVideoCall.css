@@ -219,8 +219,17 @@
   object-fit: cover;
 }
 
+/* Kept rendered so the sound plays */
+.video-container.audio-only video {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  opacity: 0;
+}
+
 .video-container.local {
   border: 3px solid var(--accent-primary);
+  box-sizing: border-box;
 }
 
 .audio-only-avatar {
@@ -479,7 +488,9 @@
   .video-grid:has(.video-container:nth-child(8):last-child),
   .video-grid:has(.video-container:nth-child(9):last-child) {
     grid-template-columns: 1fr !important;
-    grid-template-rows: auto !important;
+    /* Equal rows, or the first picture takes the height of the others */
+    grid-template-rows: none !important;
+    grid-auto-rows: minmax(160px, 1fr);
     gap: var(--spacing-sm);
     padding: var(--spacing-sm);
     overflow-y: auto;
@@ -531,7 +542,8 @@
   .video-grid:has(.video-container:nth-child(8):last-child),
   .video-grid:has(.video-container:nth-child(9):last-child) {
     grid-template-columns: repeat(2, 1fr) !important;
-    grid-template-rows: auto !important;
+    grid-template-rows: none !important;
+    grid-auto-rows: minmax(160px, 1fr);
     overflow-y: auto;
   }
 
@@ -554,5 +566,74 @@
 
   .quality-dropdown {
     width: 210px;
+  }
+}
+
+/* Phones: a minimized call is a bar above the chat */
+@media (max-width: 768px) {
+  .call-interface.pip-mode {
+    inset: 0 0 auto;
+    width: auto;
+    height: 52px;
+    min-width: 0;
+    min-height: 0;
+    max-width: none;
+    flex-direction: row;
+    align-items: center;
+    gap: var(--spacing-sm);
+    padding: 0 var(--spacing-sm);
+    border-width: 0 0 2px;
+    border-radius: 0;
+    resize: none;
+    cursor: pointer;
+    transition: none;
+  }
+
+  /* Kept rendered so the sound plays */
+  .call-interface.pip-mode .video-grid {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    padding: 0;
+    opacity: 0;
+    pointer-events: none;
+  }
+
+  .call-interface.pip-mode .call-info {
+    position: static;
+    order: -1;
+    flex: 1;
+    min-width: 0;
+    background: none;
+    white-space: nowrap;
+    overflow: hidden;
+  }
+
+  .call-interface.pip-mode .call-controls {
+    margin: 0;
+    padding: 0;
+    background: none;
+  }
+
+  .call-interface.pip-mode .pip-toggle-btn {
+    position: static;
+    order: 1;
+    width: 40px;
+    height: 40px;
+  }
+
+  .call-interface.pip-mode :is(.quality-control-in-call, .quality-indicator) {
+    display: none;
+  }
+
+  .chat-container:has(.call-interface.pip-mode) {
+    padding-top: 52px;
+    box-sizing: border-box;
+  }
+
+  .chat-container:has(.call-interface.pip-mode)
+    :is(.sidebar, .panel-right, .room-sidebar-open, .room-preferences, .thread-view) {
+    top: 52px;
+    height: calc(100dvh - 52px);
   }
 }
