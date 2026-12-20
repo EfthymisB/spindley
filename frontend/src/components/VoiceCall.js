@@ -1,4 +1,5 @@
 import { getIceServers } from '../services/api'
+import CallTimer from './CallTimer'
 import React, {
   forwardRef,
   useEffect,
@@ -10,16 +11,19 @@ import Peer from 'simple-peer'
 import { Phone, PhoneOff, PhoneIncoming } from 'lucide-react'
 import './VoiceCall.css'
 
-const VoiceCall = forwardRef(({ socket, username, userId }, ref) => {
+const VoiceCall = forwardRef(({ socket, username, onPeerChange }, ref) => {
   const [inCall, setInCall] = useState(false)
   const [incomingCall, setIncomingCall] = useState(null)
   const [callStatus, setCallStatus] = useState('')
+  const [peerName, setPeerName] = useState(null)
+  const [connectedAt, setConnectedAt] = useState(null)
 
   const callRequestedRef = useRef(null)
   const callReceivedRef = useRef(null)
   const callDeclinedRef = useRef(null)
 
   const peerRef = useRef(null)
+  const pendingSignals = useRef([])
   const streamRef = useRef(null)
   const requestId = useRef(0)
   const userAudio = useRef(null)
@@ -40,6 +44,8 @@ const VoiceCall = forwardRef(({ socket, username, userId }, ref) => {
     callDeclinedRef.current = new Audio('/audio/call_declined.mp3')
     callDeclinedRef.current.volume = 0.5
   }, [])
+
+  useEffect(() => onPeerChange(peerName), [peerName])
 
   const playSound = ref => {
     if (ref.current) {
@@ -73,6 +79,7 @@ const VoiceCall = forwardRef(({ socket, username, userId }, ref) => {
     socket.on('incoming_call', data => {
       console.log('📞 Incoming call from:', data.from_username)
       hasTimedOutRef.current = false
+      pendingSignals.current = []
       playSound(callReceivedRef)
       setIncomingCall(data)
 
@@ -100,6 +107,12 @@ const VoiceCall = forwardRef(({ socket, username, userId }, ref) => {
 
         setIncomingCall(null)
       }, CALL_TIMEOUT_MS)
+    })
+
+    // Connection details keep arriving after the call itself. Hold them until we answer.
+    socket.on('direct_signal', ({ signal }) => {
+      if (peerRef.current) peerRef.current.signal(signal)
+      else pendingSignals.current.push(signal)
     })
 
     socket.on('call_accepted', data => {
@@ -169,6 +182,7 @@ const VoiceCall = forwardRef(({ socket, username, userId }, ref) => {
       socket.off('disconnect', terminate)
       cleanup()
       socket.off('incoming_call')
+      socket.off('direct_signal')
       socket.off('call_accepted')
       socket.off('call_declined')
       socket.off('call_missed')
@@ -194,6 +208,9 @@ const VoiceCall = forwardRef(({ socket, username, userId }, ref) => {
       userAudio.current.srcObject.getTracks().forEach(track => track.stop())
     }
     remoteSidRef.current = null
+    pendingSignals.current = []
+    setPeerName(null)
+    setConnectedAt(null)
   }
 
   const startCall = async targetUsername => {
@@ -204,18 +221,22 @@ const VoiceCall = forwardRef(({ socket, username, userId }, ref) => {
 
     try {
       setCallStatus('ringing')
+      setPeerName(targetUsername)
+      setInCall(true)
       hasTimedOutRef.current = false
       playSound(callRequestedRef)
 
       const attempt = ++requestId.current
-      const stream = await navigator.mediaDevices.getUserMedia({
-        audio: {
-          echoCancellation: true,
-          noiseSuppression: true,
-          autoGainControl: true
-        }
-      })
-      const iceServers = await getIceServers()
+      const [stream, iceServers] = await Promise.all([
+        navigator.mediaDevices.getUserMedia({
+          audio: {
+            echoCancellation: true,
+            noiseSuppression: true,
+            autoGainControl: true
+          }
+        }),
+        getIceServers()
+      ])
 
       if (attempt !== requestId.current || !socket.connected) {
         stream.getTracks().forEach(track => track.stop())
@@ -228,15 +249,17 @@ const VoiceCall = forwardRef(({ socket, username, userId }, ref) => {
 
       const peer = new Peer({
         initiator: true,
-        trickle: false,
         stream: stream,
         config: {
           iceServers
         }
       })
 
+      // Ring with the first signal. Waiting for all of them took up to 5 seconds.
+      let ringing = false
       peer.on('signal', signal => {
-        console.log('📡 Sending signal to', targetUsername)
+        if (ringing) return socket.emit('direct_signal', { signal })
+        ringing = true
         socket.emit('call_user', {
           target_username: targetUsername,
           signal: signal
@@ -246,10 +269,14 @@ const VoiceCall = forwardRef(({ socket, username, userId }, ref) => {
       peer.on('stream', remoteStream => {
         console.log('📡 Received remote stream')
         stopAllSounds()
-        setCallStatus('connected')
         const audio = new Audio()
         audio.srcObject = remoteStream
         audio.play()
+      })
+
+      peer.on('connect', () => {
+        setCallStatus('connected')
+        setConnectedAt(Date.now())
       })
 
       peer.on('error', err => {
@@ -258,11 +285,12 @@ const VoiceCall = forwardRef(({ socket, username, userId }, ref) => {
       })
 
       peerRef.current = peer
-      setInCall(true)
     } catch (err) {
       console.error('Failed to start call:', err)
       stopAllSounds()
       setCallStatus('')
+      setInCall(false)
+      setPeerName(null)
       alert('Could not access microphone. Please check permissions.')
     }
   }
@@ -278,16 +306,21 @@ const VoiceCall = forwardRef(({ socket, username, userId }, ref) => {
     playSound(callReceivedRef)
     setTimeout(() => stopSound(callReceivedRef), 100)
 
+    setCallStatus('connecting')
+    setPeerName(incomingCall.from_username)
+    setInCall(true)
     try {
       const attempt = ++requestId.current
-      const stream = await navigator.mediaDevices.getUserMedia({
-        audio: {
-          echoCancellation: true,
-          noiseSuppression: true,
-          autoGainControl: true
-        }
-      })
-      const iceServers = await getIceServers()
+      const [stream, iceServers] = await Promise.all([
+        navigator.mediaDevices.getUserMedia({
+          audio: {
+            echoCancellation: true,
+            noiseSuppression: true,
+            autoGainControl: true
+          }
+        }),
+        getIceServers()
+      ])
 
       if (attempt !== requestId.current || !socket.connected) {
         stream.getTracks().forEach(track => track.stop())
@@ -300,27 +333,31 @@ const VoiceCall = forwardRef(({ socket, username, userId }, ref) => {
 
       const peer = new Peer({
         initiator: false,
-        trickle: false,
         stream: stream,
         config: {
           iceServers
         }
       })
 
+      let answered = false
       peer.on('signal', signal => {
-        console.log('📡 Sending answer signal')
-        socket.emit('accept_call', {
+        socket.emit(answered ? 'direct_signal' : 'accept_call', {
           target_sid: incomingCall.from_sid,
           signal: signal
         })
+        answered = true
       })
 
       peer.on('stream', remoteStream => {
         console.log('📡 Received remote stream')
-        setCallStatus('connected')
         const audio = new Audio()
         audio.srcObject = remoteStream
         audio.play()
+      })
+
+      peer.on('connect', () => {
+        setCallStatus('connected')
+        setConnectedAt(Date.now())
       })
 
       peer.on('error', err => {
@@ -329,14 +366,17 @@ const VoiceCall = forwardRef(({ socket, username, userId }, ref) => {
       })
 
       peer.signal(incomingCall.signal)
+      pendingSignals.current.forEach(signal => peer.signal(signal))
+      pendingSignals.current = []
       peerRef.current = peer
 
       remoteSidRef.current = incomingCall.from_sid
 
-      setInCall(true)
       setIncomingCall(null)
     } catch (err) {
       console.error('Failed to accept call:', err)
+      setInCall(false)
+      setPeerName(null)
       alert('Could not access microphone. Please check permissions.')
     }
   }
@@ -411,9 +451,11 @@ const VoiceCall = forwardRef(({ socket, username, userId }, ref) => {
             }`}
           />
           <p>
-            {callStatus === 'ringing' && 'Calling...'}
-            {callStatus === 'connecting' && 'Connecting...'}
-            {callStatus === 'connected' && 'In call'}
+            {callStatus === 'ringing' && `Calling ${peerName}...`}
+            {callStatus === 'connecting' && `Connecting to ${peerName}...`}
+            {callStatus === 'connected' && (
+              <><CallTimer since={connectedAt} /> · {peerName}</>
+            )}
           </p>
           <button onClick={endCall} className='end-call-button' title='Hang up'>
             <PhoneOff size={16} style={{ verticalAlign: 'middle' }} />

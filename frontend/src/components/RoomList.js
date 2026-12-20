@@ -45,6 +45,7 @@ const RoomList = forwardRef(
     const [expandedThreads, setExpandedThreads] = useState({})
 
     const isLoadingRef = useRef(false)
+    const reloadRef = useRef(false)
     const roomsContainerRef = useRef(null)
 
     useEffect(() => {
@@ -102,7 +103,11 @@ const RoomList = forwardRef(
     }
 
     const loadRooms = async () => {
-      if (isLoadingRef.current) return
+      if (isLoadingRef.current) {
+        // Something changed while loading, so the answer may be out of date
+        reloadRef.current = true
+        return
+      }
 
       try {
         isLoadingRef.current = true
@@ -124,6 +129,10 @@ const RoomList = forwardRef(
         console.error('Failed to load rooms:', err)
       } finally {
         isLoadingRef.current = false
+        if (reloadRef.current) {
+          reloadRef.current = false
+          loadRooms()
+        }
       }
     }
 

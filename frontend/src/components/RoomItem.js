@@ -7,6 +7,7 @@ import {
   ChevronRight,
   Image as ImageIcon,
   MessageSquare,
+  Phone,
   Trash2,
   Video
 } from 'lucide-react'
@@ -91,6 +92,11 @@ const RoomItem = memo(
           <div className='room-content'>
             <div className='room-header'>
               <span className='room-name'>{room.display_name}</span>
+              {room.call && (
+                <span className='room-call' title='Call in progress'>
+                  <Phone size={12} /> {room.call.user_ids.length}
+                </span>
+              )}
               {room.last_message?.time && (
                 <span className='room-timestamp'>
                   {Utils.formatTimestamp(room.last_message.time)}
@@ -219,6 +225,7 @@ const RoomItem = memo(
       prevProps.room.last_message?.content ===
         nextProps.room.last_message?.content &&
       prevProps.room.unread_count === nextProps.room.unread_count &&
+      prevProps.room.call?.user_ids.length === nextProps.room.call?.user_ids.length &&
       prevProps.room.notifications_muted ===
         nextProps.room.notifications_muted &&
       prevProps.room.has_online_members === nextProps.room.has_online_members &&

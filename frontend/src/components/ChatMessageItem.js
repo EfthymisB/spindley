@@ -8,6 +8,7 @@ import {
   ImagePlus,
   Pencil,
   Phone,
+  PhoneOff,
   ShieldCheck,
   UserMinus2,
   UserPlus2,
@@ -232,6 +233,8 @@ const ChatMessageItem = React.memo(
                       <ShieldCheck size={20} />
                     ) : getSystemMessageSubType(msg) === 'call_joined' ? (
                       <Phone size={20} />
+                    ) : getSystemMessageSubType(msg) === 'call_ended' ? (
+                      <PhoneOff size={20} />
                     ) : null}
                     <em>{msg.content}</em>
                   </div>

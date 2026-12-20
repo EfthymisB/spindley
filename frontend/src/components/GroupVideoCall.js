@@ -1,10 +1,11 @@
 import { getIceServers } from '../services/api'
-import React, { useState, useRef, useEffect } from 'react'
+import React, { useState, useRef, useEffect, useImperativeHandle } from 'react'
 import { createPortal } from 'react-dom'
 import Peer from 'simple-peer'
 import {
   Camera,
   CameraOff,
+  ChevronUp,
   Headset,
   Maximize2,
   Mic,
@@ -22,7 +23,15 @@ import {
   limitVideoBitrate
 } from '../utils/videoQuality'
 
+import CallTimer from './CallTimer'
 import './GroupVideoCall.css'
+
+const getConstraints = (kind, quality, deviceId) => ({
+  ...(kind === 'audio'
+    ? { echoCancellation: true, noiseSuppression: true, autoGainControl: true }
+    : getVideoConstraints(quality, 'user')),
+  ...(deviceId && { deviceId: { exact: deviceId }, facingMode: undefined })
+})
 
 // True while someone talks on the stream, and for a moment after
 function useSpeaking (stream, audioContext) {
@@ -52,15 +61,16 @@ function useSpeaking (stream, audioContext) {
 }
 
 // Stays mounted on every screen so a call survives navigation. Only the start buttons move into the open room's header.
-function GroupVideoCall ({ socket, username, userId, roomName, rooms, buttonSlot, onStart }) {
+function GroupVideoCall ({ socket, username, userId, roomName, rooms, buttonSlot, onStart, busy, ref }) {
   const [inCall, setInCall] = useState(false)
   const [peers, setPeers] = useState({})
   const [audioEnabled, setAudioEnabled] = useState(true)
   const [videoEnabled, setVideoEnabled] = useState(true)
   const [isVideoCall, setIsVideoCall] = useState(false)
-  const [callActive, setCallActive] = useState(false)
-  const [participantCount, setParticipantCount] = useState(0)
-  const [showSettings, setShowSettings] = useState(false)
+  // Open menu in the call: 'audio', 'video' (devices) or 'quality'
+  const [menu, setMenu] = useState(null)
+  const [devices, setDevices] = useState([])
+  const [switching, setSwitching] = useState(false)
   const [videoQuality, setVideoQuality] = useState('auto')
   const [pipMode, setPipMode] = useState(false)
   const [callRoomName, setCallRoomName] = useState(null)
@@ -71,6 +81,7 @@ function GroupVideoCall ({ socket, username, userId, roomName, rooms, buttonSlot
   const requestId = useRef(0)
   const iceServersRef = useRef([])
   const qualityRef = useRef('auto')
+  const deviceIdsRef = useRef({})
   const localVideoRef = useRef(null)
   const peersRef = useRef({})
   const pipWindowRef = useRef(null)
@@ -102,14 +113,6 @@ function GroupVideoCall ({ socket, username, userId, roomName, rooms, buttonSlot
 
   useEffect(() => {
     if (!socket) return
-
-    // Check if call is active in this room
-    socket.on('call_status', data => {
-      if (data.roomName === roomName) {
-        setCallActive(data.active)
-        setParticipantCount(data.participantCount || 0)
-      }
-    })
 
     // Someone wants to connect with us
     socket.on('user_joined_call', async data => {
@@ -171,12 +174,11 @@ function GroupVideoCall ({ socket, username, userId, roomName, rooms, buttonSlot
     })
 
     return () => {
-      socket.off('call_status')
       socket.off('user_joined_call')
       socket.off('call_signal')
       socket.off('user_left_call')
     }
-  }, [socket, username, userId, roomName])
+  }, [socket, username, userId])
 
   const createPeer = (targetUserId, incomingSignal, stream) => {
     const peer = new Peer({
@@ -257,13 +259,15 @@ function GroupVideoCall ({ socket, username, userId, roomName, rooms, buttonSlot
         videoQuality === 'auto' ? detectOptimalQuality() : videoQuality
       console.log('📊 Using quality:', actualQuality)
 
+      // Use the devices picked in an earlier call, unless they are unplugged
+      const plugged = (await navigator.mediaDevices.enumerateDevices()).map(d => d.deviceId)
+      const pick = kind => {
+        const id = deviceIdsRef.current[kind]
+        return getConstraints(kind, videoQuality, plugged.includes(id) ? id : undefined)
+      }
       const stream = await navigator.mediaDevices.getUserMedia({
-        audio: {
-          echoCancellation: true,
-          noiseSuppression: true,
-          autoGainControl: true
-        },
-        video: withVideo ? getVideoConstraints(videoQuality, 'user') : false
+        audio: pick('audio'),
+        video: withVideo && pick('video')
       })
 
       console.log('✅ Got media stream:', stream.getTracks())
@@ -341,6 +345,7 @@ function GroupVideoCall ({ socket, username, userId, roomName, rooms, buttonSlot
     setPeers({})
     setInCall(false)
     setPipMode(false)
+    setMenu(null)
 
     // Notify server using the room where the call was started
     if (notify && socket.connected && activeRoomRef.current) {
@@ -372,8 +377,11 @@ function GroupVideoCall ({ socket, username, userId, roomName, rooms, buttonSlot
     }
   }
 
+  useImperativeHandle(ref, () => ({ startCall }))
+
   const togglePipMode = () => {
     setPipMode(!pipMode)
+    setMenu(null)
     // Drop the dragged position and size, or they override the next layout
     pipWindowRef.current?.removeAttribute('style')
   }
@@ -457,102 +465,106 @@ function GroupVideoCall ({ socket, username, userId, roomName, rooms, buttonSlot
     }
   }, [pipMode])
 
-  const changeVideoQuality = async newQuality => {
-    setVideoQuality(newQuality)
-    qualityRef.current = newQuality
+  const localTrack = kind =>
+    localStreamRef.current?.getTracks().find(track => track.kind === kind)
 
-    // If in a video call, restart stream with new quality
-    if (inCall && isVideoCall && localStreamRef.current) {
-      console.log('🔄 Changing video quality to:', newQuality)
-
-      try {
-        // Stop old video track
-        const oldVideoTrack = localStreamRef.current.getVideoTracks()[0]
-        if (oldVideoTrack) {
-          oldVideoTrack.stop()
-        }
-
-        // Get new video stream with new quality
-        const attempt = requestId.current
-        const newVideoStream = await navigator.mediaDevices.getUserMedia({
-          video: getVideoConstraints(newQuality, 'user')
-        })
-
-        if (attempt !== requestId.current || !localStreamRef.current) {
-          newVideoStream.getTracks().forEach(track => track.stop())
-          return
-        }
-        const newVideoTrack = newVideoStream.getVideoTracks()[0]
-        const settings = newVideoTrack.getSettings()
-        console.log(
-          `📹 New resolution: ${settings.width}x${settings.height} @ ${settings.frameRate}fps`
-        )
-
-        // Replace track in local stream
-        localStreamRef.current.removeTrack(oldVideoTrack)
-        localStreamRef.current.addTrack(newVideoTrack)
-
-        // Update local video element
-        if (localVideoRef.current) {
-          localVideoRef.current.srcObject = localStreamRef.current
-        }
-
-        // Replace track in all peer connections
-        Object.values(peersRef.current).forEach(({ peer }) => {
-          const sender = peer._pc
-            ?.getSenders()
-            .find(s => s.track?.kind === 'video')
-          if (sender) {
-            sender.replaceTrack(newVideoTrack)
-            limitVideoBitrate(peer._pc, newQuality).catch(err =>
-              console.error('Failed to limit video bitrate:', err)
-            )
-            console.log('✅ Replaced track in peer connection')
-          }
-        })
-      } catch (err) {
-        console.error('Failed to change quality:', err)
-        alert('Failed to change video quality')
+  // Replace the microphone or camera in the running call
+  const switchTrack = async (kind, deviceId, quality = qualityRef.current) => {
+    const oldTrack = localTrack(kind)
+    if (!oldTrack || switching) return
+    const attempt = requestId.current
+    const open = (id, q) =>
+      navigator.mediaDevices.getUserMedia({ [kind]: getConstraints(kind, q, id) })
+    setSwitching(true)
+    const oldId = oldTrack.getSettings().deviceId
+    // Phones can only open one camera at a time
+    oldTrack.stop()
+    try {
+      const stream = await open(deviceId, quality).catch(err => {
+        console.error('Failed to switch device:', err)
+        alert(`Could not switch the ${kind === 'audio' ? 'microphone' : 'camera'}.`)
+        return open(oldId, qualityRef.current)
+      })
+      const [track] = stream.getTracks()
+      if (attempt !== requestId.current || !localStreamRef.current) {
+        track.stop()
+        return
       }
+      // Stay muted or hidden
+      track.enabled = oldTrack.enabled
+      deviceIdsRef.current[kind] = track.getSettings().deviceId
+      localStreamRef.current = new MediaStream([
+        ...localStreamRef.current.getTracks().filter(other => other !== oldTrack),
+        track
+      ])
+      if (localVideoRef.current) {
+        localVideoRef.current.srcObject = localStreamRef.current
+      }
+      for (const { peer } of Object.values(peersRef.current)) {
+        const sender = peer._pc?.getSenders().find(s => s.track?.kind === kind)
+        await sender?.replaceTrack(track)
+        if (kind === 'video') {
+          await limitVideoBitrate(peer._pc, quality).catch(err =>
+            console.error('Failed to limit video bitrate:', err)
+          )
+        }
+      }
+    } catch (err) {
+      console.error('Failed to switch device:', err)
+    } finally {
+      setSwitching(false)
     }
   }
+
+  const changeVideoQuality = async newQuality => {
+    await switchTrack('video', localTrack('video')?.getSettings().deviceId, newQuality)
+    setVideoQuality(newQuality)
+    qualityRef.current = newQuality
+  }
+
+  const toggleMenu = async kind => {
+    if (menu === kind) return setMenu(null)
+    if (kind !== 'quality') {
+      const all = await navigator.mediaDevices.enumerateDevices()
+      setDevices(all.filter(device => device.kind === kind + 'input' && device.deviceId))
+    }
+    setMenu(kind)
+  }
+
+  const menuOptions =
+    menu === 'quality'
+      ? Object.entries(VIDEO_QUALITY_PRESETS).map(([key, preset]) => ({
+          key,
+          label: preset.label.split(' - ')[0],
+          active: videoQuality === key,
+          choose: () => changeVideoQuality(key)
+        }))
+      : devices.map((device, i) => ({
+          key: device.deviceId,
+          label: device.label || `${menu === 'audio' ? 'Microphone' : 'Camera'} ${i + 1}`,
+          active: localTrack(menu)?.getSettings().deviceId === device.deviceId,
+          choose: () => switchTrack(menu, device.deviceId)
+        }))
+
+  // The back camera of a phone must not be mirrored
+  const mirrored = localTrack('video')?.getSettings().facingMode !== 'environment'
+  const callRoom = rooms.find(room => room.name === callRoomName)
+  const openCall = rooms.find(room => room.name === roomName)?.call
 
   if (!inCall) {
     return buttonSlot && createPortal(
       <div className='call-start-section'>
-        {/* Quality Settings */}
-        <div className='quality-settings'>
-          {showSettings && (
-            <div className='quality-dropdown'>
-              {Object.entries(VIDEO_QUALITY_PRESETS).map(([key, preset]) => (
-                <button
-                  key={key}
-                  className={`quality-option ${
-                    videoQuality === key ? 'active' : ''
-                  }`}
-                  onClick={() => {
-                    setVideoQuality(key)
-                    setShowSettings(false)
-                  }}
-                >
-                  <div className='quality-option-label'>{preset.label}</div>
-                  {key === detectOptimalQuality() && (
-                    <span className='recommended-badge'>Recommended</span>
-                  )}
-                </button>
-              ))}
-            </div>
-          )}
-        </div>
-
         {/* Call Buttons */}
         <div className='call-start-buttons'>
           <button
             onClick={() => startCall(false)}
+            disabled={busy}
             className='audio-call-btn'
             title={
-              callActive
-                ? `Join call (${participantCount} in call)`
+              busy
+                ? 'You are already in a call'
+                : openCall
+                ? `Join call (${openCall.user_ids.length} in call)`
                 : 'Start audio call'
             }
           >
@@ -560,22 +572,18 @@ function GroupVideoCall ({ socket, username, userId, roomName, rooms, buttonSlot
           </button>
           <button
             onClick={() => startCall(true)}
+            disabled={busy}
             className='video-call-btn'
             title={
-              callActive
-                ? `Join with video (${participantCount} in call)`
+              busy
+                ? 'You are already in a call'
+                : openCall
+                ? `Join with video (${openCall.user_ids.length} in call)`
                 : 'Start video call'
             }
           >
             <Video size={18} />
           </button>
-          {/* <button
-            className='settings-toggle'
-            onClick={() => setShowSettings(!showSettings)}
-            title='Video quality settings'
-          >
-            <Settings size={18} />
-          </button> */}
         </div>
       </div>,
       buttonSlot
@@ -588,6 +596,7 @@ function GroupVideoCall ({ socket, username, userId, roomName, rooms, buttonSlot
       className={`call-interface ${pipMode ? 'pip-mode' : ''}`}
       onMouseDown={handleMouseDown}
       onClick={e => {
+        if (!e.target.closest('.call-controls')) setMenu(null)
         // On phones the minimized call is a bar that opens when tapped
         if (
           pipMode &&
@@ -609,7 +618,7 @@ function GroupVideoCall ({ socket, username, userId, roomName, rooms, buttonSlot
 
       <div className='video-grid'>
         {/* Local video */}
-        <div className={`video-container local ${speaking ? 'speaking' : ''}`}>
+        <div className={`video-container local ${mirrored ? 'mirrored' : ''} ${speaking ? 'speaking' : ''}`}>
           {isVideoCall ? (
             <video ref={localVideoRef} autoPlay muted playsInline />
           ) : (
@@ -638,55 +647,75 @@ function GroupVideoCall ({ socket, username, userId, roomName, rooms, buttonSlot
       </div>
 
       <div className='call-controls'>
-        <button
-          onClick={toggleAudio}
-          className={`control-btn ${!audioEnabled ? 'disabled' : ''}`}
-          title={audioEnabled ? 'Mute' : 'Unmute'}
-        >
-          {audioEnabled ? <Mic size={20} /> : <MicOff size={20} />}
-        </button>
+        {menu && (
+          <div className='call-menu'>
+            {menuOptions.map(option => (
+              <button
+                key={option.key}
+                className={`quality-option ${option.active ? 'active' : ''}`}
+                aria-pressed={option.active}
+                onClick={() => {
+                  setMenu(null)
+                  if (!option.active) option.choose()
+                }}
+              >
+                {option.label}
+              </button>
+            ))}
+          </div>
+        )}
+
+        <div className='device-control'>
+          <button
+            onClick={toggleAudio}
+            className={`control-btn ${!audioEnabled ? 'disabled' : ''}`}
+            title={audioEnabled ? 'Mute' : 'Unmute'}
+          >
+            {audioEnabled ? <Mic size={20} /> : <MicOff size={20} />}
+          </button>
+          <button
+            className='device-menu-btn'
+            onClick={() => toggleMenu('audio')}
+            disabled={switching}
+            aria-expanded={menu === 'audio'}
+            title='Choose microphone'
+          >
+            <ChevronUp size={16} />
+          </button>
+        </div>
 
         {isVideoCall && (
-          <button
-            onClick={toggleVideo}
-            className={`control-btn ${!videoEnabled ? 'disabled' : ''}`}
-            title={videoEnabled ? 'Stop video' : 'Start video'}
-          >
-            {videoEnabled ? <Camera size={20} /> : <CameraOff size={20} />}
-          </button>
+          <div className='device-control'>
+            <button
+              onClick={toggleVideo}
+              className={`control-btn ${!videoEnabled ? 'disabled' : ''}`}
+              title={videoEnabled ? 'Stop video' : 'Start video'}
+            >
+              {videoEnabled ? <Camera size={20} /> : <CameraOff size={20} />}
+            </button>
+            <button
+              className='device-menu-btn'
+              onClick={() => toggleMenu('video')}
+              disabled={switching}
+              aria-expanded={menu === 'video'}
+              title='Choose camera'
+            >
+              <ChevronUp size={16} />
+            </button>
+          </div>
         )}
 
         {/* Quality settings during call */}
         {isVideoCall && (
-          <div className='quality-control-in-call'>
-            <button
-              className='control-btn'
-              onClick={() => setShowSettings(!showSettings)}
-              title='Change quality'
-            >
-              <Settings size={20} />
-            </button>
-            {showSettings && (
-              <div className='quality-dropdown-in-call'>
-                {Object.entries(VIDEO_QUALITY_PRESETS).map(
-                  ([key, preset]) => (
-                    <button
-                      key={key}
-                      className={`quality-option ${
-                        videoQuality === key ? 'active' : ''
-                      }`}
-                      onClick={() => {
-                        changeVideoQuality(key)
-                        setShowSettings(false)
-                      }}
-                    >
-                      {preset.label.split(' - ')[0]}
-                    </button>
-                  )
-                )}
-              </div>
-            )}
-          </div>
+          <button
+            className='control-btn quality-control-in-call'
+            onClick={() => toggleMenu('quality')}
+            disabled={switching}
+            aria-expanded={menu === 'quality'}
+            title='Change quality'
+          >
+            <Settings size={20} />
+          </button>
         )}
 
         <button onClick={() => endCall()} className='end-call-btn'>
@@ -697,7 +726,8 @@ function GroupVideoCall ({ socket, username, userId, roomName, rooms, buttonSlot
       <div className='call-info'>
         <Users size={16} />
         {Object.keys(peers).length + 1} in call
-        {roomName !== callRoomName && <span> • in {rooms.find(room => room.name === callRoomName)?.display_name || callRoomName}</span>}
+        {callRoom?.call && <> · <CallTimer since={callRoom.call.since} /></>}
+        {roomName !== callRoomName && <span> • in {callRoom?.display_name || callRoomName}</span>}
         <span className='quality-indicator'>
           • {VIDEO_QUALITY_PRESETS[videoQuality].label.split(' - ')[0]}
         </span>

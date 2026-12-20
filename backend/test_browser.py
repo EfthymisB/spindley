@@ -51,6 +51,7 @@ async def check():
         os.environ.update(ALLOWED_ORIGINS=origin, ALLOWED_HOSTS="127.0.0.1",
                           ALLOW_REGISTRATION="true", DEV_MODE="false")
         import main
+        main.limiter.enabled = False  # All test browsers share one address
         from database import engine
         server = uvicorn.Server(uvicorn.Config(main.socket_app, log_level="warning",
                                                ws="wsproto", access_log=False))

@@ -133,8 +133,17 @@ async def exercise():
             assert not told("call_accepted") | told("call_declined") | told("call_missed")
             await main.accept_call("b2", {"target_sid":"a","signal":"answer"})
             assert told("call_accepted") == {"a"}
+            emit.reset_mock()
+            await main.direct_signal("b", {"target_sid":"a","signal":"late"})
+            assert not emit.called
+            await main.direct_signal("a", {"signal":"route"})
+            assert told("direct_signal") == {"b2"}
+            await main.direct_signal("b2", {"target_sid":"a","signal":"route"})
+            assert told("direct_signal") == {"a", "b2"}
             await main.call_ended("a", {"target_sid":"b2"})
-            assert told("call_ended") == {"b", "b2"} and not main.direct_calls
+            assert told("call_ended") == {"b2"} and not main.direct_calls
+            ended = [c.args[1] for c in emit.await_args_list if c.args[0] == "new_message"][-1]
+            assert ended["content"] == "Voice call ended · 0:00" and ended["room"]["name"] == "dm_1_2"
             await ring()
             await main.call_ended("a", {"target_sid":None})
             assert told("call_ended") == {"b", "b2"} and not main.direct_calls

@@ -23,6 +23,7 @@ export default function WelcomePage ({ username, stats, onRoomSelect, rooms, ope
             <button className='recent-chat' key={room.name} onClick={() => onRoomSelect(room)}>
               {room.room_type === 'dm' ? <MessageCircle size={18} /> : <Hash size={18} />}
               <span>{room.display_name || room.name}</span>
+              {room.call && <b>In call</b>}
               {room.unread_count > 0 && <b>{room.unread_count} unread</b>}
               <ArrowRight size={17} />
             </button>

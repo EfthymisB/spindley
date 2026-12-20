@@ -235,7 +235,7 @@
 }
 
 /* You see yourself as in a mirror. Others see you the right way round. */
-.video-container.local video {
+.video-container.mirrored video {
   transform: scaleX(-1);
 }
 
@@ -290,6 +290,7 @@
 }
 
 .call-interface .call-controls {
+  position: relative;
   display: flex;
   gap: var(--spacing-sm);
   flex-direction: row;
@@ -356,44 +357,101 @@
   gap: var(--spacing-sm);
 }
 
-/* Quality settings */
 .call-start-section {
   display: flex;
   align-items: center;
   justify-content: center;
 }
 
-.quality-settings {
-  position: relative;
-}
-
-.settings-toggle {
-  width: 100%;
-  padding: var(--spacing-sm);
-  background: var(--button-primary);
-  border: none;
-  border-radius: var(--radius-md);
-  cursor: pointer;
-  display: flex;
-  align-items: center;
-  color: var(--text-primary);
-  transition: var(--transition-base);
-}
-
-.settings-toggle:hover {
-  background: var(--button-primary-hover);
-}
-
-.quality-dropdown {
+/* Devices and quality, above the call buttons */
+.call-menu {
   position: absolute;
-  top: calc(100% + var(--spacing-xl));
-  right: 0;
-  width: 230px;
-  transform: translateX(100%);
+  bottom: calc(100% + var(--spacing-sm));
+  left: 50%;
+  transform: translateX(-50%);
+  width: min(320px, calc(100vw - 2 * var(--spacing-lg)));
+  max-height: min(320px, 50vh);
+  overflow-y: auto;
   background: var(--bg-surface);
   border: 1px solid var(--border-strong);
   border-radius: var(--radius-lg);
-  z-index: var(--z-dropdown);
+  z-index: 10;
+}
+
+.device-control {
+  display: flex;
+  align-items: center;
+  background: var(--bg-elevated);
+  border-radius: var(--radius-round);
+}
+
+.device-menu-btn {
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 44px;
+  padding: 0;
+  border: none;
+  background: none;
+  color: var(--text-primary);
+  cursor: pointer;
+}
+
+.device-menu-btn:disabled,
+.control-btn:disabled {
+  opacity: 0.5;
+  cursor: wait;
+}
+
+.audio-call-btn:disabled,
+.video-call-btn:disabled,
+.call-banner button:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
+}
+
+/* A call is running in the open room */
+.call-banner {
+  display: flex;
+  align-items: center;
+  gap: var(--spacing-sm);
+  padding: var(--spacing-sm) var(--spacing-lg);
+  background: var(--success-bg);
+  border-bottom: 1px solid var(--success);
+  color: var(--text-primary);
+  font-size: var(--font-size-sm);
+}
+
+.call-banner > svg {
+  flex: none;
+  color: var(--success);
+}
+
+.call-banner p {
+  flex: 1;
+  min-width: 0;
+  margin: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.call-banner button {
+  display: flex;
+  align-items: center;
+  gap: var(--spacing-xs);
+  min-height: 40px;
+  padding: 0 var(--spacing-md);
+  border: none;
+  border-radius: var(--radius-md);
+  background: var(--voice-green);
+  color: var(--text-primary);
+  font-weight: var(--font-weight-semibold);
+  cursor: pointer;
+}
+
+.call-timer {
+  font-variant-numeric: tabular-nums;
 }
 
 .quality-option {
@@ -415,51 +473,6 @@
 }
 
 .quality-option.active {
-  background: var(--bg-accent);
-  font-weight: var(--font-weight-bold);
-}
-
-.quality-option-label {
-  font-size: var(--font-size-xs);
-}
-
-.recommended-badge {
-  font-size: var(--font-size-xs);
-  background: var(--voice-green);
-  color: var(--text-primary);
-  padding: var(--spacing-xs) var(--spacing-sm);
-  border-radius: var(--radius-sm);
-  font-weight: var(--font-weight-semibold);
-}
-
-/* Quality control during call */
-.quality-control-in-call {
-  position: relative;
-}
-
-.quality-dropdown-in-call {
-  position: absolute;
-  bottom: calc(100% + var(--spacing-sm));
-  right: 50%;
-  transform: translateX(50%);
-  background: var(--bg-surface);
-  border-radius: var(--radius-lg);
-  min-width: 180px;
-  overflow: hidden;
-}
-
-.quality-dropdown-in-call .quality-option {
-  background: transparent;
-  color: var(--text-primary);
-  padding: var(--spacing-md) var(--spacing-lg);
-  font-size: var(--font-size-sm);
-}
-
-.quality-dropdown-in-call .quality-option:hover {
-  background: var(--bg-elevated);
-}
-
-.quality-dropdown-in-call .quality-option.active {
   background: var(--bg-accent);
   font-weight: var(--font-weight-bold);
 }
@@ -528,12 +541,6 @@
     font-size: var(--font-size-xs);
   }
 
-  .quality-dropdown {
-    width: 200px;
-    right: -50%;
-    transform: translateX(0);
-  }
-
   .video-label {
     font-size: 0.7rem;
     padding: var(--spacing-xs);
@@ -572,9 +579,6 @@
     height: 54px;
   }
 
-  .quality-dropdown {
-    width: 210px;
-  }
 }
 
 /* Phones: a minimized call is a bar above the chat */
@@ -630,7 +634,7 @@
     height: 40px;
   }
 
-  .call-interface.pip-mode :is(.quality-control-in-call, .quality-indicator) {
+  .call-interface.pip-mode :is(.quality-control-in-call, .quality-indicator, .device-menu-btn) {
     display: none;
   }
 
