@@ -18,17 +18,17 @@ End-to-end encrypted (E2EE) real-time chat application with the following archit
 ## Directory Structure
 
 ```
-D:\chat-app\
+spindley/
 ├── backend/
 │   ├── main.py                    # FastAPI app, Socket.IO events, routes
 │   ├── models.py                  # SQLAlchemy database models
 │   ├── database.py                # Database connection setup
-│   ├── .env.development           # Dev config (chat_app_dev database)
-│   ├── .env.production            # Prod config (chat_app database)
-│   ├── wipe_dev.py                # Wipe dev database only
-│   ├── wipe_both_dbs.py           # Wipe both databases
-│   ├── setup_dev_db.py            # Create dev database
-│   └── check_db.py                # Check active database
+│   ├── .env.example               # Development settings template
+│   ├── create_dev_env.py          # Create .env.development and its database SQL
+│   ├── invitations.py             # Create invitation codes
+│   ├── test_security.py           # API security tests
+│   └── test_browser.py            # Browser tests of the production build
+├── deploy/                        # Server install and update scripts, see PROXMOX.md
 ├── frontend/
 │   └── src/
 │       ├── components/
@@ -52,8 +52,38 @@ D:\chat-app\
 │       │   ├── api.js             # Axios API client
 │       │   └── crypto.js          # E2EE crypto service (all encryption logic)
 │       └── config.js               # Centralized URL configuration
-└── dev.bat / prd.bat               # Startup scripts
+└── dev.sh / dev.bat / prod.bat     # Startup scripts (Linux / Windows)
 ```
+
+## Development
+
+Development uses its own database and secrets. Never copy `.env.production`, database dumps or uploads from the server.
+
+You need Python 3.13, Node 24 and PostgreSQL 17 (16 also works). Install the dependencies once:
+
+```bash
+python3 -m venv backend/venv
+backend/venv/bin/python -m pip install --only-binary=:all: -r backend/requirements.txt
+npm ci --prefix frontend
+```
+
+**Linux and Claude Code cloud sessions:** run `./dev.sh`. The first run creates `backend/.env.development` and the `spindley_dev` database.
+
+**Windows:** use `backend\venv\Scripts\python.exe` in place of `backend/venv/bin/python`. Create the settings and database once, then start with `dev.bat`:
+
+```powershell
+backend\venv\Scripts\python.exe backend\create_dev_env.py | psql -U postgres
+```
+
+Open http://localhost:3000. Registration needs an invitation code, also in development. In `backend/` run:
+
+```bash
+venv/bin/python -m dotenv -f .env.development run -- venv/bin/python invitations.py you@example.com
+```
+
+Tests: `npm test --prefix frontend`, `python backend/test_security.py`, and after `npm run build --prefix frontend` also `python backend/test_browser.py`. The last two need the PostgreSQL tools on `PATH` and cannot run as root. GitHub runs all of them on every pull request.
+
+`update.bat` deploys the working folder, including uncommitted changes. GIF search on the server needs `VITE_ENABLE_GIPHY=true` and `REACT_APP_GIPHY_API_KEY` in the untracked `frontend/.env.production.local` of the machine that builds it.
 
 # Screenshots and features
 
