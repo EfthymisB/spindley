@@ -1,5 +1,5 @@
 import React, { useState, useRef, useEffect } from 'react'
-import { Mic, Square, Play, Pause, Send, X } from 'lucide-react'
+import { Mic, Square, Play, Pause, Send, Upload, X } from 'lucide-react'
 import './VoiceMemoRecorder.css'
 
 function VoiceMemoRecorder ({ onSend, disabled }) {
@@ -7,6 +7,7 @@ function VoiceMemoRecorder ({ onSend, disabled }) {
   const [recordingTime, setRecordingTime] = useState(0)
   const [audioURL, setAudioURL] = useState(null)
   const [isPlaying, setIsPlaying] = useState(false)
+  const [sending, setSending] = useState(false)
 
   const mediaRecorderRef = useRef(null)
   const audioChunksRef = useRef([])
@@ -90,12 +91,15 @@ function VoiceMemoRecorder ({ onSend, disabled }) {
   }
 
   const sendVoiceMemo = async () => {
-    if (!audioURL) return
+    if (!audioURL || sending) return
 
-    await onSend(
+    setSending(true)
+    const sent = await onSend(
       new Blob(audioChunksRef.current, { type: 'audio/webm' }),
       recordingTime
     )
+    setSending(false)
+    if (!sent) return // Keep the recording to try again
 
     // Reset
     setAudioURL(null)
@@ -136,10 +140,19 @@ function VoiceMemoRecorder ({ onSend, disabled }) {
           )}
         </button>
         <span className='duration'>{formatTime(recordingTime)}</span>
-        <button onClick={sendVoiceMemo} className='send-memo-button'>
-          <Send size={18} style={{ verticalAlign: 'middle' }} />
+        <button
+          onClick={sendVoiceMemo}
+          disabled={sending}
+          className='send-memo-button'
+          aria-label={sending ? 'Sending voice memo' : 'Send voice memo'}
+        >
+          {sending ? (
+            <Upload className='spinning' size={18} style={{ verticalAlign: 'middle' }} />
+          ) : (
+            <Send size={18} style={{ verticalAlign: 'middle' }} />
+          )}
         </button>
-        <button onClick={cancelRecording} className='cancel-button'>
+        <button onClick={cancelRecording} disabled={sending} className='cancel-button'>
           <X size={18} style={{ verticalAlign: 'middle' }} />
         </button>
       </div>

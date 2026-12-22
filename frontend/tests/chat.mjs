@@ -561,9 +561,26 @@ try {
   await alice.locator('.voice-memo-button').click()
   await alice.waitForTimeout(1200)
   await alice.locator('.voice-memo-recording .stop-button').click()
-  await alice.locator('.send-memo-button').click()
+  // A failed upload keeps the recording, and impatient clicks send it once.
+  const sendMemo = alice.locator('.send-memo-button')
+  const memoUpload = '**/api/upload-voice-memo*'
+  await alice.route(memoUpload, route => route.abort(), { times: 1 })
+  await sendMemo.click()
+  await alice.getByText('Failed to send voice memo').waitFor()
+  let uploads = 0
+  await alice.route(memoUpload, async route => {
+    uploads++
+    await new Promise(resolve => setTimeout(resolve, 500))
+    await route.continue()
+  })
+  await sendMemo.click()
+  for (let i = 0; i < 3; i++) await sendMemo.click({ force: true, noWaitAfter: true, timeout: 1000 }).catch(() => {})
   await bob.locator('.voice-memo-message .voice-memo-play-button:enabled').waitFor()
-  console.log('Voice memo delivered')
+  await sendMemo.waitFor({ state: 'detached' })
+  assert.equal(uploads, 1)
+  assert.equal(await bob.locator('.voice-memo-message').count(), 1)
+  await alice.unroute(memoUpload)
+  console.log('Voice memo delivered once')
   // Alice joins by voice and Bob by video, both on phones.
   for (const [page, button] of [[alice, '.audio-call-btn'], [bob, '.video-call-btn']]) {
     await page.setViewportSize({ width: 390, height: 844 })

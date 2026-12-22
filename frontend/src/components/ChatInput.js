@@ -318,7 +318,7 @@ const ChatInput = React.memo(
       }
     }
 
-    // Handle voice memo send
+    // Handle voice memo send. Returns whether it was sent
     const handleSendVoiceMemo = async (audioBlob, duration) => {
       const keyVersion = cryptoService.roomVersions.get(currentRoom)
       try {
@@ -344,12 +344,14 @@ const ChatInput = React.memo(
           })
         }
         console.debug('✅ Voice memo encrypted and sent')
+        return true
       } catch (err) {
         console.error('Failed to send voice memo:', err)
         setToast({
           message: err.response?.data?.detail || 'Failed to send voice memo',
           type: 'error'
         })
+        return false
       }
     }
 

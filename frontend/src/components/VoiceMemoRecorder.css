@@ -49,6 +49,11 @@
   cursor: not-allowed;
 }
 
+.voice-memo-preview button:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
 .voice-memo-recording {
   display: flex;
   align-items: center;
