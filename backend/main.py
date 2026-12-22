@@ -282,6 +282,7 @@ async def drop_unreferenced(session, condition):
 
 async def store_upload(session, user_id, room_id, files):
     # Serialize quota decisions per account, including concurrent uploads.
+    # Not key_share: this must also wait for sends, or the cleanup below deletes an attachment being sent.
     await session.scalar(select(User.id).where(User.id == user_id).with_for_update())
     expired = await drop_unreferenced(session, and_(
         Attachment.uploader_id == user_id,
@@ -744,7 +745,7 @@ async def update_public_key(
     session: AsyncSession = Depends(get_session),
 ):
     """Store user's public key for E2EE"""
-    await session.refresh(current_user, with_for_update=True)
+    await session.refresh(current_user, with_for_update={"key_share": True})
     first = current_user.public_key is None
     if not first:
         await reauthenticate(session, current_user, data)
@@ -962,7 +963,7 @@ async def update_room_keys(
         select(Room)
         .options(selectinload(Room.members))
         .where(Room.name == room_name)
-        .with_for_update()
+        .with_for_update(key_share=True)
     )
     room = room_result.scalar_one_or_none()
 
@@ -1367,7 +1368,7 @@ async def add_user_to_room(
         select(Room)
         .options(selectinload(Room.members))
         .where(Room.name == data.room_name)
-        .with_for_update()
+        .with_for_update(key_share=True)
     )
     room = room_result.scalar_one_or_none()
 
@@ -1485,7 +1486,7 @@ async def remove_user_from_room(
         select(Room)
         .options(selectinload(Room.members))
         .where(Room.name == data.room_name)
-        .with_for_update()
+        .with_for_update(key_share=True)
     )
     room = room_result.scalar_one_or_none()
 
@@ -1618,7 +1619,7 @@ async def leave_room(
     # Get room
     room_result = await session.execute(
         select(Room).options(selectinload(Room.members)).where(Room.name == room_name)
-        .with_for_update()
+        .with_for_update(key_share=True)
     )
     room = room_result.scalar_one_or_none()
 
@@ -2922,7 +2923,7 @@ async def edit_message(
     if not message:
         raise FileNotFoundError(f"Message '{message_id}' not found")
 
-    room_result = await session.execute(select(Room).where(Room.name == message.room).with_for_update())
+    room_result = await session.execute(select(Room).where(Room.name == message.room).with_for_update(key_share=True))
     room = room_result.scalar_one_or_none()
 
     # Check ownership
@@ -3288,7 +3289,7 @@ async def send_message(sid, data):
         if message_type not in {"text", "image", "video", "document", "voice_memo", "gif", "poll"}:
             return
         room_id = await require_member(session, room_name, user_data["user_id"])
-        current = await session.scalar(select(Room).where(Room.id == room_id).with_for_update())
+        current = await session.scalar(select(Room).where(Room.id == room_id).with_for_update(key_share=True))
         if not current or not current.encrypted_keys or data.get("key_version") != key_version(current):
             await sio.emit("refresh_room_key", {"room_name": room_name}, to=sid)
             return False
@@ -3509,7 +3510,7 @@ async def delete_message(
             raise HTTPException(status_code=403, detail="Not your message")
 
         room_result = await session.execute(
-            select(Room).where(Room.name == message.room).with_for_update()
+            select(Room).where(Room.name == message.room).with_for_update(key_share=True)
         )
         room = room_result.scalar_one_or_none()
 

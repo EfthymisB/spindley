@@ -15,6 +15,7 @@ from unittest.mock import AsyncMock, patch
 import httpx
 import pyotp
 from cryptography.fernet import Fernet
+from sqlalchemy import select, text
 
 
 async def exercise():
@@ -172,13 +173,35 @@ async def exercise():
                 voice_id = saved["messages"][-1]["id"]
                 await request("DELETE",f"messages/{voice_id}",ta)
                 assert not list(Path(folder).iterdir())
+            async def during_send(sid, token, version, path, **kwargs):
+                """Make a request while a voice memo from the same user is being sent, holding the room lock."""
+                with tempfile.TemporaryDirectory() as folder, patch.object(main, "VOICE_MEMOS_DIR", Path(folder)):
+                    url = (await request("POST","upload-voice-memo?room=private",token,files=files))["url"]
+                    async with main.async_session_maker() as db, asyncio.timeout(20):
+                        async def blocked(count, task):
+                            waiting = text("SELECT count(*) FROM pg_locks WHERE NOT granted")
+                            while not task.done() and await db.scalar(waiting) < count:
+                                await asyncio.sleep(0.01)
+                        await db.get(main.Attachment, url, with_for_update=True)  # Pauses the send
+                        send = asyncio.create_task(main.send_message(sid, {
+                            "room":"private","content":"voice","key_version":version,
+                            "message_type":"voice_memo","voice_memo_url":url}))
+                        await blocked(1, send)
+                        assert not send.done()
+                        other = asyncio.create_task(request("POST",path,token,**kwargs))
+                        await blocked(2, other)
+                        await db.rollback()
+                        await asyncio.gather(send, other)
+                        assert await db.scalar(select(main.Message.id).where(main.Message.voice_memo_url == url))
+            await during_send("a", ta, key, "upload-voice-memo?room=private", files=files)
             payload = {"room_name":"private","username":"bob"}
             await request("POST","rooms/members/add",ta,json=payload)
             await request("GET","messages?room=private",tb)
             # Bob has not set up encryption yet. The room works without him until he does.
             await request("POST","rooms/private/keys",ta,json={"encrypted_keys":{"1":"before bob"}})
+            before = (await request("GET","rooms/private/keys",ta))["key_version"]
             emit.reset_mock()
-            await request("POST","users/me/public-key",tb,json={"public_key":"bob"})
+            await during_send("b", tb, before, "users/me/public-key", json={"public_key":"bob"})
             main.limiter.reset()  # The key limit is checked later on
             assert "a" in told("room_key_rotation_needed"), told("room_key_rotation_needed")
             assert (await request("GET","rooms/private/keys",ta))["needs_setup"]
