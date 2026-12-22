@@ -1407,6 +1407,7 @@ p.message-paragraph + p.message-paragraph {
 
 .search-bar input {
   flex: 1;
+  min-width: 0;
   border: none;
   background: none;
   outline: none;

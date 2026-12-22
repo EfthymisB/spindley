@@ -2542,6 +2542,7 @@ async def get_messages(
                 "media_width": msg.media_width,
                 "media_height": msg.media_height,
                 "media_pages": msg.media_pages,
+                "media_compressed": msg.media_compressed,
                 "media_size": msg.media_size,
                 "media_filename": msg.media_filename,
                 "mentioned_user_ids": (
@@ -3273,6 +3274,7 @@ async def send_message(sid, data):
     media_height = data.get("media_height")
     media_size = data.get("media_size")
     media_pages = data.get("media_pages")
+    media_compressed = data.get("media_compressed") is True
     media_filename = data.get("media_filename")
     mentioned_user_ids = data.get("mentioned_user_ids", [])
     reply_to_message_id = data.get("reply_to_message_id")
@@ -3366,6 +3368,7 @@ async def send_message(sid, data):
             media_height=media_height,
             media_size=media_size,
             media_pages=media_pages,
+            media_compressed=media_compressed,
             media_filename=media_filename,
             mentioned_user_ids=(
                 ",".join(map(str, mentioned_user_ids)) if mentioned_user_ids else None
@@ -3445,6 +3448,7 @@ async def send_message(sid, data):
                 "media_height": media_height,
                 "media_size": media_size,
                 "media_pages": media_pages,
+                "media_compressed": media_compressed,
                 "media_filename": media_filename,
                 "mentioned_user_ids": mentioned_user_ids,
                 "reply_to_message_id": reply_to_message_id,
@@ -3532,6 +3536,7 @@ async def delete_message(
         message.media_width = None
         message.media_height = None
         message.media_pages = None
+        message.media_compressed = False
         message.media_size = None
         message.media_filename = None
 
@@ -3753,6 +3758,7 @@ async def get_thread_messages(
             "media_size": msg.media_size,
             "media_filename": msg.media_filename,
             "media_pages": msg.media_pages,
+            "media_compressed": msg.media_compressed,
             "edited_at": msg.edited_at.isoformat() if msg.edited_at else None,
             "is_edited": msg.is_edited,
             "poll_data": msg.poll_data if msg.message_type == "poll" else None,

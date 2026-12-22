@@ -22,6 +22,7 @@ function MediaDisplay ({
   mediaSize,
   filename,
   isReply = false,
+  compressed = false,
   roomName,
   onOpen // Shows the image full screen
 }) {
@@ -76,6 +77,10 @@ function MediaDisplay ({
 
   if (isExternalUrl && !fullMediaUrl) return <span>External media disabled</span>
 
+  const compressedBadge = compressed && (
+    <span className='media-compressed' title='Compressed version of the original'>Compressed</span>
+  )
+
   const handleDownload = () => downloadFile(fullMediaUrl, filename)
 
   if (mediaType === 'image' || mediaType === 'gif') {
@@ -94,6 +99,7 @@ function MediaDisplay ({
         })}
       >
         <img src={fullThumbnailUrl} alt='Image' />
+        {compressedBadge}
       </div>
     )
   }
@@ -102,6 +108,7 @@ function MediaDisplay ({
     return (
       <div className='media-message'>
         <video src={fullMediaUrl} controls />
+        {compressedBadge}
       </div>
     )
   }

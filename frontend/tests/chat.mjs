@@ -385,6 +385,38 @@ try {
   assert.ok(await boxHeight() <= 152 && await boxHeight() > tall)
   await field.fill('')
   console.log('Line breaks kept and message box grown')
+  // A wide code snippet scrolls inside its message, also by touch, or wraps.
+  const longLine = `print("${'wide '.repeat(60)}:)")`
+  await field.fill('```python\ndef hello():\n    ' + longLine + '\n```')
+  await field.press('Enter')
+  for (const page of [alice, bob]) {
+    const code = page.locator('.code-block pre')
+    await code.locator('.hljs-keyword').getByText('def').waitFor()
+    assert.ok((await code.innerText()).includes(longLine))
+    // The row is replaced once the server has the message
+    await page.waitForFunction(() => {
+      const pre = document.querySelector('.code-block pre')
+      const outside = pre?.closest('.message').getBoundingClientRect()
+      const inside = pre?.getBoundingClientRect()
+      return pre && pre.scrollWidth > pre.clientWidth && inside.left >= outside.left && inside.right <= outside.right
+    })
+  }
+  const snippet = bob.locator('.code-block pre')
+  await bob.setViewportSize({ width: 390, height: 844 })
+  assert.ok(await bob.evaluate(() => document.documentElement.scrollWidth <= innerWidth))
+  await snippet.scrollIntoViewIfNeeded()
+  const codeBox = await snippet.boundingBox()
+  await drag(codeBox.x + codeBox.width - 20, codeBox.y + codeBox.height / 2, -150, 0)
+  assert.ok(await snippet.evaluate(pre => pre.scrollLeft > 50), 'Snippet not scrolled by touch')
+  // Back again, the direction that replies and opens the side menu elsewhere
+  await drag(codeBox.x + 20, codeBox.y + codeBox.height / 2, 200, 0)
+  assert.ok(await snippet.evaluate(pre => pre.scrollLeft < 50), 'Snippet not scrolled back by touch')
+  assert.equal(await replying.count(), 0)
+  assert.equal(await bob.locator('.sidebar.sidebar-open').count(), 0)
+  await bob.getByTitle('Wrap lines').click()
+  assert.ok(await snippet.evaluate(pre => pre.scrollWidth <= pre.clientWidth), 'Snippet not wrapped')
+  await bob.setViewportSize({ width: 1440, height: 960 })
+  console.log('Code snippet scrolled and wrapped')
   // Tag the room and pick an emoji from the suggestions.
   const suggestion = alice.locator('.mention-suggestion')
   await field.pressSequentially('hi @')
@@ -557,13 +589,112 @@ try {
   await bob.waitForTimeout(800)
   assert.ok(await distance() < 20, 'Not at the bottom: ' + await distance())
   console.log('Jumped to the latest message')
+  // Photos and videos are compressed on this device, unless the sender turns it off.
+  const sample = async kind => {
+    const [data, mimeType] = await alice.evaluate(async kind => {
+      const canvas = Object.assign(document.createElement('canvas'), kind === 'photo' ? { width: 3000, height: 2000 } : { width: 1920, height: 1080 })
+      const context = canvas.getContext('2d')
+      const draw = () => {
+        for (let i = 0; i < 4000; i++) {
+          context.fillStyle = `hsl(${Math.random() * 360} 80% 50%)`
+          context.fillRect(Math.random() * canvas.width, Math.random() * canvas.height, 60, 60)
+        }
+      }
+      draw()
+      let blob
+      if (kind === 'photo') blob = await new Promise(resolve => canvas.toBlob(resolve, 'image/jpeg', 1))
+      else {
+        const audio = new AudioContext()
+        const tone = audio.createOscillator()
+        const sound = audio.createMediaStreamDestination()
+        tone.connect(sound)
+        tone.start()
+        const recorder = new MediaRecorder(new MediaStream([...canvas.captureStream(25).getTracks(), ...sound.stream.getTracks()]),
+          { mimeType: 'video/webm;codecs=vp8,opus', videoBitsPerSecond: 40e6 })
+        const chunks = []
+        recorder.ondataavailable = event => chunks.push(event.data)
+        const stopped = new Promise(resolve => { recorder.onstop = resolve })
+        const timer = setInterval(draw, 40)
+        recorder.start()
+        setTimeout(() => recorder.stop(), 2500)
+        await stopped
+        clearInterval(timer)
+        await audio.close()
+        blob = new Blob(chunks, { type: 'video/webm' })
+      }
+      const url = await new Promise(resolve => {
+        const reader = new FileReader()
+        reader.onload = () => resolve(reader.result)
+        reader.readAsDataURL(blob)
+      })
+      return [url.slice(url.indexOf(',') + 1), blob.type]
+    }, kind)
+    return { name: kind === 'photo' ? 'holiday.jpg' : 'clip.webm', mimeType, buffer: Buffer.from(data, 'base64') }
+  }
+  const chooseFile = file => alice.locator('.media-upload-container input').first().setInputFiles(file)
+  const compress = alice.getByLabel('Compress')
+  const received = bob.locator('.messages .media-message')
+  const badge = received.last().getByText('Compressed', { exact: true })
+  const sendFile = async file => {
+    const count = await received.count()
+    await alice.locator('.send-media-btn').click()
+    await received.nth(count).waitFor()
+    await alice.locator('.media-preview-container').waitFor({ state: 'detached' })
+  }
+  const photo = await sample('photo')
+  for (const compressed of [true, false]) {
+    await chooseFile(photo)
+    assert.ok(await compress.isChecked())
+    if (!compressed) await compress.uncheck()
+    await sendFile()
+    await received.last().click()
+    const info = bob.locator('.image-viewer-info')
+    await info.getByText(compressed ? '1920 x 1280' : '3000 x 2000').waitFor()
+    assert.equal(/Compressed/.test(await info.innerText()), compressed)
+    await bob.getByLabel('Close preview').click()
+    assert.equal(await badge.count(), compressed ? 1 : 0)
+  }
+  const clip = await sample('video')
+  await chooseFile(clip)
+  await alice.locator('.send-media-btn').click()
+  await alice.getByText(/Compressing \d+%/).waitFor()
+  await alice.locator('.media-preview-container').getByLabel('Cancel').click()
+  const beforeClip = await received.count()
+  await chooseFile(clip)
+  await sendFile()
+  assert.equal(await received.count(), beforeClip + 1, 'A cancelled video was sent')
+  await badge.waitFor()
+  await bob.waitForFunction(() => [...document.querySelectorAll('.messages .media-message video')].at(-1)?.videoWidth === 1280)
+  await received.last().locator('video').evaluate(video => video.play())
+  await bob.waitForFunction(() => {
+    const video = [...document.querySelectorAll('.messages .media-message video')].at(-1)
+    return video.videoHeight === 720 && video.webkitAudioDecodedByteCount > 0 && video.webkitVideoDecodedByteCount > 0
+  })
+  console.log('Photo and video compressed on the device')
   await alice.getByLabel('Message options').click()
   await alice.locator('.voice-memo-button').click()
   await alice.waitForTimeout(1200)
   await alice.locator('.voice-memo-recording .stop-button').click()
-  await alice.locator('.send-memo-button').click()
+  // A failed upload keeps the recording, and impatient clicks send it once.
+  const sendMemo = alice.locator('.send-memo-button')
+  const memoUpload = '**/api/upload-voice-memo*'
+  await alice.route(memoUpload, route => route.abort(), { times: 1 })
+  await sendMemo.click()
+  await alice.getByText('Failed to send voice memo').waitFor()
+  let uploads = 0
+  await alice.route(memoUpload, async route => {
+    uploads++
+    await new Promise(resolve => setTimeout(resolve, 500))
+    await route.continue()
+  })
+  await sendMemo.click()
+  for (let i = 0; i < 3; i++) await sendMemo.click({ force: true, noWaitAfter: true, timeout: 1000 }).catch(() => {})
   await bob.locator('.voice-memo-message .voice-memo-play-button:enabled').waitFor()
-  console.log('Voice memo delivered')
+  await sendMemo.waitFor({ state: 'detached' })
+  assert.equal(uploads, 1)
+  assert.equal(await bob.locator('.voice-memo-message').count(), 1)
+  await alice.unroute(memoUpload)
+  console.log('Voice memo delivered once')
   // Alice joins by voice and Bob by video, both on phones.
   for (const [page, button] of [[alice, '.audio-call-btn'], [bob, '.video-call-btn']]) {
     await page.setViewportSize({ width: 390, height: 844 })

@@ -171,7 +171,8 @@ function ImageViewer ({ messages, openedId, onClose, hasOlder = false, loadingOl
               new Date(current.timestamp).toLocaleString(),
               current.media_width && current.media_height &&
                 `${current.media_width} x ${current.media_height}`,
-              current.media_size && fileHelpers.formatFileSize(current.media_size)
+              current.media_size && fileHelpers.formatFileSize(current.media_size),
+              current.media_compressed && 'Compressed'
             ].filter(Boolean).join(' • ')}
           </div>
         </div>
