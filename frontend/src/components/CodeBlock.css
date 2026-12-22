@@ -1,0 +1,45 @@
+.code-block {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  max-width: 100%;
+  margin: var(--spacing-xs) 0;
+  background: var(--bg-app);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-md);
+}
+
+.code-block > button {
+  align-self: flex-end;
+  display: flex;
+  padding: var(--spacing-xs) var(--spacing-sm);
+  background: none;
+  border: none;
+  color: var(--text-muted);
+  cursor: pointer;
+}
+
+.code-block > button:hover,
+.code-block > button[aria-pressed='true'] {
+  color: var(--accent-primary);
+}
+
+.code-block pre {
+  margin: 0;
+  padding: 0 var(--spacing-sm) var(--spacing-sm);
+  overflow-x: auto;
+  font-size: 13px;
+  line-height: 1.5;
+}
+
+.code-block pre code.hljs {
+  display: inline-block;
+  padding: 0;
+  overflow: visible;
+  background: none;
+}
+
+.code-block.wrap pre code.hljs {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
