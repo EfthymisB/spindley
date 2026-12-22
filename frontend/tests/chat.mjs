@@ -385,6 +385,38 @@ try {
   assert.ok(await boxHeight() <= 152 && await boxHeight() > tall)
   await field.fill('')
   console.log('Line breaks kept and message box grown')
+  // A wide code snippet scrolls inside its message, also by touch, or wraps.
+  const longLine = `print("${'wide '.repeat(60)}:)")`
+  await field.fill('```python\ndef hello():\n    ' + longLine + '\n```')
+  await field.press('Enter')
+  for (const page of [alice, bob]) {
+    const code = page.locator('.code-block pre')
+    await code.locator('.hljs-keyword').getByText('def').waitFor()
+    assert.ok((await code.innerText()).includes(longLine))
+    // The row is replaced once the server has the message
+    await page.waitForFunction(() => {
+      const pre = document.querySelector('.code-block pre')
+      const outside = pre?.closest('.message').getBoundingClientRect()
+      const inside = pre?.getBoundingClientRect()
+      return pre && pre.scrollWidth > pre.clientWidth && inside.left >= outside.left && inside.right <= outside.right
+    })
+  }
+  const snippet = bob.locator('.code-block pre')
+  await bob.setViewportSize({ width: 390, height: 844 })
+  assert.ok(await bob.evaluate(() => document.documentElement.scrollWidth <= innerWidth))
+  await snippet.scrollIntoViewIfNeeded()
+  const codeBox = await snippet.boundingBox()
+  await drag(codeBox.x + codeBox.width - 20, codeBox.y + codeBox.height / 2, -150, 0)
+  assert.ok(await snippet.evaluate(pre => pre.scrollLeft > 50), 'Snippet not scrolled by touch')
+  // Back again, the direction that replies and opens the side menu elsewhere
+  await drag(codeBox.x + 20, codeBox.y + codeBox.height / 2, 200, 0)
+  assert.ok(await snippet.evaluate(pre => pre.scrollLeft < 50), 'Snippet not scrolled back by touch')
+  assert.equal(await replying.count(), 0)
+  assert.equal(await bob.locator('.sidebar.sidebar-open').count(), 0)
+  await bob.getByTitle('Wrap lines').click()
+  assert.ok(await snippet.evaluate(pre => pre.scrollWidth <= pre.clientWidth), 'Snippet not wrapped')
+  await bob.setViewportSize({ width: 1440, height: 960 })
+  console.log('Code snippet scrolled and wrapped')
   // Tag the room and pick an emoji from the suggestions.
   const suggestion = alice.locator('.mention-suggestion')
   await field.pressSequentially('hi @')
@@ -643,9 +675,26 @@ try {
   await alice.locator('.voice-memo-button').click()
   await alice.waitForTimeout(1200)
   await alice.locator('.voice-memo-recording .stop-button').click()
-  await alice.locator('.send-memo-button').click()
+  // A failed upload keeps the recording, and impatient clicks send it once.
+  const sendMemo = alice.locator('.send-memo-button')
+  const memoUpload = '**/api/upload-voice-memo*'
+  await alice.route(memoUpload, route => route.abort(), { times: 1 })
+  await sendMemo.click()
+  await alice.getByText('Failed to send voice memo').waitFor()
+  let uploads = 0
+  await alice.route(memoUpload, async route => {
+    uploads++
+    await new Promise(resolve => setTimeout(resolve, 500))
+    await route.continue()
+  })
+  await sendMemo.click()
+  for (let i = 0; i < 3; i++) await sendMemo.click({ force: true, noWaitAfter: true, timeout: 1000 }).catch(() => {})
   await bob.locator('.voice-memo-message .voice-memo-play-button:enabled').waitFor()
-  console.log('Voice memo delivered')
+  await sendMemo.waitFor({ state: 'detached' })
+  assert.equal(uploads, 1)
+  assert.equal(await bob.locator('.voice-memo-message').count(), 1)
+  await alice.unroute(memoUpload)
+  console.log('Voice memo delivered once')
   // Alice joins by voice and Bob by video, both on phones.
   for (const [page, button] of [[alice, '.audio-call-btn'], [bob, '.video-call-btn']]) {
     await page.setViewportSize({ width: 390, height: 844 })

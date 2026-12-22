@@ -1,11 +1,28 @@
 import ReactMarkdown from 'react-markdown'
+import rehypeHighlight from 'rehype-highlight'
 import remarkGfm from 'remark-gfm'
 import EmojiConvertor from 'emoji-js'
+import CodeBlock from './CodeBlock'
 
 const emoji = new EmojiConvertor()
 emoji.replace_mode = 'unified' // output Unicode emojis
 emoji.allow_native = true // keep native emojis
 emoji.use_emoticons = true // :) <3 :D
+
+// Only in text, so that code stays as it was written
+const remarkEmojis = () => function convert (node) {
+  if (node.type === 'text') {
+    node.value = emoji.replace_emoticons(emoji.replace_colons(node.value))
+  }
+  node.children?.forEach(convert)
+}
+
+const remarkPlugins = [remarkGfm, remarkEmojis]
+// Guess among languages people paste. A language named in the message can be any common one.
+const rehypePlugins = [[rehypeHighlight, {
+  detect: true,
+  subset: ['bash', 'cpp', 'css', 'diff', 'java', 'javascript', 'json', 'python', 'sql', 'xml', 'yaml']
+}]]
 
 // Not inside an email address
 const MENTION = /(?<![\w.])@(\w+)/g
@@ -35,10 +52,6 @@ function LinkRenderer (props) {
 }
 
 export function ProcessContent ({ content, currentUser, mentionedUsers = [], taggedRoom, mentionsMe }) {
-  const parseEmojis = text => {
-    return emoji.replace_emoticons(emoji.replace_colons(text))
-  }
-
   const mentions = new Set(mentionedUsers)
   const highlight = children => [children].flat().map((child, index) => {
     if (typeof child !== 'string') return child
@@ -58,11 +71,13 @@ export function ProcessContent ({ content, currentUser, mentionedUsers = [], tag
         img: ({ alt }) => alt || null,
         // The stylesheet keeps the line breaks, so a markdown break would add a second one
         br: () => null,
+        pre: CodeBlock,
         p: ({ children }) => <p className='message-paragraph'>{highlight(children)}</p>
       }}
-      remarkPlugins={[remarkGfm]}
+      remarkPlugins={remarkPlugins}
+      rehypePlugins={rehypePlugins}
     >
-      {parseEmojis(content)}
+      {content}
     </ReactMarkdown>
   )
 }
