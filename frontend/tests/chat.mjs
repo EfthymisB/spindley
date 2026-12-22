@@ -385,6 +385,38 @@ try {
   assert.ok(await boxHeight() <= 152 && await boxHeight() > tall)
   await field.fill('')
   console.log('Line breaks kept and message box grown')
+  // A wide code snippet scrolls inside its message, also by touch, or wraps.
+  const longLine = `print("${'wide '.repeat(60)}:)")`
+  await field.fill('```python\ndef hello():\n    ' + longLine + '\n```')
+  await field.press('Enter')
+  for (const page of [alice, bob]) {
+    const code = page.locator('.code-block pre')
+    await code.locator('.hljs-keyword').getByText('def').waitFor()
+    assert.ok((await code.innerText()).includes(longLine))
+    // The row is replaced once the server has the message
+    await page.waitForFunction(() => {
+      const pre = document.querySelector('.code-block pre')
+      const outside = pre?.closest('.message').getBoundingClientRect()
+      const inside = pre?.getBoundingClientRect()
+      return pre && pre.scrollWidth > pre.clientWidth && inside.left >= outside.left && inside.right <= outside.right
+    })
+  }
+  const snippet = bob.locator('.code-block pre')
+  await bob.setViewportSize({ width: 390, height: 844 })
+  assert.ok(await bob.evaluate(() => document.documentElement.scrollWidth <= innerWidth))
+  await snippet.scrollIntoViewIfNeeded()
+  const codeBox = await snippet.boundingBox()
+  await drag(codeBox.x + codeBox.width - 20, codeBox.y + codeBox.height / 2, -150, 0)
+  assert.ok(await snippet.evaluate(pre => pre.scrollLeft > 50), 'Snippet not scrolled by touch')
+  // Back again, the direction that replies and opens the side menu elsewhere
+  await drag(codeBox.x + 20, codeBox.y + codeBox.height / 2, 200, 0)
+  assert.ok(await snippet.evaluate(pre => pre.scrollLeft < 50), 'Snippet not scrolled back by touch')
+  assert.equal(await replying.count(), 0)
+  assert.equal(await bob.locator('.sidebar.sidebar-open').count(), 0)
+  await bob.getByTitle('Wrap lines').click()
+  assert.ok(await snippet.evaluate(pre => pre.scrollWidth <= pre.clientWidth), 'Snippet not wrapped')
+  await bob.setViewportSize({ width: 1440, height: 960 })
+  console.log('Code snippet scrolled and wrapped')
   // Tag the room and pick an emoji from the suggestions.
   const suggestion = alice.locator('.mention-suggestion')
   await field.pressSequentially('hi @')
