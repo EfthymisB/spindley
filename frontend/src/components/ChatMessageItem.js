@@ -322,6 +322,7 @@ const ChatMessageItem = React.memo(
                     pages={msg.media_pages}
                     mediaSize={msg.media_size}
                     filename={msg.media_filename}
+                    compressed={msg.media_compressed}
                     roomName={msg.room.name}
                     onOpen={() => onViewImage(msg.id)}
                   />

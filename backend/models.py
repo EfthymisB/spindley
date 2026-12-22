@@ -104,6 +104,8 @@ class Message(Base):
     media_size = Column(Integer, nullable=True)  # file size in bytes
     media_filename = Column(String(255), nullable=True)
     media_pages = Column(Integer, nullable=True)  # for pdf, txt, etc
+    # The sender's device made this smaller version of the original
+    media_compressed = Column(Boolean, nullable=False, default=False, server_default="false")
 
     # Mentions and replies
     mentioned_user_ids = Column(Text, nullable=True)  # comma-separated user IDs

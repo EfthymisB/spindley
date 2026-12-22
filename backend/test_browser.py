@@ -49,7 +49,8 @@ async def check(uploads):
         listener.bind(("127.0.0.1", 0))
         port = listener.getsockname()[1]
         origin = f"http://127.0.0.1:{port}"
-        os.environ.update(ALLOWED_IMAGE_TYPES="image/png", ALLOWED_ORIGINS=origin, ALLOWED_HOSTS="127.0.0.1",
+        os.environ.update(ALLOWED_IMAGE_TYPES="image/jpeg,image/png,image/webp",
+                          ALLOWED_VIDEO_TYPES="video/mp4,video/webm", ALLOWED_ORIGINS=origin, ALLOWED_HOSTS="127.0.0.1",
                           ALLOW_REGISTRATION="true", DEV_MODE="false")
         import main
         main.MEDIA_DIR = Path(uploads)
