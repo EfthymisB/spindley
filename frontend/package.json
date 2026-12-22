@@ -12,6 +12,7 @@
     "js-yaml": "^4.1.1",
     "lodash.debounce": "^4.0.8",
     "lucide-react": "^0.562.0",
+    "mediabunny": "^1.66.8",
     "pdfjs-dist": "^6.5.438",
     "process": "^0.11.10",
     "qrcode": "^1.5.4",

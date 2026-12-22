@@ -1,6 +1,7 @@
 import React, { useRef, useState, forwardRef, useImperativeHandle } from 'react'
 import { createPortal } from 'react-dom'
 import { Image, X, Upload, FileText } from 'lucide-react'
+import { canCompress } from '../utils/compressMedia'
 import './MediaUpload.css'
 
 // Allowed MIME types for documents
@@ -21,18 +22,27 @@ const MediaUpload = forwardRef(({ onPreview, onSend, disabled }, ref) => {
   const [preview, setPreview] = useState(null)
   const [file, setFile] = useState(null)
   const [uploading, setUploading] = useState(false)
+  const [compress, setCompress] = useState(true)
+  const [progress, setProgress] = useState(null) // Of the compression, 0 to 1
   const fileInputRef = useRef(null)
+  const sendingRef = useRef(null)
 
   useImperativeHandle(ref, () => ({
     showPreview: selectedFile => {
       handleFilePreview(selectedFile)
     },
     handleSend,
-    preview
+    // Text can be sent while a file is on its way
+    preview: uploading ? null : preview
   }))
 
   const handleFilePreview = selectedFile => {
     if (!selectedFile) return
+
+    if (uploading) {
+      alert('Please wait until the current file is sent')
+      return
+    }
 
     // Validate file type
     const isImage = selectedFile.type.startsWith('image/')
@@ -53,6 +63,7 @@ const MediaUpload = forwardRef(({ onPreview, onSend, disabled }, ref) => {
     }
 
     setFile(selectedFile)
+    setCompress(true)
 
     // Create preview
     const reader = new FileReader()
@@ -85,20 +96,30 @@ const MediaUpload = forwardRef(({ onPreview, onSend, disabled }, ref) => {
   const handleSend = async () => {
     if (!file || uploading) return
 
+    const sending = new AbortController()
+    sendingRef.current = sending
     setUploading(true)
     try {
-      await onSend(file)
-      setPreview(null)
-      setFile(null)
+      await onSend(file, {
+        compress: compress && canCompress(file),
+        onProgress: value => { if (!sending.signal.aborted) setProgress(value) },
+        signal: sending.signal
+      })
+      if (!sending.signal.aborted) handleCancel()
     } catch (err) {
+      if (sending.signal.aborted) return
       console.error('Failed to send media:', err)
       alert('Failed to send media')
-    } finally {
       setUploading(false)
+      setProgress(null)
     }
   }
 
   const handleCancel = () => {
+    sendingRef.current?.abort()
+    sendingRef.current = null
+    setUploading(false)
+    setProgress(null)
     setPreview(null)
     setFile(null)
   }
@@ -136,6 +157,17 @@ const MediaUpload = forwardRef(({ onPreview, onSend, disabled }, ref) => {
                 {formatFileSize(preview.size)}
               </span>
             </div>
+            {canCompress(file) && (
+              <label className='media-compress'>
+                <input
+                  type='checkbox'
+                  checked={compress}
+                  disabled={uploading}
+                  onChange={e => setCompress(e.target.checked)}
+                />
+                Compress
+              </label>
+            )}
             <div className='media-preview-actions'>
               <button
                 onClick={handleSend}
@@ -147,9 +179,11 @@ const MediaUpload = forwardRef(({ onPreview, onSend, disabled }, ref) => {
                 ) : (
                   <Upload size={16} />
                 )}
-                {uploading ? 'Sending...' : 'Send'}
+                {progress !== null
+                  ? `Compressing ${Math.round(progress * 100)}%`
+                  : uploading ? 'Sending...' : 'Send'}
               </button>
-              <button onClick={handleCancel} className='cancel-media-btn'>
+              <button onClick={handleCancel} aria-label='Cancel' className='cancel-media-btn'>
                 <X size={16} />
               </button>
             </div>

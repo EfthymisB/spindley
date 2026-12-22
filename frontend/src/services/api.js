@@ -151,7 +151,7 @@ export const uploadRoomAvatar = (roomName, file) => {
   })
 }
 
-export const uploadMedia = (room, file, thumbnail = null) => {
+export const uploadMedia = (room, file, thumbnail, signal) => {
   const formData = new FormData()
   formData.append('file', file)
   formData.append('room', room)
@@ -161,6 +161,7 @@ export const uploadMedia = (room, file, thumbnail = null) => {
   }
 
   return api.post('/upload-media', formData, {
+    signal,
     params: { room },
     headers: {
       'Content-Type': 'multipart/form-data'

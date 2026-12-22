@@ -24,6 +24,7 @@ import {
   uploadMedia,
   uploadVoiceMemo
 } from '../services/api'
+import compressMedia from '../utils/compressMedia'
 import generateThumbnailAndGetMetadata from '../utils/imageUtils'
 
 const ChatInput = React.memo(
@@ -243,9 +244,17 @@ const ChatInput = React.memo(
     }
 
     // Handle media send
-    const handleSendMedia = async file => {
-      const keyVersion = cryptoService.roomVersions.get(currentRoom)
+    const handleSendMedia = async (original, { compress, onProgress, signal }) => {
       try {
+        let compressed = compress && await compressMedia(original, onProgress, signal)
+        if (signal.aborted) return
+        onProgress(null)
+        if (!compressed || ![...mediaTypes.image_types, ...mediaTypes.video_types].includes(compressed.type)) {
+          compressed = null
+        }
+        const file = compressed || original
+        const keyVersion = cryptoService.roomVersions.get(currentRoom)
+
         // Generate thumbnail before encryption
         console.debug('📸 Generating thumbnail...')
         const [thumbnailBlob, file_metadata] =
@@ -280,9 +289,11 @@ const ChatInput = React.memo(
           response = await uploadMedia(
             currentRoom,
             encryptedFile,
-            encryptedThumbnail
+            encryptedThumbnail,
+            signal
           )
         } catch (err) {
+          if (signal.aborted) return
           console.error('Failed to send media:', err)
           setToast({
             message: err.response?.data?.detail || 'Failed to send media',
@@ -303,6 +314,7 @@ const ChatInput = React.memo(
               media_thumbnail_url: response.data.thumbnail_url,
               media_size: response.data.size,
               media_filename: response.data.filename,
+              media_compressed: Boolean(compressed),
               thread_id: threadId // Support threads
             },
             ...file_metadata

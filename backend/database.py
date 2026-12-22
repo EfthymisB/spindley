@@ -31,6 +31,9 @@ async def migrate_schema():
                 await conn.execute(text("UPDATE users SET totp_secret=:seed WHERE id=:uid"),
                                    {"seed": seal(uid, stored), "uid": uid})
         await conn.execute(text("ALTER TABLE messages ADD COLUMN IF NOT EXISTS poll_data JSONB"))
+        await conn.execute(text(
+            "ALTER TABLE messages ADD COLUMN IF NOT EXISTS media_compressed BOOLEAN NOT NULL DEFAULT false"
+        ))
         # Early attachment records had no size or timestamp.
         await conn.execute(text(
             "ALTER TABLE attachments ADD COLUMN IF NOT EXISTS byte_size INTEGER NOT NULL DEFAULT 0, "

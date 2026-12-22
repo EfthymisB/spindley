@@ -557,6 +557,88 @@ try {
   await bob.waitForTimeout(800)
   assert.ok(await distance() < 20, 'Not at the bottom: ' + await distance())
   console.log('Jumped to the latest message')
+  // Photos and videos are compressed on this device, unless the sender turns it off.
+  const sample = async kind => {
+    const [data, mimeType] = await alice.evaluate(async kind => {
+      const canvas = Object.assign(document.createElement('canvas'), kind === 'photo' ? { width: 3000, height: 2000 } : { width: 1920, height: 1080 })
+      const context = canvas.getContext('2d')
+      const draw = () => {
+        for (let i = 0; i < 4000; i++) {
+          context.fillStyle = `hsl(${Math.random() * 360} 80% 50%)`
+          context.fillRect(Math.random() * canvas.width, Math.random() * canvas.height, 60, 60)
+        }
+      }
+      draw()
+      let blob
+      if (kind === 'photo') blob = await new Promise(resolve => canvas.toBlob(resolve, 'image/jpeg', 1))
+      else {
+        const audio = new AudioContext()
+        const tone = audio.createOscillator()
+        const sound = audio.createMediaStreamDestination()
+        tone.connect(sound)
+        tone.start()
+        const recorder = new MediaRecorder(new MediaStream([...canvas.captureStream(25).getTracks(), ...sound.stream.getTracks()]),
+          { mimeType: 'video/webm;codecs=vp8,opus', videoBitsPerSecond: 40e6 })
+        const chunks = []
+        recorder.ondataavailable = event => chunks.push(event.data)
+        const stopped = new Promise(resolve => { recorder.onstop = resolve })
+        const timer = setInterval(draw, 40)
+        recorder.start()
+        setTimeout(() => recorder.stop(), 2500)
+        await stopped
+        clearInterval(timer)
+        await audio.close()
+        blob = new Blob(chunks, { type: 'video/webm' })
+      }
+      const url = await new Promise(resolve => {
+        const reader = new FileReader()
+        reader.onload = () => resolve(reader.result)
+        reader.readAsDataURL(blob)
+      })
+      return [url.slice(url.indexOf(',') + 1), blob.type]
+    }, kind)
+    return { name: kind === 'photo' ? 'holiday.jpg' : 'clip.webm', mimeType, buffer: Buffer.from(data, 'base64') }
+  }
+  const chooseFile = file => alice.locator('.media-upload-container input').first().setInputFiles(file)
+  const compress = alice.getByLabel('Compress')
+  const received = bob.locator('.messages .media-message')
+  const badge = received.last().getByText('Compressed', { exact: true })
+  const sendFile = async file => {
+    const count = await received.count()
+    await alice.locator('.send-media-btn').click()
+    await received.nth(count).waitFor()
+    await alice.locator('.media-preview-container').waitFor({ state: 'detached' })
+  }
+  const photo = await sample('photo')
+  for (const compressed of [true, false]) {
+    await chooseFile(photo)
+    assert.ok(await compress.isChecked())
+    if (!compressed) await compress.uncheck()
+    await sendFile()
+    await received.last().click()
+    const info = bob.locator('.image-viewer-info')
+    await info.getByText(compressed ? '1920 x 1280' : '3000 x 2000').waitFor()
+    assert.equal(/Compressed/.test(await info.innerText()), compressed)
+    await bob.getByLabel('Close preview').click()
+    assert.equal(await badge.count(), compressed ? 1 : 0)
+  }
+  const clip = await sample('video')
+  await chooseFile(clip)
+  await alice.locator('.send-media-btn').click()
+  await alice.getByText(/Compressing \d+%/).waitFor()
+  await alice.locator('.media-preview-container').getByLabel('Cancel').click()
+  const beforeClip = await received.count()
+  await chooseFile(clip)
+  await sendFile()
+  assert.equal(await received.count(), beforeClip + 1, 'A cancelled video was sent')
+  await badge.waitFor()
+  await bob.waitForFunction(() => [...document.querySelectorAll('.messages .media-message video')].at(-1)?.videoWidth === 1280)
+  await received.last().locator('video').evaluate(video => video.play())
+  await bob.waitForFunction(() => {
+    const video = [...document.querySelectorAll('.messages .media-message video')].at(-1)
+    return video.videoHeight === 720 && video.webkitAudioDecodedByteCount > 0 && video.webkitVideoDecodedByteCount > 0
+  })
+  console.log('Photo and video compressed on the device')
   await alice.getByLabel('Message options').click()
   await alice.locator('.voice-memo-button').click()
   await alice.waitForTimeout(1200)
