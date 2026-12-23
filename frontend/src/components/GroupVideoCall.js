@@ -26,10 +26,14 @@ import {
   VolumeX
 } from 'lucide-react'
 import {
+  AUTO_SCREEN_START,
+  AUTO_SCREEN_STEPS,
   SCREEN_QUALITY_PRESETS,
   VIDEO_QUALITY_PRESETS,
   detectOptimalQuality,
-  limitVideoBitrate
+  limitVideoBitrate,
+  nextAutoScreen,
+  readVideoLimits
 } from '../utils/videoQuality'
 
 import { chosenConstraints, replaceDevice, useOutput } from '../utils/callDevices'
@@ -89,6 +93,7 @@ function GroupVideoCall ({ socket, username, userId, roomName, rooms, buttonSlot
   const [screenQuality, setScreenQuality] = useState('auto')
   const [localWhole, toggleLocalWhole] = useWhole(sharing)
   const screenQualityRef = useRef('auto')
+  const autoScreenRef = useRef(AUTO_SCREEN_START)
   const [callRoomName, setCallRoomName] = useState(null)
 
   const localStreamRef = useRef(null)
@@ -558,17 +563,23 @@ function GroupVideoCall ({ socket, username, userId, roomName, rooms, buttonSlot
     }
   }
 
+  const screenPreset = () => SCREEN_QUALITY_PRESETS[
+    screenQualityRef.current === 'auto'
+      ? AUTO_SCREEN_STEPS[autoScreenRef.current.step]
+      : screenQualityRef.current
+  ]
+
   // A shared screen has its own limit
   const limitBitrate = (pc, quality = qualityRef.current) =>
     limitVideoBitrate(
       pc,
       quality,
-      cameraRef.current ? SCREEN_QUALITY_PRESETS[screenQualityRef.current].maxBitrate : undefined
+      cameraRef.current ? screenPreset().maxBitrate : undefined
     ).catch(err => console.error('Failed to limit video bitrate:', err))
 
   const fitScreen = async screen => {
-    const preset = SCREEN_QUALITY_PRESETS[screenQualityRef.current]
-    screen.contentHint = preset.hint
+    const preset = screenPreset()
+    screen.contentHint = screenQualityRef.current === 'auto' ? 'detail' : preset.hint
     await screen.applyConstraints(preset.constraints).catch(err =>
       console.error('Failed to change screen quality:', err)
     )
@@ -577,10 +588,37 @@ function GroupVideoCall ({ socket, username, userId, roomName, rooms, buttonSlot
   const changeScreenQuality = async quality => {
     setScreenQuality(quality)
     screenQualityRef.current = quality
+    autoScreenRef.current = AUTO_SCREEN_START
+    await applyScreenQuality()
+  }
+
+  const applyScreenQuality = async () => {
     if (!cameraRef.current) return
     await fitScreen(localTrack('video'))
     for (const { peer } of Object.values(peersRef.current)) await limitBitrate(peer._pc)
   }
+
+  // Auto follows the weakest connection in the call and this computer
+  useEffect(() => {
+    if (!sharing || screenQuality !== 'auto') return
+    const timer = setInterval(async () => {
+      const limits = await Promise.all(
+        Object.values(peersRef.current)
+          .filter(({ peer }) => peer.connected)
+          .map(({ peer }) => readVideoLimits(peer._pc))
+      ).catch(() => [])
+      if (!limits.length || screenQualityRef.current !== 'auto') return
+      const known = limits.map(limit => limit.bandwidth).filter(Boolean)
+      const { step } = autoScreenRef.current
+      autoScreenRef.current = nextAutoScreen(
+        autoScreenRef.current,
+        known.length ? Math.min(...known) : undefined,
+        limits.some(limit => limit.cpuLimited)
+      )
+      if (autoScreenRef.current.step !== step) await applyScreenQuality()
+    }, 5000)
+    return () => clearInterval(timer)
+  }, [sharing, screenQuality])
 
   const tellSharing = value => {
     for (const { peer } of Object.values(peersRef.current)) {
@@ -591,11 +629,12 @@ function GroupVideoCall ({ socket, username, userId, roomName, rooms, buttonSlot
   const startSharing = async () => {
     const camera = localTrack('video')
     if (!camera || cameraRef.current) return
+    autoScreenRef.current = AUTO_SCREEN_START
     let screen
     try {
       // Asked through the window that was clicked, which may be the call's own window
       const stream = await (ownWindow || window).navigator.mediaDevices.getDisplayMedia({
-        video: SCREEN_QUALITY_PRESETS[screenQualityRef.current].constraints,
+        video: screenPreset().constraints,
         audio: false
       })
       screen = stream.getVideoTracks()[0]
@@ -760,9 +799,12 @@ function GroupVideoCall ({ socket, username, userId, roomName, rooms, buttonSlot
               },
               canShare && {
                 title: 'Screen share quality',
-                options: Object.entries(SCREEN_QUALITY_PRESETS).map(([key, preset]) => ({
+                options: [
+                  ['auto', { label: 'Auto (adapts to connection)' }],
+                  ...Object.entries(SCREEN_QUALITY_PRESETS)
+                ].map(([key, preset]) => ({
                   key,
-                  label: preset.label.split(' - ')[0],
+                  label: preset.label,
                   active: screenQuality === key,
                   choose: () => changeScreenQuality(key)
                 }))

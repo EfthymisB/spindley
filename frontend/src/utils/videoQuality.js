@@ -59,25 +59,50 @@ export const VIDEO_QUALITY_PRESETS = {
   }
 }
 
-// Shared screens. The browser lowers them further on a weak connection.
+const screenPreset = (label, width, height, fps, maxBitrate) => ({
+  label,
+  constraints: { width: { max: width }, height: { max: height }, frameRate: { max: fps } },
+  maxBitrate,
+  // On a weak connection 'detail' keeps text sharp, 'motion' keeps video smooth
+  hint: fps > 10 ? 'motion' : 'detail'
+})
+
+// Shared screens. A screen smaller than the choice is sent at its own size.
 export const SCREEN_QUALITY_PRESETS = {
-  auto: {
-    label: 'Auto (1080p 15fps) - Sharp text',
-    constraints: { width: { max: 1920 }, height: { max: 1080 }, frameRate: { max: 15 } },
-    maxBitrate: 1500000,
-    hint: 'detail'
-  },
-  low: {
-    label: 'Low (720p 5fps) - Saves data',
-    constraints: { width: { max: 1280 }, height: { max: 720 }, frameRate: { max: 5 } },
-    maxBitrate: 400000,
-    hint: 'detail'
-  },
-  high: {
-    label: 'High (1080p 30fps) - For video',
-    constraints: { width: { max: 1920 }, height: { max: 1080 }, frameRate: { max: 30 } },
-    maxBitrate: 3000000,
-    hint: 'motion'
+  hd_10: screenPreset('HD 10fps', 1280, 720, 10, 800000),
+  hd_30: screenPreset('HD 30fps', 1280, 720, 30, 1500000),
+  fhd_10: screenPreset('FHD 10fps', 1920, 1080, 10, 1500000),
+  fhd_30: screenPreset('FHD 30fps', 1920, 1080, 30, 3000000),
+  qhd_10: screenPreset('QHD 10fps', 2560, 1440, 10, 2500000),
+  qhd_30: screenPreset('QHD 30fps', 2560, 1440, 30, 5000000),
+  uhd_10: screenPreset('UHD 10fps', 3840, 2160, 10, 5000000),
+  uhd_30: screenPreset('UHD 30fps', 3840, 2160, 30, 10000000)
+}
+
+// Auto moves along these. The browser's bandwidth estimate stops at about twice the
+// current limit, so a step may not need more than that or it is never reached.
+export const AUTO_SCREEN_STEPS = ['hd_10', 'fhd_10', 'fhd_30', 'qhd_30']
+// FHD 30fps
+export const AUTO_SCREEN_START = { step: 2, ceiling: AUTO_SCREEN_STEPS.length - 1 }
+
+// Next state of Auto. bandwidth is in bits per second, undefined when the browser does not tell.
+export const nextAutoScreen = ({ step, ceiling }, bandwidth, cpuLimited) => {
+  const rate = index => SCREEN_QUALITY_PRESETS[AUTO_SCREEN_STEPS[index]].maxBitrate
+  const lower = Math.max(step - 1, 0)
+  // The computer will not get faster, so do not climb back
+  if (cpuLimited) return { step: lower, ceiling: lower }
+  if (bandwidth < rate(step) * 0.7) return { step: lower, ceiling }
+  if (step < ceiling && bandwidth >= rate(step + 1) * 0.9) return { step: step + 1, ceiling }
+  return { step, ceiling }
+}
+
+// What the connection to one person carries, and whether this computer keeps up
+export const readVideoLimits = async pc => {
+  const stats = [...(await pc.getStats()).values()]
+  return {
+    bandwidth: stats.find(s => s.type === 'candidate-pair' && s.nominated && s.availableOutgoingBitrate)
+      ?.availableOutgoingBitrate,
+    cpuLimited: stats.some(s => s.type === 'outbound-rtp' && s.kind === 'video' && s.qualityLimitationReason === 'cpu')
   }
 }
 

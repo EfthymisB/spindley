@@ -942,15 +942,26 @@ try {
   // While sharing, the settings offer the quality of the shared screen.
   await bob.getByTitle('Share screen').click()
   await shared.waitFor()
+  const sentAs = (fps, bitrate) => bob.waitForFunction(([fps, bitrate]) => {
+    const sender = window.connections.at(-1).getSenders().find(s => s.track?.kind === 'video')
+    return sender.track.getConstraints().frameRate?.max === fps &&
+      sender.getParameters().encodings[0].maxBitrate === bitrate
+  }, [fps, bitrate], { timeout: 20000 })
+  // Auto starts at FHD 30fps and climbs, because this connection is fast.
+  await sentAs(30, 3000000)
+  await sentAs(30, 5000000)
   await bob.getByTitle('Change quality').click()
   const menu = bob.locator('.call-menu')
   assert.deepEqual(await menu.locator('.call-menu-title').allTextContents(), ['Screen share quality'])
-  await menu.getByText('Low (720p 5fps)').click()
-  await bob.waitForFunction(() => {
-    const sender = window.connections.at(-1).getSenders().find(s => s.track?.kind === 'video')
-    const { frameRate, width } = sender.track.getSettings()
-    return frameRate <= 5 && width <= 1280 && sender.getParameters().encodings[0].maxBitrate === 400000
-  })
+  assert.deepEqual(await menu.locator('.quality-option').allTextContents(), [
+    'Auto (adapts to connection)', 'HD 10fps', 'HD 30fps', 'FHD 10fps', 'FHD 30fps',
+    'QHD 10fps', 'QHD 30fps', 'UHD 10fps', 'UHD 30fps'
+  ])
+  await menu.getByText('UHD 30fps').click()
+  await sentAs(30, 10000000)
+  await bob.getByTitle('Change quality').click()
+  await menu.getByText('HD 10fps', { exact: true }).click()
+  await sentAs(10, 800000)
   // Alice zooms in up to 5x, moves around and goes back.
   const tile = alice.locator('.video-container.presenter')
   const level = tile.locator('.zoom-controls span')
