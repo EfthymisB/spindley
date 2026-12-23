@@ -10,17 +10,23 @@ import {
   Maximize2,
   Mic,
   MicOff,
+  Expand,
   Minimize2,
+  RotateCcw,
   ScreenShare,
   ScreenShareOff,
+  Shrink,
   PhoneOff,
   Settings,
   Users,
   Video,
+  ZoomIn,
+  ZoomOut,
   Volume2,
   VolumeX
 } from 'lucide-react'
 import {
+  SCREEN_QUALITY_PRESETS,
   VIDEO_QUALITY_PRESETS,
   detectOptimalQuality,
   limitVideoBitrate
@@ -31,6 +37,7 @@ import { CallMenu, DeviceMenu } from './CallMenu'
 import CallTimer from './CallTimer'
 import ConfirmModal from './ConfirmModal'
 import { useAloneTimeout } from '../utils/useAloneTimeout'
+import { MAX_ZOOM, useZoomPan } from '../utils/useZoomPan'
 import './GroupVideoCall.css'
 
 // True while someone talks on the stream, and for a moment after
@@ -79,6 +86,9 @@ function GroupVideoCall ({ socket, username, userId, roomName, rooms, buttonSlot
   // The camera waits here while the screen is sent in its place
   const cameraRef = useRef(null)
   const [sharing, setSharing] = useState(false)
+  const [screenQuality, setScreenQuality] = useState('auto')
+  const [localWhole, toggleLocalWhole] = useWhole(sharing)
+  const screenQualityRef = useRef('auto')
   const [callRoomName, setCallRoomName] = useState(null)
 
   const localStreamRef = useRef(null)
@@ -235,9 +245,7 @@ function GroupVideoCall ({ socket, username, userId, roomName, rooms, buttonSlot
     peer.on('connect', () => {
       console.log('🎉 Peer connected:', targetUserId)
       if (cameraRef.current) peer.send(JSON.stringify({ sharing: true }))
-      limitVideoBitrate(peer._pc, qualityRef.current).catch(err =>
-        console.error('Failed to limit video bitrate:', err)
-      )
+      limitBitrate(peer._pc)
     })
 
     peer.on('error', err => {
@@ -546,12 +554,32 @@ function GroupVideoCall ({ socket, username, userId, roomName, rooms, buttonSlot
     for (const { peer } of Object.values(peersRef.current)) {
       const sender = peer._pc?.getSenders().find(s => s.track === oldTrack)
       await sender?.replaceTrack(track)
-      if (track.kind === 'video') {
-        await limitVideoBitrate(peer._pc, quality).catch(err =>
-          console.error('Failed to limit video bitrate:', err)
-        )
-      }
+      if (track.kind === 'video') await limitBitrate(peer._pc, quality)
     }
+  }
+
+  // A shared screen has its own limit
+  const limitBitrate = (pc, quality = qualityRef.current) =>
+    limitVideoBitrate(
+      pc,
+      quality,
+      cameraRef.current ? SCREEN_QUALITY_PRESETS[screenQualityRef.current].maxBitrate : undefined
+    ).catch(err => console.error('Failed to limit video bitrate:', err))
+
+  const fitScreen = async screen => {
+    const preset = SCREEN_QUALITY_PRESETS[screenQualityRef.current]
+    screen.contentHint = preset.hint
+    await screen.applyConstraints(preset.constraints).catch(err =>
+      console.error('Failed to change screen quality:', err)
+    )
+  }
+
+  const changeScreenQuality = async quality => {
+    setScreenQuality(quality)
+    screenQualityRef.current = quality
+    if (!cameraRef.current) return
+    await fitScreen(localTrack('video'))
+    for (const { peer } of Object.values(peersRef.current)) await limitBitrate(peer._pc)
   }
 
   const tellSharing = value => {
@@ -565,14 +593,17 @@ function GroupVideoCall ({ socket, username, userId, roomName, rooms, buttonSlot
     if (!camera || cameraRef.current) return
     let screen
     try {
-      const stream = await navigator.mediaDevices.getDisplayMedia({ video: { frameRate: 15 }, audio: false })
+      // Asked through the window that was clicked, which may be the call's own window
+      const stream = await (ownWindow || window).navigator.mediaDevices.getDisplayMedia({
+        video: SCREEN_QUALITY_PRESETS[screenQualityRef.current].constraints,
+        audio: false
+      })
       screen = stream.getVideoTracks()[0]
     } catch (err) {
       return console.debug('Screen sharing cancelled:', err)
     }
     if (!localStreamRef.current || localTrack('video') !== camera) return screen.stop()
-    // Sharp text matters more than smooth motion
-    screen.contentHint = 'detail'
+    await fitScreen(screen)
     // The browser's own Stop sharing button
     screen.addEventListener('ended', stopSharing)
     cameraRef.current = camera
@@ -608,6 +639,7 @@ function GroupVideoCall ({ socket, username, userId, roomName, rooms, buttonSlot
   // The back camera of a phone must not be mirrored
   const mirrored = !sharing && localTrack('video')?.getSettings().facingMode !== 'environment'
   const presenting = sharing || Object.values(peers).some(peer => peer.sharing)
+  const canShare = isVideoCall && Boolean(navigator.mediaDevices?.getDisplayMedia)
   const callRoom = rooms.find(room => room.name === callRoomName)
   const openCall = rooms.find(room => room.name === roomName)?.call
 
@@ -678,9 +710,12 @@ function GroupVideoCall ({ socket, username, userId, roomName, rooms, buttonSlot
 
       <div className={`video-grid ${presenting ? 'presenting' : ''}`}>
         {/* Local video */}
-        <div className={`video-container local ${mirrored ? 'mirrored' : ''} ${speaking ? 'speaking' : ''} ${sharing ? 'presenter' : ''}`}>
+        <div className={`video-container local ${mirrored ? 'mirrored' : ''} ${speaking ? 'speaking' : ''} ${sharing ? 'presenter' : ''} ${localWhole ? 'whole' : ''}`}>
           {isVideoCall ? (
-            <video ref={localVideoRef} autoPlay muted playsInline />
+            <>
+              <video ref={localVideoRef} autoPlay muted playsInline />
+              <FitButton whole={localWhole} onToggle={toggleLocalWhole} />
+            </>
           ) : (
             <div className='audio-only-avatar'>
               <div className='avatar-circle'>
@@ -712,15 +747,27 @@ function GroupVideoCall ({ socket, username, userId, roomName, rooms, buttonSlot
       <div className='call-controls'>
         {menu === 'quality' && (
           <CallMenu
-            sections={[{
-              title: 'Video quality',
-              options: Object.entries(VIDEO_QUALITY_PRESETS).map(([key, preset]) => ({
-                key,
-                label: preset.label.split(' - ')[0],
-                active: videoQuality === key,
-                choose: () => changeVideoQuality(key)
-              }))
-            }]}
+            sections={[
+              // The camera is not sent while sharing
+              !sharing && {
+                title: 'Video quality',
+                options: Object.entries(VIDEO_QUALITY_PRESETS).map(([key, preset]) => ({
+                  key,
+                  label: preset.label.split(' - ')[0],
+                  active: videoQuality === key,
+                  choose: () => changeVideoQuality(key)
+                }))
+              },
+              canShare && {
+                title: 'Screen share quality',
+                options: Object.entries(SCREEN_QUALITY_PRESETS).map(([key, preset]) => ({
+                  key,
+                  label: preset.label.split(' - ')[0],
+                  active: screenQuality === key,
+                  choose: () => changeScreenQuality(key)
+                }))
+              }
+            ].filter(Boolean)}
             onClose={() => setMenu(null)}
           />
         )}
@@ -775,8 +822,8 @@ function GroupVideoCall ({ socket, username, userId, roomName, rooms, buttonSlot
           </div>
         )}
 
-        {/* Phones cannot share their screen. From the call's own window the browser would refuse. */}
-        {isVideoCall && navigator.mediaDevices?.getDisplayMedia && !ownWindow && (
+        {/* Phones cannot share their screen */}
+        {canShare && (
           <button
             onClick={sharing ? stopSharing : startSharing}
             className={`control-btn ${sharing ? 'sharing' : ''}`}
@@ -791,7 +838,7 @@ function GroupVideoCall ({ socket, username, userId, roomName, rooms, buttonSlot
           <button
             className='control-btn quality-control-in-call'
             onClick={() => toggleMenu('quality')}
-            disabled={switching || sharing}
+            disabled={switching}
             aria-expanded={menu === 'quality'}
             title='Change quality'
           >
@@ -867,8 +914,25 @@ function PeerSound ({ stream, muted, outputId }) {
 }
 
 // Component for remote video streams
+// Shows the whole picture, or crops it to fill its tile. Shared screens start whole.
+function useWhole (presenter) {
+  const [whole, setWhole] = useState(Boolean(presenter))
+  useEffect(() => setWhole(Boolean(presenter)), [presenter])
+  return [whole, () => setWhole(value => !value)]
+}
+
+function FitButton ({ whole, onToggle }) {
+  return (
+    <button className='fit-btn' onClick={onToggle} title={whole ? 'Crop to fill' : 'Show whole picture'}>
+      {whole ? <Expand size={18} /> : <Shrink size={18} />}
+    </button>
+  )
+}
+
 function RemoteVideo ({ stream, presenter, username, audioContext, muted, onToggleMuted }) {
   const videoRef = useRef(null)
+  const [whole, toggleWhole] = useWhole(presenter)
+  const zoom = useZoomPan(Boolean(presenter && stream))
   const speaking = useSpeaking(stream, audioContext)
 
   useEffect(() => {
@@ -889,14 +953,33 @@ function RemoteVideo ({ stream, presenter, username, audioContext, muted, onTogg
   const hasVideo = stream.getVideoTracks().length > 0
 
   return (
-    <div className={`video-container remote ${hasVideo ? '' : 'audio-only'} ${speaking ? 'speaking' : ''} ${presenter ? 'presenter' : ''}`}>
-      <video ref={videoRef} autoPlay playsInline muted />
+    <div
+      ref={zoom.boxRef}
+      {...zoom.handlers}
+      className={`video-container remote ${hasVideo ? '' : 'audio-only'} ${speaking ? 'speaking' : ''} ${presenter ? 'presenter' : ''} ${zoom.scale > 1 ? 'zoomed' : ''} ${whole ? 'whole' : ''}`}
+    >
+      <video ref={videoRef} autoPlay playsInline muted style={zoom.style} />
+      {presenter && (
+        <div className='zoom-controls'>
+          <button onClick={zoom.zoomOut} disabled={zoom.scale <= 1} title='Zoom out'>
+            <ZoomOut size={16} />
+          </button>
+          <span>{Math.round(zoom.scale * 100)}%</span>
+          <button onClick={zoom.zoomIn} disabled={zoom.scale >= MAX_ZOOM} title='Zoom in'>
+            <ZoomIn size={16} />
+          </button>
+          <button onClick={zoom.reset} disabled={zoom.scale <= 1} title='Reset zoom'>
+            <RotateCcw size={16} />
+          </button>
+        </div>
+      )}
       {!hasVideo && (
         <div className='audio-only-avatar'>
           <div className='avatar-circle'>{username[0].toUpperCase()}</div>
         </div>
       )}
       <div className='video-label'>{username}</div>
+      {hasVideo && <FitButton whole={whole} onToggle={toggleWhole} />}
       <button
         className={`mute-person-btn ${muted ? 'disabled' : ''}`}
         onClick={onToggleMuted}
