@@ -81,9 +81,17 @@ function ThreadView ({
       }
     }
 
+    const handleStarred = data => {
+      setThreadMessages(prev => prev.map(msg =>
+        msg.id === data.message_id ? { ...msg, is_starred: data.starred } : msg
+      ))
+    }
+
     socket.on('new_message', handleNewMessage)
+    socket.on('message_starred', handleStarred)
 
     return () => {
+      socket.off('message_starred', handleStarred)
       socket.off('new_message', handleNewMessage)
     }
   }, [socket, parentMessage?.id])
@@ -163,6 +171,7 @@ function ThreadView ({
                   username={username}
                   allUsers={allUsers}
                   onViewImage={setViewedImageId}
+                  setToast={setToast}
                   onEdit={() => {}} // Not implemented in thread for simplicity
                   onDelete={() => {}} // Not implemented in thread
                 />

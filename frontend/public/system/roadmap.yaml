@@ -1,6 +1,9 @@
 roadmap:
   - date: "Dec 23 2026"
     items:
+      - feature: "**Star messages** to save them for later. Only you see your stars. Find them under Starred in the room info."
+        completed: true
+        time: "20:43"
       - feature: "**Spindley has its own logo:** a spindle that is also an S. It is in the app, the browser tab and the home screen icon."
         completed: true
         time: "20:17"
