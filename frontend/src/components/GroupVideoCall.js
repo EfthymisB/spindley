@@ -108,7 +108,8 @@ function GroupVideoCall ({ socket, username, userId, roomName, rooms, buttonSlot
         console.error('Failed to play local video:', err)
       })
     }
-  }, [inCall, isVideoCall])
+    // Moving to or from its own window makes a new video element
+  }, [inCall, isVideoCall, ownWindow])
 
   useEffect(() => {
     if (!socket) return

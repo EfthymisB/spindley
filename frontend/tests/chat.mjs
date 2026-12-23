@@ -815,37 +815,45 @@ try {
     await bar.locator('.call-info').click()
     await alice.waitForFunction(() => document.querySelector('.call-interface').getBoundingClientRect().height === innerHeight)
   }
-  // On a computer the minimized call gets its own window, which stays on top.
-  await alice.setViewportSize({ width: 1280, height: 800 })
-  await alice.locator('.pip-toggle-btn').click()
-  await alice.waitForFunction(() =>
+  // On a computer the minimized call gets its own window, which stays on top. Bob shares his camera.
+  await bob.setViewportSize({ width: 1280, height: 800 })
+  await bob.locator('.pip-toggle-btn').click()
+  await bob.waitForFunction(() =>
     documentPictureInPicture.window?.document.querySelector('.call-interface.own-window .video-container.remote video'))
-  assert.equal(await alice.locator('.call-interface').count(), 0)
-  const progress = () => alice.evaluate(() => [
-    documentPictureInPicture.window.document.querySelector('.video-container.remote video').currentTime,
-    document.querySelector('.call-sound').currentTime
-  ])
-  const [pictureAt, soundAt] = await progress()
-  await alice.waitForTimeout(500)
-  const [laterPicture, laterSound] = await progress()
-  assert.ok(laterPicture > pictureAt && laterSound > soundAt, 'The call stopped in its own window')
+  assert.equal(await bob.locator('.call-interface').count(), 0)
+  // His own picture, the other picture and the sound keep playing.
+  const playing = async where => {
+    const check = () => bob.evaluate(async where => {
+      const doc = where === 'window' ? documentPictureInPicture.window.document : document
+      const media = [...doc.querySelectorAll('.video-container video'), document.querySelector('.call-sound')]
+      const times = media.map(item => item.currentTime)
+      await new Promise(resolve => setTimeout(resolve, 300))
+      return media.map((item, i) => Boolean(item.srcObject && !item.paused && item.currentTime > times[i])).join()
+    }, where)
+    for (let i = 0; i < 10 && await check() !== 'true,true,true'; i++) await bob.waitForTimeout(200)
+    assert.equal(await check(), 'true,true,true', 'Not playing in the ' + where + ': own picture, other picture, sound')
+  }
+  await playing('window')
   // The computer layout with its border, not the phone bar the narrow window would get
-  assert.deepEqual(await alice.evaluate(() => {
+  assert.deepEqual(await bob.evaluate(() => {
     const win = documentPictureInPicture.window
     const call = win.document.querySelector('.call-interface')
     return [win.getComputedStyle(call).borderTopWidth, call.querySelector('.video-grid').offsetHeight > 100]
   }), ['2px', true])
   // Closing the window keeps the call, minimized in the tab.
-  await alice.evaluate(() => documentPictureInPicture.window.close())
-  await alice.locator('.call-interface.pip-mode .pip-toggle-btn').click()
-  await alice.locator('.call-interface:not(.pip-mode)').waitFor()
+  await bob.evaluate(() => documentPictureInPicture.window.close())
+  await bob.locator('.call-interface.pip-mode .pip-toggle-btn').click()
+  await bob.locator('.call-interface:not(.pip-mode)').waitFor()
+  await playing('tab')
   // Expanding it from its window brings it back to the tab.
-  await alice.locator('.pip-toggle-btn').click()
-  await alice.waitForFunction(() => documentPictureInPicture.window)
-  await alice.evaluate(() => documentPictureInPicture.window.document.querySelector('.pip-toggle-btn').click())
-  await alice.waitForFunction(() => !documentPictureInPicture.window)
-  await alice.locator('.call-interface:not(.pip-mode)').waitFor()
-  await alice.setViewportSize({ width: 390, height: 844 })
+  await bob.locator('.pip-toggle-btn').click()
+  await bob.waitForFunction(() => documentPictureInPicture.window)
+  await playing('window')
+  await bob.evaluate(() => documentPictureInPicture.window.document.querySelector('.pip-toggle-btn').click())
+  await bob.waitForFunction(() => !documentPictureInPicture.window)
+  await bob.locator('.call-interface:not(.pip-mode)').waitFor()
+  await playing('tab')
+  await bob.setViewportSize({ width: 390, height: 844 })
   console.log('Minimized call shown in its own window')
   // The call goes on while Alice visits the home screen and comes back.
   const callState = () => alice.evaluate(() => ({
