@@ -696,7 +696,7 @@ function RoomSidebar ({
                 <p>
                   {starredFailed
                     ? 'Could not load starred messages'
-                    : 'No starred messages yet. Star one from its menu to save it for later.'}
+                    : 'No starred messages yet. Use the star next to a message to save it for later.'}
                 </p>
               </div>
             ) : (

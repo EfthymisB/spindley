@@ -15,7 +15,6 @@ import {
   PencilOff,
   Reply,
   Star,
-  StarOff,
   Trash2,
   MessageSquare
 } from 'lucide-react'
@@ -235,6 +234,20 @@ const MessageActions = forwardRef(
           >
             <SmilePlus size={18} />
           </button>
+
+          {typeof message.id === 'number' && message.message_type !== 'deleted' && (
+            <button
+              className={`message-star-toggle ${message.is_starred ? 'starred' : ''}`}
+              onClick={e => {
+                e.stopPropagation()
+                handleStar()
+              }}
+              title={message.is_starred ? 'Unstar message' : 'Star message'}
+              aria-pressed={Boolean(message.is_starred)}
+            >
+              <Star size={18} />
+            </button>
+          )}
         </div>
 
         {showActionsMenu && (
@@ -261,17 +274,6 @@ const MessageActions = forwardRef(
                 }}
               >
                 <MessageSquare size={14} /> Start Thread
-              </button>
-            )}
-            {typeof message.id === 'number' && message.message_type !== 'deleted' && (
-              <button
-                onClick={() => {
-                  handleStar()
-                  setShowActionsMenu(false)
-                }}
-              >
-                {message.is_starred ? <StarOff size={14} /> : <Star size={14} />}
-                {message.is_starred ? ' Unstar' : ' Star'}
               </button>
             )}
             {canEdit && (

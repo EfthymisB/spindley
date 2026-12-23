@@ -602,28 +602,23 @@ try {
   await bob.setViewportSize({ width: 1440, height: 960 })
   const saved = rows(bob).filter({ hasText: 'edit one' }).first()
   const savedId = await saved.getAttribute('data-message-id')
-  const starMenu = async name => {
+  const toggleStar = async name => {
     await saved.hover()
-    await saved.getByTitle('Message actions').click()
-    await saved.getByRole('button', { name, exact: true }).click()
+    await saved.getByTitle(name, { exact: true }).click()
   }
   const starredItems = page => page.locator('.starred-item')
   const openStarred = async page => {
     await page.getByTitle('Open room sidebar').click()
     await page.locator('.room-sidebar-tab').filter({ hasText: 'Starred' }).click()
   }
-  await starMenu('Star')
-  await saved.getByLabel('Starred').waitFor()
-  // The star leaves the buttons that appear beside the message alone.
-  const [star, buttons] = await Promise.all(
-    ['.message-star', '.message-actions'].map(part => saved.locator(part).boundingBox()))
-  assert.ok(star.x + star.width <= buttons.x, 'Star covers the message actions')
+  await toggleStar('Star message')
+  await saved.locator('.message.starred').waitFor()
   await openStarred(bob)
   await starredItems(bob).filter({ hasText: 'edit one' }).waitFor()
   await alice.setViewportSize({ width: 1440, height: 960 })
   await openStarred(alice)
   await alice.getByText('No starred messages yet').waitFor()
-  assert.equal(await alice.locator('.message-star').count(), 0)
+  assert.equal(await alice.locator('.message.starred').count(), 0)
   await alice.locator('.room-sidebar-close-btn').click()
   // Load a few messages at a time, so the starred one is far up
   await bob.route('**/api/messages?*', route => {
@@ -644,9 +639,9 @@ try {
     return box.top > 0 && box.bottom < innerHeight
   }, savedId)
   await bob.unroute('**/api/messages?*')
-  await starMenu('Unstar')
+  await toggleStar('Unstar message')
   await starredItems(bob).waitFor({ state: 'detached' })
-  assert.equal(await bob.locator('.message-star').count(), 0)
+  assert.equal(await bob.locator('.message.starred').count(), 0)
   await bob.locator('.room-sidebar-close-btn').click()
   await bob.reload()
   await enter(bob)

@@ -795,7 +795,9 @@ function Chat ({ username, userId, onLogout }) {
           // Mark as read if we're viewing this room and it's focused
           if (data.sender_id !== userId && document.hasFocus()) {
             setTimeout(() => {
-              markMessagesAsRead([data.id])
+              markMessagesAsRead([data.id]).catch(err =>
+                console.error('Failed to mark as read:', err)
+              )
             }, 1000) // Mark as read after 1 second
           } else {
             // Just mark room as read (updates unread count)
@@ -988,7 +990,9 @@ function Chat ({ username, userId, onLogout }) {
         // Add to in-progress set
         unreadMessages.forEach(id => markingInProgressRef.current.add(id))
 
-        markMessagesAsRead(unreadMessages).finally(() => {
+        markMessagesAsRead(unreadMessages).catch(err =>
+          console.error('Failed to mark as read:', err)
+        ).finally(() => {
           // Remove from in-progress after API call completes
           setTimeout(() => {
             unreadMessages.forEach(id =>
@@ -1505,7 +1509,9 @@ function Chat ({ username, userId, onLogout }) {
           )
 
           unreadMessages.forEach(id => markingInProgressRef.current.add(id))
-          markMessagesAsRead(unreadMessages).finally(() => {
+          markMessagesAsRead(unreadMessages).catch(err =>
+            console.error('Failed to mark as read:', err)
+          ).finally(() => {
             setTimeout(() => {
               unreadMessages.forEach(id =>
                 markingInProgressRef.current.delete(id)

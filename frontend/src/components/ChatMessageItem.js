@@ -13,7 +13,6 @@ import {
   UserMinus2,
   UserPlus2,
   MessageSquare,
-  Star,
   CornerDownRight
 } from 'lucide-react'
 import Avatar from './Avatar'
@@ -203,15 +202,13 @@ const ChatMessageItem = React.memo(
               Object.keys(msg.reactions ?? {}).length > 0
                 ? 'with-reactions'
                 : '',
-              msg.is_thread_parent && 'thread-parent'
+              msg.is_thread_parent && 'thread-parent',
+              msg.is_starred && 'starred'
             ]
               .filter(Boolean)
               .join(' ')}
             id={`message-${msg.id}`}
           >
-            {msg.is_starred && (
-              <Star className='message-star' size={14} role='img' aria-label='Starred' />
-            )}
             <div className='message-wrapper'>
               <div className={'message-content'}>
                 {/* Message is a reply to another message */}

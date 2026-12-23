@@ -311,7 +311,6 @@
 
 /* Messages */
 .message {
-  position: relative;
   padding: var(--spacing-sm);
   background: var(--bg-surface);
   border-radius: 5px 25px 25px 5px;
@@ -329,6 +328,15 @@
 
 .message.with-reactions {
   margin-bottom: var(--spacing-md);
+}
+
+/* A gold edge facing the middle of the chat. A shadow, so nothing moves when it appears */
+.message.starred {
+  box-shadow: inset -4px 0 0 var(--warning);
+}
+
+.message.starred.own-message {
+  box-shadow: inset 4px 0 0 var(--warning);
 }
 
 .message-container:hover {
@@ -426,28 +434,6 @@
   color: var(--text-muted);
   font-size: var(--spacing-md);
   opacity: 0;
-}
-
-/* Sits on the top edge of the bubble, clear of its text and of the actions beside it */
-.message-star {
-  position: absolute;
-  top: -11px;
-  right: 10px;
-  z-index: 1;
-  box-sizing: border-box;
-  width: 20px;
-  height: 20px;
-  padding: 3px;
-  background: var(--bg-accent);
-  border: 1px solid var(--border-light-strong);
-  border-radius: var(--radius-full);
-  color: var(--warning);
-  fill: currentColor;
-}
-
-.own-message > .message-star {
-  right: auto;
-  left: 10px;
 }
 
 .message-container:hover .message-timestamp,
