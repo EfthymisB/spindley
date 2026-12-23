@@ -59,6 +59,28 @@ export const VIDEO_QUALITY_PRESETS = {
   }
 }
 
+// Shared screens. The browser lowers them further on a weak connection.
+export const SCREEN_QUALITY_PRESETS = {
+  auto: {
+    label: 'Auto (1080p 15fps) - Sharp text',
+    constraints: { width: { max: 1920 }, height: { max: 1080 }, frameRate: { max: 15 } },
+    maxBitrate: 1500000,
+    hint: 'detail'
+  },
+  low: {
+    label: 'Low (720p 5fps) - Saves data',
+    constraints: { width: { max: 1280 }, height: { max: 720 }, frameRate: { max: 5 } },
+    maxBitrate: 400000,
+    hint: 'detail'
+  },
+  high: {
+    label: 'High (1080p 30fps) - For video',
+    constraints: { width: { max: 1920 }, height: { max: 1080 }, frameRate: { max: 30 } },
+    maxBitrate: 3000000,
+    hint: 'motion'
+  }
+}
+
 export const detectOptimalQuality = () => {
   const isMobile = /iPhone|iPad|iPod|Android/i.test(navigator.userAgent)
   const isSlowConnection =
@@ -78,12 +100,14 @@ export const detectOptimalQuality = () => {
   return 'high_15fps'
 }
 
-export const limitVideoBitrate = async (pc, quality) => {
+export const limitVideoBitrate = async (
+  pc,
+  quality,
+  maxBitrate = VIDEO_QUALITY_PRESETS[quality === 'auto' ? detectOptimalQuality() : quality].maxBitrate
+) => {
   const sender = pc?.getSenders().find(s => s.track?.kind === 'video')
   const params = sender?.getParameters()
   if (!params?.encodings?.length) return
-  const { maxBitrate } =
-    VIDEO_QUALITY_PRESETS[quality === 'auto' ? detectOptimalQuality() : quality]
   params.encodings.forEach(encoding => { encoding.maxBitrate = maxBitrate })
   await sender.setParameters(params)
 }

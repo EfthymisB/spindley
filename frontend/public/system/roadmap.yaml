@@ -1,6 +1,15 @@
 roadmap:
   - date: "Dec 23 2026"
     items:
+      - feature: "**Zoom into a shared screen** up to 5x with the wheel, a pinch or the buttons, drag to move around, and reset."
+        completed: true
+        time: "19:37"
+      - feature: "**Screen share quality:** Auto, Low to save data, or High for video. In the call settings."
+        completed: true
+        time: "19:37"
+      - feature: "**Whole or cropped:** a button on every picture in a call shows all of it or fills the tile."
+        completed: true
+        time: "19:37"
       - feature: "**Share your screen** in room calls you joined with video, from a computer. Everyone sees it large and whole, with the others in a row below. Your camera comes back when you stop."
         completed: true
         time: "19:14"
@@ -20,6 +29,12 @@ roadmap:
         completed: true
         time: "16:05"
     bugfixes:
+      - bug: "**Share screen** from the minimized call window too."
+        fixed: true
+        time: "19:37"
+      - bug: "**Call menus:** the Microphone, Camera and Sound output headings stand out."
+        fixed: true
+        time: "19:37"
       - bug: "**Tagging with @** suggests only the people in the room. People outside it are not notified either."
         fixed: true
         time: "18:43"
