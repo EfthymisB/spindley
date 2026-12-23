@@ -1,6 +1,9 @@
 roadmap:
   - date: "Dec 23 2026"
     items:
+      - feature: "**Calls you are left alone in end by themselves.** After 2 minutes alone in a room call you are asked whether to stay. Without an answer, the call ends 60 seconds later."
+        completed: true
+        time: "18:28"
       - feature: "**Minimized room calls get their own window** that stays on top of other apps and can be moved anywhere on the screen. In Chrome and Edge on a computer; other browsers keep it in the tab."
         completed: true
         time: "17:58"

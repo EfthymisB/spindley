@@ -25,8 +25,9 @@
   background: var(--bg-active);
   border-radius: var(--radius-xl);
   box-shadow: 0 8px 32px rgba(0, 0, 0, 0.3);
-  min-width: 400px;
-  max-width: 500px;
+  /* Also fits a narrow window, such as a call's own window */
+  min-width: min(400px, calc(100vw - 32px));
+  max-width: min(500px, calc(100vw - 32px));
   animation: slideIn 0.2s ease-out;
 }
 
