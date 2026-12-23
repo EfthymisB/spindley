@@ -1,4 +1,5 @@
-import { Eye, EyeOff, MessagesSquare, LockKeyhole } from 'lucide-react'
+import { Eye, EyeOff, LockKeyhole } from 'lucide-react'
+import SpindleMark from './SpindleMark'
 import React, { useState, useEffect } from 'react'
 import {
   login,
@@ -251,7 +252,7 @@ function Login ({ onLogin }) {
   return (
     <div className='login-container'>
       <div className='login-box'>
-        <div className='brand'><MessagesSquare aria-hidden /> Spindley</div>
+        <div className='brand'><SpindleMark /> Spindley</div>
         <h1>{isRegister ? 'Create your account' : 'Welcome back'}</h1>
         <p>{isRegister ? 'Use the email address from your invitation.' : 'Sign in to continue your conversations.'}</p>
         <form onSubmit={handleSubmit} aria-busy={busy}>

@@ -1,6 +1,9 @@
 roadmap:
   - date: "Dec 23 2026"
     items:
+      - feature: "**Spindley has its own logo:** a spindle that is also an S. It is in the app, the browser tab and the home screen icon."
+        completed: true
+        time: "20:17"
       - feature: "**Zoom into a shared screen** up to 5x with the wheel, a pinch or the buttons, drag to move around, and reset."
         completed: true
         time: "19:37"

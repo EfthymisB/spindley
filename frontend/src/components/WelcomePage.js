@@ -1,4 +1,5 @@
-import { ArrowRight, Users, MessagesSquare, Menu, Hash, MessageCircle } from 'lucide-react'
+import { ArrowRight, Users, Menu, Hash, MessageCircle } from 'lucide-react'
+import SpindleMark from './SpindleMark'
 import './WelcomePage.css'
 
 export default function WelcomePage ({ username, stats, onRoomSelect, rooms, openSidebar }) {
@@ -14,7 +15,7 @@ export default function WelcomePage ({ username, stats, onRoomSelect, rooms, ope
         <Menu size={19} /> Chats
       </button>
       <div className='home-body'>
-        <MessagesSquare className='home-symbol' size={36} />
+        <SpindleMark className='home-symbol' size={36} />
         <h1>{rooms.length ? 'Welcome back' : 'Welcome'}, {username}</h1>
         <p>{!rooms.length ? 'Find someone to message or create a room for your group.'
           : unread.length ? 'Catch up on your unread conversations.' : 'You are all caught up.'}</p>

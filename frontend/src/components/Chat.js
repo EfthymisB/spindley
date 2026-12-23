@@ -26,7 +26,6 @@ import {
   Users,
   X,
   Plus,
-  MessagesSquare,
   Ellipsis,
   MessageSquareLock,
   PanelRightOpen,
@@ -69,6 +68,7 @@ import Toast from './Toast'
 import Utils from './Utils'
 import VoiceCall from './VoiceCall'
 import WelcomePage from './WelcomePage'
+import SpindleMark from './SpindleMark'
 import RoomSidebar from './RoomSidebar'
 import ThreadView from './ThreadView'
 import { getSocketUrl } from '../config'
@@ -1654,7 +1654,7 @@ function Chat ({ username, userId, onLogout }) {
 
         <div className='sidebar-header'>
           <button className='logo' onClick={() => { handleRoomChange(null); setSidebarOpen(false) }}
-            aria-label='Spindley home'><MessagesSquare /> Spindley</button>
+            aria-label='Spindley home'><SpindleMark /> Spindley</button>
           <div className='sidebar-header-e2ee'>
             <MessageSquareLock size={16} /> End-to-end encrypted
           </div>
