@@ -1188,6 +1188,23 @@ try {
   await field.fill('after carol')
   await field.press('Enter')
   for (const page of [bob, carol]) await page.locator('.message-content').getByText('after carol').waitFor()
+  // Only people in the room are suggested when tagging.
+  const suggested = async () => {
+    await field.fill('@')
+    await alice.locator('.mention-suggestion').first().waitFor()
+    const names = await alice.locator('.mention-suggestion').allTextContents()
+    await field.fill('')
+    await alice.locator('.mention-suggestion').first().waitFor({ state: 'detached' })
+    return names.join()
+  }
+  assert.match(await suggested(), /@bob.*@carol|@carol.*@bob/)
+  await alice.locator('.room-item').filter({ hasText: 'family' }).click()
+  await alice.locator('.chat-header .room-name').getByText('family').waitFor()
+  const inFamily = await suggested()
+  // Bob was removed from it earlier, and Carol was never in it
+  assert.match(inFamily, /@all/)
+  assert.doesNotMatch(inFamily, /@bob|@carol/)
+  console.log('Only room members suggested for tagging')
   assert.equal(errors.length, 0, errors.join())
   await carol.context().close()
   console.log('Room works before a member sets up encryption, and includes them after')
