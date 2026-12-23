@@ -11,6 +11,8 @@ import {
   Mic,
   MicOff,
   Minimize2,
+  ScreenShare,
+  ScreenShareOff,
   PhoneOff,
   Settings,
   Users,
@@ -74,6 +76,9 @@ function GroupVideoCall ({ socket, username, userId, roomName, rooms, buttonSlot
   const [pipMode, setPipMode] = useState(false)
   // A window of its own that stays on top, where the browser offers one
   const [ownWindow, setOwnWindow] = useState(null)
+  // The camera waits here while the screen is sent in its place
+  const cameraRef = useRef(null)
+  const [sharing, setSharing] = useState(false)
   const [callRoomName, setCallRoomName] = useState(null)
 
   const localStreamRef = useRef(null)
@@ -215,8 +220,21 @@ function GroupVideoCall ({ socket, username, userId, roomName, rooms, buttonSlot
       }
     })
 
+    // Who shares their screen travels over the call's own data channel
+    peer.on('data', data => {
+      try {
+        const { sharing } = JSON.parse(data)
+        if (!peersRef.current[targetUserId]) return
+        peersRef.current[targetUserId].sharing = Boolean(sharing)
+        setPeers({ ...peersRef.current })
+      } catch (err) {
+        console.error('Unreadable call message:', err)
+      }
+    })
+
     peer.on('connect', () => {
       console.log('🎉 Peer connected:', targetUserId)
+      if (cameraRef.current) peer.send(JSON.stringify({ sharing: true }))
       limitVideoBitrate(peer._pc, qualityRef.current).catch(err =>
         console.error('Failed to limit video bitrate:', err)
       )
@@ -318,6 +336,9 @@ function GroupVideoCall ({ socket, username, userId, roomName, rooms, buttonSlot
     console.log('📴 Ending call')
 
     // Stop all tracks
+    cameraRef.current?.stop()
+    cameraRef.current = null
+    setSharing(false)
     if (localStreamRef.current) {
       localStreamRef.current.getTracks().forEach(track => {
         track.stop()
@@ -505,27 +526,70 @@ function GroupVideoCall ({ socket, username, userId, roomName, rooms, buttonSlot
         track.stop()
         return
       }
-      localStreamRef.current = new MediaStream([
-        ...localStreamRef.current.getTracks().filter(other => other !== oldTrack),
-        track
-      ])
-      if (localVideoRef.current) {
-        localVideoRef.current.srcObject = localStreamRef.current
-      }
-      for (const { peer } of Object.values(peersRef.current)) {
-        const sender = peer._pc?.getSenders().find(s => s.track?.kind === kind)
-        await sender?.replaceTrack(track)
-        if (kind === 'video') {
-          await limitVideoBitrate(peer._pc, quality).catch(err =>
-            console.error('Failed to limit video bitrate:', err)
-          )
-        }
-      }
+      await sendTrack(oldTrack, track, quality)
     } catch (err) {
       console.error('Failed to switch device:', err)
     } finally {
       setSwitching(false)
     }
+  }
+
+  // Sends a track in place of another, to everyone in the call
+  const sendTrack = async (oldTrack, track, quality = qualityRef.current) => {
+    localStreamRef.current = new MediaStream([
+      ...localStreamRef.current.getTracks().filter(other => other !== oldTrack),
+      track
+    ])
+    if (localVideoRef.current) {
+      localVideoRef.current.srcObject = localStreamRef.current
+    }
+    for (const { peer } of Object.values(peersRef.current)) {
+      const sender = peer._pc?.getSenders().find(s => s.track === oldTrack)
+      await sender?.replaceTrack(track)
+      if (track.kind === 'video') {
+        await limitVideoBitrate(peer._pc, quality).catch(err =>
+          console.error('Failed to limit video bitrate:', err)
+        )
+      }
+    }
+  }
+
+  const tellSharing = value => {
+    for (const { peer } of Object.values(peersRef.current)) {
+      if (peer.connected) peer.send(JSON.stringify({ sharing: value }))
+    }
+  }
+
+  const startSharing = async () => {
+    const camera = localTrack('video')
+    if (!camera || cameraRef.current) return
+    let screen
+    try {
+      const stream = await navigator.mediaDevices.getDisplayMedia({ video: { frameRate: 15 }, audio: false })
+      screen = stream.getVideoTracks()[0]
+    } catch (err) {
+      return console.debug('Screen sharing cancelled:', err)
+    }
+    if (!localStreamRef.current || localTrack('video') !== camera) return screen.stop()
+    // Sharp text matters more than smooth motion
+    screen.contentHint = 'detail'
+    // The browser's own Stop sharing button
+    screen.addEventListener('ended', stopSharing)
+    cameraRef.current = camera
+    setSharing(true)
+    await sendTrack(camera, screen)
+    tellSharing(true)
+  }
+
+  const stopSharing = async () => {
+    const camera = cameraRef.current
+    const screen = localTrack('video')
+    if (!camera || !screen) return
+    cameraRef.current = null
+    screen.stop()
+    setSharing(false)
+    await sendTrack(screen, camera)
+    tellSharing(false)
   }
 
   const changeVideoQuality = async newQuality => {
@@ -542,7 +606,8 @@ function GroupVideoCall ({ socket, username, userId, roomName, rooms, buttonSlot
     )
 
   // The back camera of a phone must not be mirrored
-  const mirrored = localTrack('video')?.getSettings().facingMode !== 'environment'
+  const mirrored = !sharing && localTrack('video')?.getSettings().facingMode !== 'environment'
+  const presenting = sharing || Object.values(peers).some(peer => peer.sharing)
   const callRoom = rooms.find(room => room.name === callRoomName)
   const openCall = rooms.find(room => room.name === roomName)?.call
 
@@ -611,9 +676,9 @@ function GroupVideoCall ({ socket, username, userId, roomName, rooms, buttonSlot
         {pipMode ? <Maximize2 size={20} /> : <Minimize2 size={20} />}
       </button>
 
-      <div className='video-grid'>
+      <div className={`video-grid ${presenting ? 'presenting' : ''}`}>
         {/* Local video */}
-        <div className={`video-container local ${mirrored ? 'mirrored' : ''} ${speaking ? 'speaking' : ''}`}>
+        <div className={`video-container local ${mirrored ? 'mirrored' : ''} ${speaking ? 'speaking' : ''} ${sharing ? 'presenter' : ''}`}>
           {isVideoCall ? (
             <video ref={localVideoRef} autoPlay muted playsInline />
           ) : (
@@ -635,6 +700,7 @@ function GroupVideoCall ({ socket, username, userId, roomName, rooms, buttonSlot
           <RemoteVideo
             key={peerId}
             stream={peerData.stream}
+            presenter={peerData.sharing}
             username={peerData.username}
             audioContext={audioContextRef.current}
             muted={mutedIds.includes(peerId)}
@@ -691,6 +757,7 @@ function GroupVideoCall ({ socket, username, userId, roomName, rooms, buttonSlot
           <div className='device-control'>
             <button
               onClick={toggleVideo}
+              disabled={sharing}
               className={`control-btn ${!videoEnabled ? 'disabled' : ''}`}
               title={videoEnabled ? 'Stop video' : 'Start video'}
             >
@@ -699,7 +766,7 @@ function GroupVideoCall ({ socket, username, userId, roomName, rooms, buttonSlot
             <button
               className='device-menu-btn'
               onClick={() => toggleMenu('video')}
-              disabled={switching}
+              disabled={switching || sharing}
               aria-expanded={menu === 'video'}
               title='Choose camera'
             >
@@ -708,12 +775,23 @@ function GroupVideoCall ({ socket, username, userId, roomName, rooms, buttonSlot
           </div>
         )}
 
+        {/* Phones cannot share their screen. From the call's own window the browser would refuse. */}
+        {isVideoCall && navigator.mediaDevices?.getDisplayMedia && !ownWindow && (
+          <button
+            onClick={sharing ? stopSharing : startSharing}
+            className={`control-btn ${sharing ? 'sharing' : ''}`}
+            title={sharing ? 'Stop sharing' : 'Share screen'}
+          >
+            {sharing ? <ScreenShareOff size={20} /> : <ScreenShare size={20} />}
+          </button>
+        )}
+
         {/* Quality settings during call */}
         {isVideoCall && (
           <button
             className='control-btn quality-control-in-call'
             onClick={() => toggleMenu('quality')}
-            disabled={switching}
+            disabled={switching || sharing}
             aria-expanded={menu === 'quality'}
             title='Change quality'
           >
@@ -789,7 +867,7 @@ function PeerSound ({ stream, muted, outputId }) {
 }
 
 // Component for remote video streams
-function RemoteVideo ({ stream, username, audioContext, muted, onToggleMuted }) {
+function RemoteVideo ({ stream, presenter, username, audioContext, muted, onToggleMuted }) {
   const videoRef = useRef(null)
   const speaking = useSpeaking(stream, audioContext)
 
@@ -811,7 +889,7 @@ function RemoteVideo ({ stream, username, audioContext, muted, onToggleMuted }) 
   const hasVideo = stream.getVideoTracks().length > 0
 
   return (
-    <div className={`video-container remote ${hasVideo ? '' : 'audio-only'} ${speaking ? 'speaking' : ''}`}>
+    <div className={`video-container remote ${hasVideo ? '' : 'audio-only'} ${speaking ? 'speaking' : ''} ${presenter ? 'presenter' : ''}`}>
       <video ref={videoRef} autoPlay playsInline muted />
       {!hasVideo && (
         <div className='audio-only-avatar'>

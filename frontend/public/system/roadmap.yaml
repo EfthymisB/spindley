@@ -1,6 +1,9 @@
 roadmap:
   - date: "Dec 23 2026"
     items:
+      - feature: "**Share your screen** in room calls you joined with video, from a computer. Everyone sees it large and whole, with the others in a row below. Your camera comes back when you stop."
+        completed: true
+        time: "19:14"
       - feature: "**Calls you are left alone in end by themselves.** After 2 minutes alone in a room call you are asked whether to stay. Without an answer, the call ends 60 seconds later."
         completed: true
         time: "18:28"

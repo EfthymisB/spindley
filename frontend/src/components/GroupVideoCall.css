@@ -212,6 +212,36 @@
   overflow-y: auto;
 }
 
+/* A shared screen fills the top, whole; everyone else in rows below.
+   As specific as the rules above, so it wins by coming later. */
+.call-interface .video-grid.presenting:has(.presenter) {
+  grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
+  grid-template-rows: minmax(0, 1fr);
+  grid-auto-rows: 110px;
+  overflow-y: auto;
+}
+
+.video-grid.presenting .presenter {
+  grid-column: 1 / -1;
+  order: -1;
+}
+
+.video-container.presenter video {
+  object-fit: contain;
+  background: #000;
+}
+
+.video-grid.presenting .video-container:not(.presenter) .avatar-circle {
+  width: 56px;
+  height: 56px;
+  font-size: var(--font-size-xl);
+}
+
+/* The minimized call only has room for the screen */
+.call-interface.pip-mode .video-grid.presenting .video-container:not(.presenter) {
+  display: none;
+}
+
 .video-container {
   position: relative;
   box-sizing: border-box;
@@ -336,6 +366,10 @@
 
 .control-btn.disabled {
   background: var(--voice-red);
+}
+
+.control-btn.sharing {
+  background: var(--button-primary);
 }
 
 .end-call-btn {
