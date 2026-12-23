@@ -759,7 +759,9 @@ try {
     await page.locator('.video-container.remote:not(.loading)').waitFor()
     await page.waitForFunction(() => {
       const media = document.querySelector('.video-container.remote video')
-      return media && !media.paused && !media.muted && media.currentTime > 0 && media.srcObject.getAudioTracks().length
+      const sound = document.querySelector('.call-sound')
+      return media && !media.paused && media.currentTime > 0 &&
+        sound && !sound.paused && !sound.muted && sound.srcObject.getAudioTracks().length
     })
     const boxes = await page.locator('.video-container').evaluateAll(items => items.map(item => item.offsetHeight))
     assert.ok(Math.abs(boxes[0] - boxes[1]) < 2 && boxes[0] > 250, `Uneven pictures: ${boxes}`)
@@ -813,6 +815,46 @@ try {
     await bar.locator('.call-info').click()
     await alice.waitForFunction(() => document.querySelector('.call-interface').getBoundingClientRect().height === innerHeight)
   }
+  // On a computer the minimized call gets its own window, which stays on top. Bob shares his camera.
+  await bob.setViewportSize({ width: 1280, height: 800 })
+  await bob.locator('.pip-toggle-btn').click()
+  await bob.waitForFunction(() =>
+    documentPictureInPicture.window?.document.querySelector('.call-interface.own-window .video-container.remote video'))
+  assert.equal(await bob.locator('.call-interface').count(), 0)
+  // His own picture, the other picture and the sound keep playing.
+  const playing = async where => {
+    const check = () => bob.evaluate(async where => {
+      const doc = where === 'window' ? documentPictureInPicture.window.document : document
+      const media = [...doc.querySelectorAll('.video-container video'), document.querySelector('.call-sound')]
+      const times = media.map(item => item.currentTime)
+      await new Promise(resolve => setTimeout(resolve, 300))
+      return media.map((item, i) => Boolean(item.srcObject && !item.paused && item.currentTime > times[i])).join()
+    }, where)
+    for (let i = 0; i < 10 && await check() !== 'true,true,true'; i++) await bob.waitForTimeout(200)
+    assert.equal(await check(), 'true,true,true', 'Not playing in the ' + where + ': own picture, other picture, sound')
+  }
+  await playing('window')
+  // The computer layout with its border, not the phone bar the narrow window would get
+  assert.deepEqual(await bob.evaluate(() => {
+    const win = documentPictureInPicture.window
+    const call = win.document.querySelector('.call-interface')
+    return [win.getComputedStyle(call).borderTopWidth, call.querySelector('.video-grid').offsetHeight > 100]
+  }), ['2px', true])
+  // Closing the window keeps the call, minimized in the tab.
+  await bob.evaluate(() => documentPictureInPicture.window.close())
+  await bob.locator('.call-interface.pip-mode .pip-toggle-btn').click()
+  await bob.locator('.call-interface:not(.pip-mode)').waitFor()
+  await playing('tab')
+  // Expanding it from its window brings it back to the tab.
+  await bob.locator('.pip-toggle-btn').click()
+  await bob.waitForFunction(() => documentPictureInPicture.window)
+  await playing('window')
+  await bob.evaluate(() => documentPictureInPicture.window.document.querySelector('.pip-toggle-btn').click())
+  await bob.waitForFunction(() => !documentPictureInPicture.window)
+  await bob.locator('.call-interface:not(.pip-mode)').waitFor()
+  await playing('tab')
+  await bob.setViewportSize({ width: 390, height: 844 })
+  console.log('Minimized call shown in its own window')
   // The call goes on while Alice visits the home screen and comes back.
   const callState = () => alice.evaluate(() => ({
     connections: window.connections.length,
@@ -871,7 +913,7 @@ try {
   assert.equal((await bob.locator('.active-call').boundingBox()).height, 52)
   // Alice silences Bob for herself and picks another microphone and sound output.
   const heard = page => page.evaluate(async () => {
-    const media = document.querySelector('.video-container.remote video') || document.querySelectorAll('.voice-call audio')[1]
+    const media = document.querySelector('.call-sound') || document.querySelectorAll('.voice-call audio')[1]
     const output = (await navigator.mediaDevices.enumerateDevices()).find(d => d.kind === 'audiooutput' && d.deviceId === media.sinkId)
     return [media.muted, media.paused, output?.label || 'default'].join()
   })
@@ -1015,6 +1057,8 @@ try {
   await alice.locator('.call-banner').getByTitle('Join with video').click()
   await alice.locator('.video-container.remote:not(.loading)').waitFor()
   assert.equal(await label('audio'), 'Fake Audio Input 2,true,live')
+  // Browsers without windows that stay on top, like Firefox and Safari, keep the pop-up in the tab.
+  await alice.evaluate(() => Object.defineProperty(window, 'documentPictureInPicture', { value: undefined }))
   const popup = alice.locator('.call-interface')
   for (let i = 0; i < 2; i++) {
     await alice.locator('.pip-toggle-btn').click()

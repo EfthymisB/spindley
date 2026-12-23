@@ -75,6 +75,19 @@
   cursor: move;
 }
 
+/* Fills its own always-on-top window */
+.call-interface.pip-mode.own-window {
+  inset: 0;
+  width: auto;
+  height: auto;
+  min-width: 0;
+  min-height: 0;
+  max-width: none;
+  max-height: none;
+  resize: none;
+  cursor: default;
+}
+
 .call-interface.pip-mode .video-grid {
   padding: var(--spacing-sm);
   gap: var(--spacing-sm);

@@ -70,6 +70,8 @@ function GroupVideoCall ({ socket, username, userId, roomName, rooms, buttonSlot
   const [switching, setSwitching] = useState(false)
   const [videoQuality, setVideoQuality] = useState('auto')
   const [pipMode, setPipMode] = useState(false)
+  // A window of its own that stays on top, where the browser offers one
+  const [ownWindow, setOwnWindow] = useState(null)
   const [callRoomName, setCallRoomName] = useState(null)
 
   const localStreamRef = useRef(null)
@@ -94,6 +96,7 @@ function GroupVideoCall ({ socket, username, userId, roomName, rooms, buttonSlot
     if (inCall && callRoomName && roomName !== callRoomName) {
       console.log('⚠️ Room changed while in call, switching to PiP mode')
       setPipMode(true)
+      openOwnWindow()
     }
   }, [roomName, callRoomName, inCall])
 
@@ -105,7 +108,8 @@ function GroupVideoCall ({ socket, username, userId, roomName, rooms, buttonSlot
         console.error('Failed to play local video:', err)
       })
     }
-  }, [inCall, isVideoCall])
+    // Moving to or from its own window makes a new video element
+  }, [inCall, isVideoCall, ownWindow])
 
   useEffect(() => {
     if (!socket) return
@@ -370,7 +374,33 @@ function GroupVideoCall ({ socket, username, userId, roomName, rooms, buttonSlot
 
   useImperativeHandle(ref, () => ({ startCall }))
 
+  // Needs a click, so it stays in the tab when the browser refuses
+  const openOwnWindow = async () => {
+    const pip = window.documentPictureInPicture
+    if (!pip || pip.window || window.matchMedia('(max-width: 768px)').matches) return
+    try {
+      const win = await pip.requestWindow({ width: 400, height: 300 })
+      // The layout of the tab, not the phone layout the narrow window would get
+      const rules = [...document.styleSheets].flatMap(sheet => [...sheet.cssRules]).flatMap(rule =>
+        !(rule instanceof CSSMediaRule) ? [rule] : matchMedia(rule.media.mediaText).matches ? [...rule.cssRules] : [])
+      const style = win.document.createElement('style')
+      style.textContent = rules.map(rule => rule.cssText).join('\n')
+      win.document.head.append(style)
+      win.addEventListener('pagehide', () => setOwnWindow(null))
+      setOwnWindow(win)
+    } catch (err) {
+      console.debug('Call stays in the tab:', err)
+    }
+  }
+
+  // Closed with the call, or when it is expanded again
+  useEffect(() => {
+    if (ownWindow && !(inCall && pipMode)) ownWindow.close()
+  }, [ownWindow, inCall, pipMode])
+  useEffect(() => () => window.documentPictureInPicture?.window?.close(), [])
+
   const togglePipMode = () => {
+    if (!pipMode) openOwnWindow()
     setPipMode(!pipMode)
     setMenu(null)
     // Drop the dragged position and size, or they override the next layout
@@ -379,7 +409,7 @@ function GroupVideoCall ({ socket, username, userId, roomName, rooms, buttonSlot
 
   // Drag functionality for PiP mode
   const handleMouseDown = e => {
-    if (!pipMode) return
+    if (!pipMode || ownWindow) return
 
     // Don't drag if clicking on buttons or interactive elements
     if (
@@ -551,10 +581,10 @@ function GroupVideoCall ({ socket, username, userId, roomName, rooms, buttonSlot
     )
   }
 
-  return (
+  const callWindow = (
     <div
       ref={pipWindowRef}
-      className={`call-interface ${pipMode ? 'pip-mode' : ''}`}
+      className={`call-interface ${pipMode ? 'pip-mode' : ''} ${ownWindow ? 'own-window' : ''}`}
       onMouseDown={handleMouseDown}
       onClick={e => {
         if (!e.target.closest('.call-controls')) setMenu(null)
@@ -605,7 +635,6 @@ function GroupVideoCall ({ socket, username, userId, roomName, rooms, buttonSlot
             audioContext={audioContextRef.current}
             muted={mutedIds.includes(peerId)}
             onToggleMuted={() => toggleMuted(peerId)}
-            outputId={output.id}
           />
         ))}
       </div>
@@ -704,27 +733,55 @@ function GroupVideoCall ({ socket, username, userId, roomName, rooms, buttonSlot
       </div>
     </div>
   )
+
+  return (
+    <>
+      {/* Sound stays in the tab: a new window may not start playing sound by itself */}
+      {Object.entries(peers).map(([peerId, peerData]) => (
+        <PeerSound
+          key={peerId}
+          stream={peerData.stream}
+          muted={mutedIds.includes(peerId)}
+          outputId={output.id}
+        />
+      ))}
+      {ownWindow ? createPortal(callWindow, ownWindow.document.body) : callWindow}
+    </>
+  )
 }
 
-// Component for remote video streams
-function RemoteVideo ({ stream, username, audioContext, muted, onToggleMuted, outputId }) {
-  const videoRef = useRef(null)
-  useOutput(videoRef, outputId, stream)
-  const speaking = useSpeaking(stream, audioContext)
+function PeerSound ({ stream, muted, outputId }) {
+  const audioRef = useRef(null)
+  useOutput(audioRef, outputId, stream)
 
   useEffect(() => {
-    const video = videoRef.current
-    if (!video || !stream) return
+    const audio = audioRef.current
+    if (!audio || !stream) return
     const play = () => {
-      video.srcObject = null
-      video.srcObject = stream
-      video.play().catch(err => console.error('Failed to play call:', err))
+      audio.srcObject = null
+      audio.srcObject = stream
+      audio.play().catch(err => console.error('Failed to play call:', err))
     }
     play()
     // Safari can stay silent unless it is attached again once sound arrives
     const [audioTrack] = stream.getAudioTracks()
     audioTrack?.addEventListener('unmute', play)
     return () => audioTrack?.removeEventListener('unmute', play)
+  }, [stream])
+
+  return <audio ref={audioRef} className='call-sound' muted={muted} />
+}
+
+// Component for remote video streams
+function RemoteVideo ({ stream, username, audioContext, muted, onToggleMuted }) {
+  const videoRef = useRef(null)
+  const speaking = useSpeaking(stream, audioContext)
+
+  useEffect(() => {
+    const video = videoRef.current
+    if (!video || !stream) return
+    video.srcObject = stream
+    video.play().catch(err => console.error('Failed to play call video:', err))
   }, [stream])
 
   if (!stream) {
@@ -739,8 +796,7 @@ function RemoteVideo ({ stream, username, audioContext, muted, onToggleMuted, ou
 
   return (
     <div className={`video-container remote ${hasVideo ? '' : 'audio-only'} ${speaking ? 'speaking' : ''}`}>
-      {/* Also plays the sound of people without a camera */}
-      <video ref={videoRef} autoPlay playsInline muted={muted} />
+      <video ref={videoRef} autoPlay playsInline muted />
       {!hasVideo && (
         <div className='audio-only-avatar'>
           <div className='avatar-circle'>{username[0].toUpperCase()}</div>
