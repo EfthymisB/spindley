@@ -4,7 +4,8 @@ import React, {
   useImperativeHandle,
   useState,
   useEffect,
-  useCallback
+  useCallback,
+  useMemo
 } from 'react'
 import { Send, Plus, X, Pencil, Reply } from 'lucide-react'
 import { v4 as uuidv4 } from 'uuid'
@@ -47,6 +48,11 @@ const ChatInput = React.memo(
     },
     ref
   ) {
+    // Only people in this room can be tagged
+    const roomUsers = useMemo(
+      () => allUsers.filter(user => members.some(member => member.id === user.id)),
+      [allUsers, members]
+    )
     // Input state
     const [inputMessage, setInputMessage] = useState('')
     const [replyingTo, setReplyingTo] = useState(null)
@@ -482,7 +488,7 @@ const ChatInput = React.memo(
 
         const { mentionedUserIds } = parseMentions(
           plaintextMessage,
-          allUsers,
+          roomUsers,
           members.filter(member => member.id !== userId)
         )
 
@@ -667,7 +673,7 @@ const ChatInput = React.memo(
             onKeyPress={handleKeyPress}
             onUpFromTop={messages.length > 0 ? handleUpFromTop : undefined}
             placeholder={`Message ${currentRoomDisplay}...`}
-            users={allUsers}
+            users={roomUsers}
             canTagRoom={Boolean(currentRoomData) && currentRoomData.room_type !== 'dm'}
             currentUserId={userId}
           />

@@ -17,6 +17,9 @@ roadmap:
         completed: true
         time: "16:05"
     bugfixes:
+      - bug: "**Tagging with @** suggests only the people in the room. People outside it are not notified either."
+        fixed: true
+        time: "18:43"
       - bug: "**Voice memo look.** The speed button is round and easy to spot, and your own memos stand out from your message colour."
         fixed: true
         time: "16:26"
