@@ -3,6 +3,7 @@ import rehypeHighlight from 'rehype-highlight'
 import remarkGfm from 'remark-gfm'
 import EmojiConvertor from 'emoji-js'
 import CodeBlock from './CodeBlock'
+import LinkPreview, { firstLink } from './LinkPreview'
 
 const emoji = new EmojiConvertor()
 emoji.replace_mode = 'unified' // output Unicode emojis
@@ -63,7 +64,9 @@ export function ProcessContent ({ content, currentUser, mentionedUsers = [], tag
       return <span key={`${index}-${pos}`} className={own ? 'mention mention-me' : 'mention'}>{part}</span>
     })
   })
+  const link = firstLink(content)
   return (
+    <>
     <ReactMarkdown
       skipHtml
       components={{
@@ -79,6 +82,8 @@ export function ProcessContent ({ content, currentUser, mentionedUsers = [], tag
     >
       {content}
     </ReactMarkdown>
+    {link && <LinkPreview url={link} />}
+    </>
   )
 }
 

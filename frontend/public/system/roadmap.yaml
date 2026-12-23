@@ -1,6 +1,9 @@
 roadmap:
   - date: "Dec 23 2026"
     items:
+      - feature: "**Link previews.** Links show the page's title, description and picture, for example YouTube videos. Your server fetches them, so the people in the chat never contact the site."
+        completed: true
+        time: "16:33"
       - feature: "**Voice memo speed.** Tap 1× to play at 1.5× or 2×."
         completed: true
         time: "16:05"

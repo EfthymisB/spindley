@@ -77,6 +77,8 @@ export const getMessageReceipts = messageId => {
 
 export const getRooms = () => api.get('/rooms')
 
+export const getLinkPreview = url => api.post('/link-preview', { url })
+
 export const getUsers = () => api.get('/users')
 
 export const getAllUsersStatus = () => api.get('/all-users-status')
