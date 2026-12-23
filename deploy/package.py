@@ -10,7 +10,7 @@ os.chdir(root)
 subprocess.run(["npm.cmd" if os.name == "nt" else "npm", "run", "build"],
                cwd="frontend", check=True)
 files = [Path("backend", name) for name in (
-    "auth.py", "database.py", "encryption.py", "http_security.py", "invitations.py",
+    "auth.py", "database.py", "encryption.py", "http_security.py", "invitations.py", "link_preview.py",
     "logger.py", "main.py", "models.py", "totp_storage.py", "runtime_permissions.sql",
     "requirements.txt"
 )]

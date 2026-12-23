@@ -18,6 +18,7 @@ from typing import Dict, List
 
 import pyotp
 import invitations
+import link_preview
 
 from dotenv import load_dotenv
 
@@ -195,6 +196,7 @@ RATE_LIMITS = {
     "create_room": "10/minute",  # Creating rooms
     "update_room": "30/minute",  # Updating room settings
     "delete_room": "5/minute",  # Deleting rooms
+    "link_preview": "60/minute",
     # Global default for unspecified endpoints
     "default": "100/minute",
 }
@@ -700,6 +702,28 @@ async def get_allowed_files():
             "document_types": ALLOWED_DOCUMENT_TYPES,
         }
     }
+
+
+class LinkPreviewRequest(BaseModel):
+    url: str
+
+
+# Off unless enabled: the server visits links that members post
+LINK_PREVIEWS = os.getenv("ENABLE_LINK_PREVIEWS") == "true"
+
+
+# POST keeps links out of access logs
+@api.post("/link-preview")
+@limiter.limit(RATE_LIMITS["link_preview"])
+async def get_link_preview(
+    request: Request,
+    data: LinkPreviewRequest,
+    current_user: User = Depends(get_current_user),
+):
+    preview = LINK_PREVIEWS and len(data.url) <= 2048 and await link_preview.cached_preview(data.url)
+    if not preview:
+        raise HTTPException(404, "No preview")
+    return preview
 
 
 @api.get("/ice-servers")

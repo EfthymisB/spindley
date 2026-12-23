@@ -9,7 +9,9 @@ import asyncpg
 from sqlalchemy.ext.asyncio import create_async_engine
 from pathlib import Path
 import uvicorn
-from test_security import run
+import threading
+from http.server import ThreadingHTTPServer
+from test_security import Site, run
 
 
 async def prepare_runtime():
@@ -55,6 +57,14 @@ async def check(uploads):
         import main
         main.MEDIA_DIR = Path(uploads)
         main.limiter.enabled = False  # All test browsers share one address
+        # A page to preview, on an address the preview fetcher is allowed to reach in this test only
+        import link_preview
+        site = ThreadingHTTPServer(("127.0.0.1", 0), Site)
+        threading.Thread(target=site.serve_forever, daemon=True).start()
+        os.environ["PREVIEW_PAGE"] = f"http://127.0.0.1:{site.server_port}"
+        main.LINK_PREVIEWS = True
+        link_preview.PORTS = {"http": site.server_port}
+        link_preview.allowed = lambda ip: str(ip) == "127.0.0.1"
         from database import engine
         server = uvicorn.Server(uvicorn.Config(main.socket_app, log_level="warning",
                                                ws="wsproto", access_log=False))
@@ -72,6 +82,7 @@ async def check(uploads):
                 raise RuntimeError("Browser test failed")
         finally:
             server.should_exit = True
+            site.shutdown()
             await task
             await engine.dispose()
 

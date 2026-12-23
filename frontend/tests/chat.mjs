@@ -385,6 +385,14 @@ try {
   assert.ok(await boxHeight() <= 152 && await boxHeight() > tall)
   await field.fill('')
   console.log('Line breaks kept and message box grown')
+  // A link gets a preview with the page's title and picture.
+  await field.fill(`Look at ${process.env.PREVIEW_PAGE}/.`)
+  await field.press('Enter')
+  const preview = rows(bob).filter({ hasText: 'Look at' }).locator('.link-preview')
+  await preview.getByText('A page').waitFor()
+  assert.match(await preview.locator('img').getAttribute('src'), /^data:image\/png;base64,/)
+  assert.equal(await preview.getAttribute('href'), process.env.PREVIEW_PAGE + '/')
+  console.log('Link preview shown')
   // A wide code snippet scrolls inside its message, also by touch, or wraps.
   const longLine = `print("${'wide '.repeat(60)}:)")`
   await field.fill('```python\ndef hello():\n    ' + longLine + '\n```')

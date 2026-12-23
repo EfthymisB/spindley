@@ -1,93 +1,50 @@
 import React, { useState, useEffect } from 'react'
 import { Globe } from 'lucide-react'
-import { getApiUrl } from '../config'
+import { getLinkPreview } from '../services/api'
 import './LinkPreview.css'
 
-function LinkPreview({ url }) {
+const URL_PATTERN = /https?:\/\/[^\s<>"'`]+[^\s<>"'`.,;:!?)\]]/
+const previews = new Map()
+
+// The first web link of a message, outside code
+export const firstLink = content =>
+  content?.replace(/```[\s\S]*?```|`[^`]*`/g, '').match(URL_PATTERN)?.[0]
+
+function LinkPreview ({ url }) {
   const [preview, setPreview] = useState(null)
-  const [loading, setLoading] = useState(true)
-  const [error, setError] = useState(false)
 
   useEffect(() => {
-    const fetchPreview = async () => {
-      try {
-        setLoading(true)
-        setError(false)
-
-        // Use backend endpoint to fetch metadata (avoids CORS issues)
-        const response = await fetch(
-          `${getApiUrl()}/link-preview?url=${encodeURIComponent(url)}`,
-          {
-            credentials: 'include'
-          }
-        )
-
-        if (!response.ok) {
-          throw new Error('Failed to fetch preview')
-        }
-
-        const data = await response.json()
-        console.log('📎 Link preview data:', data)
-        setPreview(data)
-      } catch (err) {
-        console.debug('Failed to fetch link preview:', err)
-        setError(true)
-      } finally {
-        setLoading(false)
-      }
+    if (!previews.has(url)) {
+      previews.set(url, getLinkPreview(url).then(res => res.data, err => {
+        // 404: no preview, or previews are off. Anything else, such as a rate limit, is tried again later.
+        if (err.response?.status !== 404) previews.delete(url)
+        return null
+      }))
     }
-
-    fetchPreview()
+    let current = true
+    previews.get(url).then(data => current && setPreview(data))
+    return () => { current = false }
   }, [url])
 
-  if (loading) {
-    return (
-      <div className="link-preview loading">
-        <div className="link-preview-content">
-          <Globe size={16} />
-          <span>Loading preview...</span>
-        </div>
-      </div>
-    )
-  }
-
-  if (error || !preview) {
-    return null // Don't show anything if preview fails
-  }
-
-  const handleClick = (e) => {
-    e.stopPropagation()
-    window.open(url, '_blank', 'noopener,noreferrer')
-  }
-
+  if (!preview) return null
   return (
-    <div className="link-preview" onClick={handleClick}>
+    <a className='link-preview' href={url} target='_blank' rel='noreferrer'>
       {preview.image && (
-        <div className="link-preview-image">
-          <img
-            src={preview.image}
-            alt={preview.title}
-            onError={(e) => {
-              e.target.style.display = 'none'
-            }}
-          />
+        <div className='link-preview-image'>
+          <img src={preview.image} alt='' />
         </div>
       )}
-      <div className="link-preview-content">
-        <div className="link-preview-title">
-          {preview.title}
-        </div>
+      <div className='link-preview-content'>
+        <div className='link-preview-title'>{preview.title}</div>
         {preview.description && (
-          <div className="link-preview-description">
-            {preview.description}
-          </div>
+          <div className='link-preview-description'>{preview.description}</div>
         )}
-        <div className="link-preview-url">
+        <div className='link-preview-url'>
           <Globe size={11} />
           {preview.siteName}
         </div>
       </div>
-    </div>
+    </a>
   )
 }
 

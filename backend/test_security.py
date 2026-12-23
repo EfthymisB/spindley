@@ -8,7 +8,9 @@ import secrets
 import socket
 import subprocess
 import tempfile
+import threading
 import time
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from unittest.mock import AsyncMock, patch
 
@@ -16,6 +18,56 @@ import httpx
 import pyotp
 from cryptography.fernet import Fernet
 from sqlalchemy import select, text
+
+
+class Site(BaseHTTPRequestHandler):
+    PNG = base64.b64decode("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGNgYGD4DwABBAEAwS2OUAAAAABJRU5ErkJggg==")
+
+    def do_GET(self):
+        if self.path == "/away":
+            self.send_response(302)
+            self.send_header("Location", f"http://127.0.0.2:{self.server.server_port}/")
+            self.end_headers()
+            return
+        image = self.path == "/pic.png"
+        body = self.PNG if image else (b'<html><head><title>Plain</title><meta property="og:title" content=" A  page ">'
+                                       b'<meta property="og:image" content="/pic.png"></head></html>')
+        self.send_response(200)
+        self.send_header("Content-Type", "image/png" if image else "text/html; charset=utf-8")
+        self.end_headers()
+        self.wfile.write(body)
+
+    def log_message(self, *args):
+        pass
+
+
+async def previews(request, token):
+    import main
+    import link_preview
+    site = ThreadingHTTPServer(("127.0.0.1", 0), Site)
+    # A working page on an address that is not allowed, for the redirect
+    other = ThreadingHTTPServer(("127.0.0.2", site.server_port), Site)
+    for server in site, other:
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+    page = f"http://127.0.0.1:{site.server_port}"
+    body = {"json": {"url": page + "/"}}
+    await request("POST", "link-preview", token, 404, **body)  # off by default
+    main.LINK_PREVIEWS = True
+    await request("POST", "link-preview", None, 401, **body)
+    await request("POST", "link-preview", token, 404, **body)  # the server's own machine
+    try:
+        with patch.object(link_preview, "PORTS", {"http": site.server_port}), \
+             patch.object(link_preview, "allowed", lambda ip: str(ip) == "127.0.0.1"):
+            found = await request("POST", "link-preview", token, **body)
+            assert found["title"] == "A page" and found["image"].startswith("data:image/png;base64,"), found
+            for url in ["/away", "ftp://127.0.0.1/", "http://localhost:{port}/", "http://u@127.0.0.1:{port}/",
+                        "http://127.0.0.1:1/"]:
+                url = url.format(port=site.server_port)
+                await request("POST", "link-preview", token, 404, json={"url": page + url if url[0] == "/" else url})
+    finally:
+        main.LINK_PREVIEWS = False
+        site.shutdown()
+        other.shutdown()
 
 
 async def exercise():
@@ -74,6 +126,7 @@ async def exercise():
         os.environ["ALLOW_REGISTRATION"] = "true"
         a, b = await register("alice"), await register("bob")
         ta, tb = a["_cookie"], b["_cookie"]
+        await previews(request, ta)
         await request("GET", "ice-servers", expected=401)
         assert await request("GET", "ice-servers", ta) == []
         with patch.dict(os.environ, TURN_SECRET="relay", TURN_URL="turn:relay.invalid:3478"):
@@ -253,7 +306,6 @@ async def exercise():
         second = await request("POST","token",data={"username":"bob","password":password})
         await request("POST","logout?all_devices=true",tb)
         await request("GET","users/me",second["_cookie"],401)
-        await request("GET","link-preview",expected=404)
     await engine.dispose()
     print("Security checks passed")
 
