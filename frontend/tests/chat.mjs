@@ -614,6 +614,10 @@ try {
   }
   await starMenu('Star')
   await saved.getByLabel('Starred').waitFor()
+  // The star leaves the buttons that appear beside the message alone.
+  const [star, buttons] = await Promise.all(
+    ['.message-star', '.message-actions'].map(part => saved.locator(part).boundingBox()))
+  assert.ok(star.x + star.width <= buttons.x, 'Star covers the message actions')
   await openStarred(bob)
   await starredItems(bob).filter({ hasText: 'edit one' }).waitFor()
   await alice.setViewportSize({ width: 1440, height: 960 })

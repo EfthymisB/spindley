@@ -209,6 +209,9 @@ const ChatMessageItem = React.memo(
               .join(' ')}
             id={`message-${msg.id}`}
           >
+            {msg.is_starred && (
+              <Star className='message-star' size={14} role='img' aria-label='Starred' />
+            )}
             <div className='message-wrapper'>
               <div className={'message-content'}>
                 {/* Message is a reply to another message */}
@@ -412,9 +415,6 @@ const ChatMessageItem = React.memo(
                 onStartThread={onStartThread}
                 setToast={setToast}
               />
-            )}
-            {msg.is_starred && (
-              <Star className='message-star' size={14} role='img' aria-label='Starred' />
             )}
             <span className='message-timestamp'>
               {Utils.formatDate(new Date(msg.timestamp))}

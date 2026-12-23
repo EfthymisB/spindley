@@ -311,6 +311,7 @@
 
 /* Messages */
 .message {
+  position: relative;
   padding: var(--spacing-sm);
   background: var(--bg-surface);
   border-radius: 5px 25px 25px 5px;
@@ -427,10 +428,26 @@
   opacity: 0;
 }
 
+/* Sits on the top edge of the bubble, clear of its text and of the actions beside it */
 .message-star {
-  flex-shrink: 0;
-  color: var(--accent-primary);
+  position: absolute;
+  top: -11px;
+  right: 10px;
+  z-index: 1;
+  box-sizing: border-box;
+  width: 20px;
+  height: 20px;
+  padding: 3px;
+  background: var(--bg-accent);
+  border: 1px solid var(--border-light-strong);
+  border-radius: var(--radius-full);
+  color: var(--warning);
   fill: currentColor;
+}
+
+.own-message > .message-star {
+  right: auto;
+  left: 10px;
 }
 
 .message-container:hover .message-timestamp,
