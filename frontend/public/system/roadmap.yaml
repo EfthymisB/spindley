@@ -7,6 +7,10 @@ roadmap:
       - feature: "**Voice memo timeline.** Drag it to jump to any point of the memo."
         completed: true
         time: "16:05"
+    bugfixes:
+      - bug: "**Voice memo look.** The speed button is round and easy to spot, and your own memos stand out from your message colour."
+        fixed: true
+        time: "16:26"
   - date: "Dec 22 2026"
     items:
       - feature: "**Compress photos and videos** before sending, on by default. Compressed files show a badge."
