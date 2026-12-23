@@ -27,6 +27,8 @@ import {
 import { chosenConstraints, replaceDevice, useOutput } from '../utils/callDevices'
 import { CallMenu, DeviceMenu } from './CallMenu'
 import CallTimer from './CallTimer'
+import ConfirmModal from './ConfirmModal'
+import { useAloneTimeout } from '../utils/useAloneTimeout'
 import './GroupVideoCall.css'
 
 // True while someone talks on the stream, and for a moment after
@@ -373,6 +375,8 @@ function GroupVideoCall ({ socket, username, userId, roomName, rooms, buttonSlot
   }
 
   useImperativeHandle(ref, () => ({ startCall }))
+
+  const alone = useAloneTimeout(inCall && Object.keys(peers).length === 0, () => endCall())
 
   // Needs a click, so it stays in the tab when the browser refuses
   const openOwnWindow = async () => {
@@ -746,6 +750,18 @@ function GroupVideoCall ({ socket, username, userId, roomName, rooms, buttonSlot
         />
       ))}
       {ownWindow ? createPortal(callWindow, ownWindow.document.body) : callWindow}
+      {alone.secondsLeft !== null && createPortal(
+        <ConfirmModal
+          title='You are the only one in this call'
+          message={`The call ends in ${alone.secondsLeft} seconds unless you stay.`}
+          confirmText='Stay'
+          cancelText='End call'
+          onConfirm={alone.stay}
+          onCancel={() => endCall()}
+          onClose={alone.stay}
+        />,
+        (ownWindow || window).document.body
+      )}
     </>
   )
 }
