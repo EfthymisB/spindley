@@ -1,6 +1,9 @@
 roadmap:
   - date: "Dec 23 2026"
     items:
+      - feature: "**More screen share qualities:** HD, FHD, QHD and UHD, each at 10 or 30 frames per second. Auto now follows your connection and computer while you share."
+        completed: true
+        time: "22:36"
       - feature: "**Star messages** to save them for later. Only you see your stars. Find them under Starred in the room info."
         completed: true
         time: "20:43"
