@@ -597,6 +597,57 @@ try {
   await bob.waitForTimeout(800)
   assert.ok(await distance() < 20, 'Not at the bottom: ' + await distance())
   console.log('Jumped to the latest message')
+  // Starred messages are private and found in the room details, even when the chat has not loaded them.
+  const size = bob.viewportSize()
+  await bob.setViewportSize({ width: 1440, height: 960 })
+  const saved = rows(bob).filter({ hasText: 'edit one' }).first()
+  const savedId = await saved.getAttribute('data-message-id')
+  const starMenu = async name => {
+    await saved.hover()
+    await saved.getByTitle('Message actions').click()
+    await saved.getByRole('button', { name, exact: true }).click()
+  }
+  const starredItems = page => page.locator('.starred-item')
+  const openStarred = async page => {
+    await page.getByTitle('Open room sidebar').click()
+    await page.locator('.room-sidebar-tab').filter({ hasText: 'Starred' }).click()
+  }
+  await starMenu('Star')
+  await saved.getByLabel('Starred').waitFor()
+  await openStarred(bob)
+  await starredItems(bob).filter({ hasText: 'edit one' }).waitFor()
+  await alice.setViewportSize({ width: 1440, height: 960 })
+  await openStarred(alice)
+  await alice.getByText('No starred messages yet').waitFor()
+  assert.equal(await alice.locator('.message-star').count(), 0)
+  await alice.locator('.room-sidebar-close-btn').click()
+  // Load a few messages at a time, so the starred one is far up
+  await bob.route('**/api/messages?*', route => {
+    const url = new URL(route.request().url())
+    if (!url.searchParams.has('starred')) url.searchParams.set('limit', '8')
+    return route.continue({ url: url.href })
+  })
+  await bob.reload()
+  await enter(bob)
+  await rows(bob).first().waitFor()
+  const wanted = bob.locator(`[data-message-id="${savedId}"]`)
+  assert.equal(await wanted.count(), 0)
+  await openStarred(bob)
+  await starredItems(bob).click()
+  await bob.locator(`[data-message-id="${savedId}"].highlight-message`).waitFor()
+  await bob.waitForFunction(id => {
+    const box = document.querySelector(`[data-message-id="${id}"]`).getBoundingClientRect()
+    return box.top > 0 && box.bottom < innerHeight
+  }, savedId)
+  await bob.unroute('**/api/messages?*')
+  await starMenu('Unstar')
+  await starredItems(bob).waitFor({ state: 'detached' })
+  assert.equal(await bob.locator('.message-star').count(), 0)
+  await bob.locator('.room-sidebar-close-btn').click()
+  await bob.reload()
+  await enter(bob)
+  await bob.setViewportSize(size)
+  console.log('Message starred, found again and unstarred')
   // Photos and videos are compressed on this device, unless the sender turns it off.
   const sample = async kind => {
     const [data, mimeType] = await alice.evaluate(async kind => {

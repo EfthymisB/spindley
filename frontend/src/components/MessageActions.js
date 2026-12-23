@@ -14,11 +14,13 @@ import {
   Pencil,
   PencilOff,
   Reply,
+  Star,
+  StarOff,
   Trash2,
   MessageSquare
 } from 'lucide-react'
 
-import { deleteMessage } from '../services/api'
+import { deleteMessage, starMessage } from '../services/api'
 
 import './MessageActions.css'
 
@@ -154,6 +156,18 @@ const MessageActions = forwardRef(
       }
     }, [message.id, setToast])
 
+    const handleStar = async () => {
+      try {
+        await starMessage(message.id, !message.is_starred)
+      } catch (err) {
+        console.error('Failed to star message:', err)
+        setToast({
+          message: err.response?.data?.detail || 'Failed to star message',
+          type: 'error'
+        })
+      }
+    }
+
     // Expose closeMenus method to parent via ref
     useImperativeHandle(ref, () => ({
       closeMenus: () => {
@@ -247,6 +261,17 @@ const MessageActions = forwardRef(
                 }}
               >
                 <MessageSquare size={14} /> Start Thread
+              </button>
+            )}
+            {typeof message.id === 'number' && message.message_type !== 'deleted' && (
+              <button
+                onClick={() => {
+                  handleStar()
+                  setShowActionsMenu(false)
+                }}
+              >
+                {message.is_starred ? <StarOff size={14} /> : <Star size={14} />}
+                {message.is_starred ? ' Unstar' : ' Star'}
               </button>
             )}
             {canEdit && (

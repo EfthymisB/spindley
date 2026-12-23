@@ -922,6 +922,12 @@ function Chat ({ username, userId, onLogout }) {
       })
     }
 
+    const handleStarred = data => {
+      setMessages(prev => prev.map(msg =>
+        msg.id === data.message_id ? { ...msg, is_starred: data.starred } : msg
+      ))
+    }
+
     // const handlePollVoteUpdate = data => {
     //   console.debug('📊 Poll vote update received')
     //   setMessages(prev => {
@@ -944,12 +950,14 @@ function Chat ({ username, userId, onLogout }) {
 
     socket.on('reaction_added', handleReactionAdded)
     socket.on('reaction_removed', handleReactionRemoved)
+    socket.on('message_starred', handleStarred)
     // socket.on('poll_vote_update', handlePollVoteUpdate)
 
     return () => {
       console.log('Removing reaction and poll listeners')
       socket.off('reaction_added', handleReactionAdded)
       socket.off('reaction_removed', handleReactionRemoved)
+      socket.off('message_starred', handleStarred)
       // socket.off('poll_vote_update', handlePollVoteUpdate)
     }
   }, [socket])
@@ -1254,6 +1262,7 @@ function Chat ({ username, userId, onLogout }) {
                   content: '[This message was deleted]',
                   message: '[This message was deleted]',
                   message_type: 'deleted',
+                  is_starred: false,
                   voice_memo_url: null,
                   voice_memo_duration: null,
                   media_url: null,
@@ -2124,6 +2133,8 @@ function Chat ({ username, userId, onLogout }) {
           hasMoreMessages={hasMoreMessages}
           loadingOlder={loadingOlder}
           onLoadMoreMessages={loadMessages}
+          onOpenThread={handleOpenThread}
+          socket={socket}
           currentRoom={currentRoom}
           allUsers={allUsers}
         />

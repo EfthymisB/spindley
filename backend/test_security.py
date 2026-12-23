@@ -168,6 +168,21 @@ async def exercise():
                           json={"new_content":"updated","key_version":"stale"})
             await request("PUT", f"messages/{message_id}", ta,
                           json={"new_content":"updated","key_version":key})
+            # Stars are private to one person and go when the message is deleted
+            star = f"messages/{message_id}/star"
+            async def starred(token):
+                saved = (await request("GET","messages?room=private&starred=true",token))["messages"]
+                return [(m["id"], m["is_starred"]) for m in saved]
+            await request("PUT", star, tb, 403)
+            await request("PUT", f"messages/{history['messages'][0]['id']}/star", ta, 400)  # a system message
+            assert await starred(ta) == []
+            emit.reset_mock()
+            for _ in range(2):
+                await request("PUT", star, ta)
+            assert {c.kwargs["to"] for c in emit.await_args_list} == {"a"}
+            assert await starred(ta) == [(message_id, True)]
+            await request("DELETE", star, ta)
+            assert await starred(ta) == []
             assert await main.join_call("b", {"roomName":"private","userId":1}) is False
             assert not main.active_calls
             # A direct call rings on every device of the person. The first to answer gets it.
@@ -224,7 +239,10 @@ async def exercise():
                 assert (await api.get("http://localhost"+url,headers=headers(ta))).content == b"ciphertext"
                 saved = await request("GET","messages?room=private",ta)
                 voice_id = saved["messages"][-1]["id"]
+                await request("PUT",f"messages/{voice_id}/star",ta)
                 await request("DELETE",f"messages/{voice_id}",ta)
+                assert await starred(ta) == []
+                await request("PUT",f"messages/{voice_id}/star",ta,400)
                 assert not list(Path(folder).iterdir())
             async def during_send(sid, token, version, path, **kwargs):
                 """Make a request while a voice memo from the same user is being sent, holding the room lock."""
@@ -249,6 +267,8 @@ async def exercise():
             await during_send("a", ta, key, "upload-voice-memo?room=private", files=files)
             payload = {"room_name":"private","username":"bob"}
             await request("POST","rooms/members/add",ta,json=payload)
+            await request("PUT", star, ta)
+            assert await starred(tb) == [] and await starred(ta) == [(message_id, True)]
             await request("GET","messages?room=private",tb)
             # Bob has not set up encryption yet. The room works without him until he does.
             await request("POST","rooms/private/keys",ta,json={"encrypted_keys":{"1":"before bob"}})

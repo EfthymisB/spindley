@@ -13,6 +13,7 @@ import {
   UserMinus2,
   UserPlus2,
   MessageSquare,
+  Star,
   CornerDownRight
 } from 'lucide-react'
 import Avatar from './Avatar'
@@ -412,6 +413,9 @@ const ChatMessageItem = React.memo(
                 setToast={setToast}
               />
             )}
+            {msg.is_starred && (
+              <Star className='message-star' size={14} role='img' aria-label='Starred' />
+            )}
             <span className='message-timestamp'>
               {Utils.formatDate(new Date(msg.timestamp))}
               {msg.is_edited && (
@@ -431,6 +435,7 @@ const ChatMessageItem = React.memo(
       prevProps.msg.status === nextProps.msg.status &&
       prevProps.msg.is_edited === nextProps.msg.is_edited &&
       prevProps.msg.reactions === nextProps.msg.reactions &&
+      prevProps.msg.is_starred === nextProps.msg.is_starred &&
       prevProps.msg.is_thread_parent === nextProps.msg.is_thread_parent &&
       prevProps.msg.thread_reply_count === nextProps.msg.thread_reply_count &&
       prevProps.index === nextProps.index &&

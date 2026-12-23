@@ -1,4 +1,4 @@
-import { fetchAttachment } from '../services/api'
+import { fetchAttachment, getStarredMessages } from '../services/api'
 import React, { useState, useMemo, useRef, useEffect } from 'react'
 import {
   Search,
@@ -9,7 +9,8 @@ import {
   File,
   FileText,
   Download,
-  ExternalLink
+  ExternalLink,
+  Star
 } from 'lucide-react'
 import './RoomSidebar.css'
 import { getFullMediaUrl } from '../config'
@@ -17,6 +18,14 @@ import cryptoService from '../services/crypto'
 import Avatar from './Avatar'
 import Utils from './Utils'
 import fileHelpers from '../utils/fileHelpers'
+
+const TYPE_LABELS = {
+  voice_memo: '🎤 Voice memo',
+  image: '📷 Image',
+  video: '🎥 Video',
+  poll: '📊 Poll',
+  gif: 'GIF'
+}
 
 // Component to decrypt and display media thumbnail
 const DecryptedThumbnail = ({ thumbnailUrl, roomName, messageType }) => {
@@ -113,6 +122,8 @@ function RoomSidebar ({
   hasMoreMessages,
   loadingOlder,
   onLoadMoreMessages,
+  onOpenThread,
+  socket,
   currentRoom,
   allUsers
 }) {
@@ -121,14 +132,65 @@ function RoomSidebar ({
   const [searchResults, setSearchResults] = useState([])
   const [isSearching, setIsSearching] = useState(false)
   const [fileTypeFilter, setFileTypeFilter] = useState('all') // all, pdf, word, excel, text, archive
+  const [starredMessages, setStarredMessages] = useState([])
+  const [starredFailed, setStarredFailed] = useState(false)
+  const [wanted, setWanted] = useState(null) // starred message to show in the chat
   const searchTimeoutRef = useRef(null)
+
+  // From the server, as starred messages can be older than the ones loaded in the chat
+  useEffect(() => {
+    let latest = 0
+    const load = async () => {
+      const request = ++latest
+      try {
+        const { data } = await getStarredMessages(currentRoom)
+        const starred = await cryptoService.decryptGroupMessages(data.messages, true)
+        if (request !== latest) return
+        setStarredMessages(starred.reverse()) // Most recent first
+        setStarredFailed(false)
+      } catch (err) {
+        if (request !== latest) return
+        console.error('Failed to load starred messages:', err)
+        setStarredFailed(true)
+      }
+    }
+    setStarredMessages([])
+    setWanted(null)
+    load()
+    const events = ['message_starred', 'message_edited', 'message_deleted']
+    const reload = data => {
+      if ((data.room.name ?? data.room) === currentRoom) load()
+    }
+    events.forEach(event => socket?.on(event, reload))
+    return () => {
+      latest = -1
+      events.forEach(event => socket?.off(event, reload))
+    }
+  }, [currentRoom, socket])
+
+  // Load older messages until the wanted one is in the chat
+  useEffect(() => {
+    if (!wanted || loadingOlder) return
+    const found = messages.find(msg => msg.id === (wanted.thread_id ?? wanted.id))
+    if (found) {
+      setWanted(null)
+      if (wanted.thread_id) onOpenThread(found)
+      else {
+        Utils.handleMessageClick(found.id)
+        // On phones this panel covers the chat
+        if (window.matchMedia('(max-width: 768px)').matches) onClose()
+      }
+    } else if (hasMoreMessages && messages.length) {
+      onLoadMoreMessages(messages[0].id).then(loaded => { if (!loaded) setWanted(null) })
+    } else setWanted(null)
+  }, [wanted, messages, loadingOlder, hasMoreMessages])
+
   // Extract media, links, and files from messages
-  const { mediaMessages, linkMessages, fileMessages, pinnedMessages } =
+  const { mediaMessages, linkMessages, fileMessages } =
     useMemo(() => {
       const media = []
       const links = []
       const files = []
-      const pinned = []
 
       messages.forEach(msg => {
         // Only process messages that belong to the current room
@@ -159,18 +221,12 @@ function RoomSidebar ({
             })
           }
         }
-
-        // Pinned/starred messages
-        if (msg.is_pinned || msg.is_starred) {
-          pinned.push(msg)
-        }
       })
 
       return {
         mediaMessages: media.reverse(), // Most recent first
         linkMessages: links.reverse(),
-        fileMessages: files.reverse(),
-        pinnedMessages: pinned.reverse()
+        fileMessages: files.reverse()
       }
     }, [messages, currentRoom])
 
@@ -325,6 +381,19 @@ function RoomSidebar ({
             <span className='tab-count' title={String(fileMessages.length)}>{fileMessages.length > 99 ? '99+' : fileMessages.length}</span>
           )}
         </button>
+        <button
+          className={`room-sidebar-tab ${
+            activeTab === 'starred' ? 'active' : ''
+          }`}
+          aria-pressed={activeTab === 'starred'}
+          onClick={() => setActiveTab('starred')}
+        >
+          <Star size={16} />
+          <span>Starred</span>
+          {starredMessages.length > 0 && (
+            <span className='tab-count' title={String(starredMessages.length)}>{starredMessages.length > 99 ? '99+' : starredMessages.length}</span>
+          )}
+        </button>
       </div>
 
       <div className='room-sidebar-content'>
@@ -370,7 +439,7 @@ function RoomSidebar ({
                 <div
                   key={msg.id}
                   className='search-result-item'
-                  onClick={() => Utils.Utils.handleMessageClick(msg.id)}
+                  onClick={() => Utils.handleMessageClick(msg.id)}
                 >
                   <div className='search-result-header'>
                     <Avatar
@@ -609,6 +678,51 @@ function RoomSidebar ({
                       <Download size={16} />
                     </button>
                   </div>
+                ))}
+              </div>
+            )}
+          </div>
+        )}
+
+        {/* Starred Tab */}
+        {activeTab === 'starred' && (
+          <div className='room-sidebar-section'>
+            <h4>
+              <Star size={16} /> Starred by you ({starredMessages.length})
+            </h4>
+            {starredMessages.length === 0 ? (
+              <div className='section-empty'>
+                <Star size={32} />
+                <p>
+                  {starredFailed
+                    ? 'Could not load starred messages'
+                    : 'No starred messages yet. Star one from its menu to save it for later.'}
+                </p>
+              </div>
+            ) : (
+              <div className='search-results'>
+                {starredMessages.map(msg => (
+                  <button
+                    key={msg.id}
+                    className='search-result-item starred-item'
+                    disabled={Boolean(wanted)}
+                    onClick={() => setWanted(msg)}
+                  >
+                    <span className='search-result-header'>
+                      <Avatar
+                        avatarUrl={msg.sender_avatar_url}
+                        username={msg.sender_username}
+                        size='tiny'
+                      />
+                      <span className='search-result-sender'>{msg.sender_username}</span>
+                      <span className='search-result-date'>{formatDate(msg.timestamp)}</span>
+                    </span>
+                    <span className='search-result-content'>
+                      {msg.message_type === 'text'
+                        ? msg.content
+                        : msg.media_filename || TYPE_LABELS[msg.message_type] || 'Message'}
+                    </span>
+                  </button>
                 ))}
               </div>
             )}

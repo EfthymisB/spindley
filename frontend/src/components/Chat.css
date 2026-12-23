@@ -427,6 +427,12 @@
   opacity: 0;
 }
 
+.message-star {
+  flex-shrink: 0;
+  color: var(--accent-primary);
+  fill: currentColor;
+}
+
 .message-container:hover .message-timestamp,
 .message-container:hover .message-id {
   opacity: 1;

@@ -82,7 +82,7 @@
    ========================================================================== */
 .room-sidebar-tabs {
   display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
+  grid-template-columns: repeat(5, minmax(0, 1fr));
   gap: 2px;
   padding: 6px 8px;
   border-bottom: 1px solid var(--border-subtle);
@@ -275,6 +275,12 @@
   background: var(--bg-hover);
   border-color: var(--border-strong);
   transform: translateX(-2px);
+}
+
+.starred-item {
+  width: 100%;
+  font: inherit;
+  text-align: left;
 }
 
 .search-result-header {
