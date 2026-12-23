@@ -125,6 +125,28 @@
   padding: var(--spacing-sm);
 }
 
+.voice-memo-timeline {
+  flex: 1;
+  min-width: 80px;
+  accent-color: var(--accent-primary);
+  cursor: pointer;
+}
+
+.voice-memo-speed {
+  min-width: 44px;
+  padding: 2px var(--spacing-sm);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-full);
+  background: transparent;
+  color: var(--text-primary);
+  font-size: var(--font-size-sm);
+  cursor: pointer;
+}
+
+.voice-memo-speed:hover {
+  background: var(--bg-elevated);
+}
+
 .voice-memo-duration {
   font-size: var(--font-size-base);
 }

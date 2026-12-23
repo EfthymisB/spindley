@@ -673,7 +673,7 @@ try {
   console.log('Photo and video compressed on the device')
   await alice.getByLabel('Message options').click()
   await alice.locator('.voice-memo-button').click()
-  await alice.waitForTimeout(1200)
+  await alice.waitForTimeout(3200)
   await alice.locator('.voice-memo-recording .stop-button').click()
   // A failed upload keeps the recording, and impatient clicks send it once.
   const sendMemo = alice.locator('.send-memo-button')
@@ -695,6 +695,51 @@ try {
   assert.equal(await bob.locator('.voice-memo-message').count(), 1)
   await alice.unroute(memoUpload)
   console.log('Voice memo delivered once')
+  // Bob speeds the memo up and jumps to the middle.
+  const memo = bob.locator('.voice-memo-message').last()
+  const timeline = memo.getByLabel('Voice memo position')
+  const speed = memo.getByLabel('Playback speed')
+  const audio = () => memo.locator('audio').evaluate(a => ({ time: a.currentTime, rate: a.playbackRate, paused: a.paused }))
+  const length = Number(await timeline.getAttribute('max'))
+  assert.ok(length >= 2, 'Memo too short: ' + length)
+  await speed.click()
+  assert.equal(await speed.textContent(), '1.5×')
+  await timeline.fill(String(length / 2))
+  assert.ok(Math.abs((await audio()).time - length / 2) < 0.2)
+  await memo.getByLabel('Play voice memo').click()
+  await bob.waitForFunction(([middle]) => {
+    const a = [...document.querySelectorAll('.voice-memo-message audio')].at(-1)
+    return !a.paused && a.playbackRate === 1.5 && a.currentTime > middle + 0.3
+  }, [length / 2])
+  // It plays to the end and goes back to the start.
+  await bob.waitForFunction(() => {
+    const memo = [...document.querySelectorAll('.voice-memo-message')].at(-1)
+    return memo.querySelector('audio').ended && memo.querySelector('input').value === '0'
+  }, null, { timeout: 5000 })
+  await memo.getByLabel('Play voice memo').waitFor()
+  for (const label of ['2×', '1×']) {
+    await speed.click()
+    assert.equal(await speed.textContent(), label)
+  }
+  // On a phone, dragging along the timeline moves it and does not start a reply.
+  await bob.setViewportSize({ width: 390, height: 844 })
+  const fingers = await bob.context().newCDPSession(bob)
+  await fingers.send('Emulation.setTouchEmulationEnabled', { enabled: true })
+  await timeline.scrollIntoViewIfNeeded()
+  const track = await timeline.boundingBox()
+  const y = track.y + track.height / 2
+  await fingers.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: track.x + 2, y }] })
+  for (let i = 1; i <= 10; i++) {
+    await fingers.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x: track.x + 2 + (track.width - 4) * i / 10, y }] })
+  }
+  await fingers.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] })
+  await bob.waitForTimeout(250)
+  assert.ok((await audio()).time > length * 0.8, 'Timeline did not follow the finger')
+  assert.equal(await bob.locator('.reply-preview').count(), 0, 'Dragging the timeline started a reply')
+  await fingers.send('Emulation.setTouchEmulationEnabled', { enabled: false })
+  await fingers.detach()
+  await bob.setViewportSize({ width: 1440, height: 960 })
+  console.log('Voice memo sped up and moved through')
   // Alice joins by voice and Bob by video, both on phones.
   for (const [page, button] of [[alice, '.audio-call-btn'], [bob, '.video-call-btn']]) {
     await page.setViewportSize({ width: 390, height: 844 })

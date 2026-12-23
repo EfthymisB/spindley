@@ -1,4 +1,33 @@
 roadmap:
+  - date: "Dec 23 2026"
+    items:
+      - feature: "**Voice memo speed.** Tap 1× to play at 1.5× or 2×."
+        completed: true
+        time: "16:05"
+      - feature: "**Voice memo timeline.** Drag it to jump to any point of the memo."
+        completed: true
+        time: "16:05"
+  - date: "Dec 22 2026"
+    items:
+      - feature: "**Compress photos and videos** before sending, on by default. Compressed files show a badge."
+        completed: true
+        time: "18:11"
+      - feature: "**Code snippets** scroll sideways, can wrap lines and are highlighted."
+        completed: true
+        time: "18:10"
+      - feature: "**Development setup** for Linux and cloud sessions."
+        completed: true
+        time: "18:10"
+    bugfixes:
+      - bug: "**Sending and uploading** in the same room at once no longer get stuck."
+        fixed: true
+        time: "18:11"
+      - bug: "**Voice memos** are sent once, even when Send is tapped again during the upload. A failed upload keeps the recording."
+        fixed: true
+        time: "18:10"
+      - bug: "**Search icon** in the sidebar stays visible while typing."
+        fixed: true
+        time: "18:10"
   - date: "Dec 20 2026"
     items:
       - feature: "**Tag everyone with @all**, or everyone who is online with **@here**. Both are in the list when you type @ in a room."
