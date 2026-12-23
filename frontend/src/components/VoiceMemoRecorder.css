@@ -35,7 +35,6 @@
   background: var(--error) !important;
 }
 
-
 .voice-memo-play-button:hover {
   background: transparent;
 }
@@ -134,8 +133,8 @@
 
 .voice-memo-speed {
   flex: none;
-  width: 40px;
-  height: 40px;
+  width: 34px;
+  height: 34px;
   padding: 0;
   border: 2px solid var(--accent-primary);
   border-radius: 50%;
