@@ -254,7 +254,7 @@
   gap: 2px;
   padding: 2px;
   background: rgba(0, 0, 0, 0.6);
-  border-radius: var(--radius-full);
+  border-radius: var(--radius-round);
   z-index: 2;
 }
 

@@ -223,6 +223,16 @@ class MessageReaction(Base):
     )
 
 
+class MessageStar(Base):
+    """Messages a person saved for later. Only they can see them."""
+
+    __tablename__ = "message_stars"
+    message_id = Column(
+        Integer, ForeignKey("messages.id", ondelete="CASCADE"), primary_key=True
+    )
+    user_id = Column(Integer, ForeignKey("users.id"), primary_key=True, index=True)
+
+
 class Attachment(Base):
     __tablename__ = "attachments"
     url = Column(String(255), primary_key=True)

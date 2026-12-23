@@ -330,6 +330,15 @@
   margin-bottom: var(--spacing-md);
 }
 
+/* A gold edge facing the middle of the chat. A shadow, so nothing moves when it appears */
+.message.starred {
+  box-shadow: inset -4px 0 0 var(--warning);
+}
+
+.message.starred.own-message {
+  box-shadow: inset 4px 0 0 var(--warning);
+}
+
 .message-container:hover {
   background: var(--bg-sidebar);
 }

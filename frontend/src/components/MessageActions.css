@@ -21,6 +21,7 @@
 }
 
 .message-actions-toggle,
+.message-star-toggle,
 .message-reaction-toggle {
   background: transparent;
   border: none;
@@ -34,9 +35,18 @@
 }
 
 .message-actions-toggle:hover,
+.message-star-toggle:hover,
 .message-reaction-toggle:hover {
   color: var(--text-primary);
   background: none;
+}
+
+.message-star-toggle.starred {
+  color: var(--warning);
+}
+
+.message-star-toggle.starred svg {
+  fill: currentColor;
 }
 
 .message-actions-menu,

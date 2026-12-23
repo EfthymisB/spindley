@@ -795,7 +795,9 @@ function Chat ({ username, userId, onLogout }) {
           // Mark as read if we're viewing this room and it's focused
           if (data.sender_id !== userId && document.hasFocus()) {
             setTimeout(() => {
-              markMessagesAsRead([data.id])
+              markMessagesAsRead([data.id]).catch(err =>
+                console.error('Failed to mark as read:', err)
+              )
             }, 1000) // Mark as read after 1 second
           } else {
             // Just mark room as read (updates unread count)
@@ -922,6 +924,12 @@ function Chat ({ username, userId, onLogout }) {
       })
     }
 
+    const handleStarred = data => {
+      setMessages(prev => prev.map(msg =>
+        msg.id === data.message_id ? { ...msg, is_starred: data.starred } : msg
+      ))
+    }
+
     // const handlePollVoteUpdate = data => {
     //   console.debug('📊 Poll vote update received')
     //   setMessages(prev => {
@@ -944,12 +952,14 @@ function Chat ({ username, userId, onLogout }) {
 
     socket.on('reaction_added', handleReactionAdded)
     socket.on('reaction_removed', handleReactionRemoved)
+    socket.on('message_starred', handleStarred)
     // socket.on('poll_vote_update', handlePollVoteUpdate)
 
     return () => {
       console.log('Removing reaction and poll listeners')
       socket.off('reaction_added', handleReactionAdded)
       socket.off('reaction_removed', handleReactionRemoved)
+      socket.off('message_starred', handleStarred)
       // socket.off('poll_vote_update', handlePollVoteUpdate)
     }
   }, [socket])
@@ -980,7 +990,9 @@ function Chat ({ username, userId, onLogout }) {
         // Add to in-progress set
         unreadMessages.forEach(id => markingInProgressRef.current.add(id))
 
-        markMessagesAsRead(unreadMessages).finally(() => {
+        markMessagesAsRead(unreadMessages).catch(err =>
+          console.error('Failed to mark as read:', err)
+        ).finally(() => {
           // Remove from in-progress after API call completes
           setTimeout(() => {
             unreadMessages.forEach(id =>
@@ -1254,6 +1266,7 @@ function Chat ({ username, userId, onLogout }) {
                   content: '[This message was deleted]',
                   message: '[This message was deleted]',
                   message_type: 'deleted',
+                  is_starred: false,
                   voice_memo_url: null,
                   voice_memo_duration: null,
                   media_url: null,
@@ -1496,7 +1509,9 @@ function Chat ({ username, userId, onLogout }) {
           )
 
           unreadMessages.forEach(id => markingInProgressRef.current.add(id))
-          markMessagesAsRead(unreadMessages).finally(() => {
+          markMessagesAsRead(unreadMessages).catch(err =>
+            console.error('Failed to mark as read:', err)
+          ).finally(() => {
             setTimeout(() => {
               unreadMessages.forEach(id =>
                 markingInProgressRef.current.delete(id)
@@ -2124,6 +2139,8 @@ function Chat ({ username, userId, onLogout }) {
           hasMoreMessages={hasMoreMessages}
           loadingOlder={loadingOlder}
           onLoadMoreMessages={loadMessages}
+          onOpenThread={handleOpenThread}
+          socket={socket}
           currentRoom={currentRoom}
           allUsers={allUsers}
         />

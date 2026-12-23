@@ -1,6 +1,9 @@
 roadmap:
   - date: "Dec 23 2026"
     items:
+      - feature: "**Star messages** to save them for later. Only you see your stars. Find them under Starred in the room info."
+        completed: true
+        time: "20:43"
       - feature: "**Spindley has its own logo:** a spindle that is also an S. It is in the app, the browser tab and the home screen icon."
         completed: true
         time: "20:17"
@@ -32,6 +35,9 @@ roadmap:
         completed: true
         time: "16:05"
     bugfixes:
+      - bug: "**Zoom buttons** on a shared screen have an evenly rounded background."
+        fixed: true
+        time: "22:12"
       - bug: "**Share screen** from the minimized call window too."
         fixed: true
         time: "19:37"

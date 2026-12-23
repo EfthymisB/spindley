@@ -68,7 +68,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
 from database import init_db, get_session, async_session_maker
-from models import Attachment, LoginSession, LoginChallenge, User, Message, MessageReceipt, Room, RoomMember, MessageReaction
+from models import Attachment, LoginSession, LoginChallenge, User, Message, MessageReceipt, Room, RoomMember, MessageReaction, MessageStar
 from auth import (
     decode_session, session_cookie, SESSION_COOKIE, SECURE_COOKIE,
     get_password_hash,
@@ -361,6 +361,12 @@ async def emit_room(room_name, event, payload, skip_sid=None):
             .where(Room.name == room_name)
         ))
     await emit_users(ids, event, payload, skip_sid)
+
+
+async def starred_ids(session, user_id, messages):
+    return set(await session.scalars(select(MessageStar.message_id).where(
+        MessageStar.user_id == user_id, MessageStar.message_id.in_([msg.id for msg in messages])
+    )))
 
 
 # helper functions
@@ -2499,6 +2505,7 @@ async def get_messages(
     room: str = "general",
     limit: int = 25,
     before: int = None,
+    starred: bool = False,
     current_user: User = Depends(get_current_user),
     session: AsyncSession = Depends(get_session),
 ):
@@ -2525,9 +2532,14 @@ async def get_messages(
 
     if before:
         query = query.where(Message.id < before)
+    if starred:
+        query = query.join(MessageStar, and_(
+            MessageStar.message_id == Message.id, MessageStar.user_id == current_user.id
+        ))
 
     result = await session.execute(query)
     messages = result.scalars().all()
+    stars = await starred_ids(session, current_user.id, messages)
 
     last_read_result = await session.execute(
         select(RoomMember.last_read_message_id)
@@ -2624,6 +2636,7 @@ async def get_messages(
                     [r for r in msg.receipts if r.status == "delivered"]
                 ),
                 "reactions": group_message_reactions(msg.reactions or []),
+                "is_starred": msg.id in stars,
                 "poll_data": msg.poll_data if msg.message_type == "poll" else None,
             }
             for msg in reversed(messages)
@@ -2882,6 +2895,41 @@ async def add_reaction(
     )
 
     return {"action": "added", "reaction_type": reaction_type}
+
+
+@api.put("/messages/{message_id}/star")
+@api.delete("/messages/{message_id}/star")
+@handle_errors
+async def star_message(
+    request: Request,
+    message_id: int,
+    current_user: User = Depends(get_current_user),
+    session: AsyncSession = Depends(get_session),
+):
+    """Save a message for later, or stop saving it"""
+    # Locked, so that a message being deleted cannot be starred
+    msg = await session.get(Message, message_id, with_for_update={"read": True})
+    if not msg:
+        raise FileNotFoundError(f"Message '{message_id}' not found")
+    await require_member(session, msg.room, current_user.id)
+
+    starred = request.method == "PUT"
+    if starred:
+        if msg.message_type == "deleted" or msg.message_type.startswith("system"):
+            raise ValueError("This message cannot be starred")
+        await session.execute(insert(MessageStar).values(
+            message_id=message_id, user_id=current_user.id
+        ).on_conflict_do_nothing())
+    else:
+        await session.execute(delete(MessageStar).where(
+            MessageStar.message_id == message_id, MessageStar.user_id == current_user.id
+        ))
+    await session.commit()
+
+    # Stars are private: only this person's own devices hear about them
+    await emit_users({current_user.id}, "message_starred",
+                     {"message_id": message_id, "room": msg.room, "starred": starred})
+    return {"starred": starred}
 
 
 @api.get("/messages/{message_id}/reactions")
@@ -3549,6 +3597,7 @@ async def delete_message(
         message.message_type = "deleted"
         message.edited_at = datetime.now(timezone.utc)
         message.is_edited = False  # Not "edited", it's "deleted"
+        await session.execute(delete(MessageStar).where(MessageStar.message_id == message_id))
 
         urls = [url for url in (message.voice_memo_url, message.media_url,
                                 message.media_thumbnail_url) if url]
@@ -3733,6 +3782,7 @@ async def get_thread_messages(
 
     result = await session.execute(query)
     thread_messages = result.scalars().all()
+    stars = await starred_ids(session, current_user.id, thread_messages)
 
     # Format messages
     formatted_messages = [
@@ -3785,6 +3835,7 @@ async def get_thread_messages(
             "media_compressed": msg.media_compressed,
             "edited_at": msg.edited_at.isoformat() if msg.edited_at else None,
             "is_edited": msg.is_edited,
+            "is_starred": msg.id in stars,
             "poll_data": msg.poll_data if msg.message_type == "poll" else None,
         }
         for msg in thread_messages

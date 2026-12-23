@@ -54,6 +54,13 @@ export const getMessages = (
   return api.get(url, { signal, timeout: 20000 })
 }
 
+// shortcut: shows the newest 100 starred messages of a room, add paging if anyone saves more
+export const getStarredMessages = room =>
+  api.get('/messages', { params: { room, starred: true, limit: 100 } })
+
+export const starMessage = (messageId, starred) =>
+  starred ? api.put(`/messages/${messageId}/star`) : api.delete(`/messages/${messageId}/star`)
+
 export const editMessage = (messageId, newContent, keyVersion) => {
   return api.put(`/messages/${messageId}`, {
     new_content: newContent,
