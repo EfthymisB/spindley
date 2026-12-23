@@ -855,6 +855,35 @@ try {
   await playing('tab')
   await bob.setViewportSize({ width: 390, height: 844 })
   console.log('Minimized call shown in its own window')
+  // Bob shares his screen. Everyone sees it large and whole, and his camera comes back after.
+  for (const page of [alice, bob]) await page.setViewportSize({ width: 1280, height: 800 })
+  const sentVideo = () => bob.evaluate(() =>
+    window.connections.at(-1).getSenders().find(sender => sender.track?.kind === 'video').track.label)
+  const camera = await sentVideo()
+  const shared = alice.locator('.video-grid.presenting .video-container.remote.presenter video')
+  for (const stop of ['browser', 'button']) {
+    await bob.getByTitle('Share screen').click()
+    await shared.waitFor()
+    assert.match(await sentVideo(), /^screen/)
+    await alice.waitForFunction(() => document.querySelector('.video-container.presenter video').videoWidth === 1280)
+    assert.equal(await shared.evaluate(video => getComputedStyle(video).objectFit), 'contain')
+    const big = await alice.locator('.video-container.presenter').boundingBox()
+    const small = await alice.locator('.video-container.local').boundingBox()
+    assert.ok(big.width > small.width * 3 && big.height > small.height * 2, 'The shared screen is not large')
+    await bob.locator('.video-container.local.presenter').waitFor()
+    assert.ok(await bob.getByTitle('Stop video').isDisabled())
+    if (stop === 'browser') {
+      await bob.evaluate(() => window.connections.at(-1).getSenders()
+        .find(sender => sender.track?.label.startsWith('screen')).track.dispatchEvent(new Event('ended')))
+    } else {
+      await bob.getByTitle('Stop sharing').click()
+    }
+    await alice.locator('.video-grid.presenting').waitFor({ state: 'detached' })
+    assert.equal(await sentVideo(), camera)
+    assert.ok(!(await bob.getByTitle('Stop video').isDisabled()))
+  }
+  for (const page of [alice, bob]) await page.setViewportSize({ width: 390, height: 844 })
+  console.log('Screen shared large and camera back after')
   // The call goes on while Alice visits the home screen and comes back.
   const callState = () => alice.evaluate(() => ({
     connections: window.connections.length,
