@@ -32,6 +32,9 @@ roadmap:
         completed: true
         time: "16:05"
     bugfixes:
+      - bug: "**Zoom buttons** on a shared screen have an evenly rounded background."
+        fixed: true
+        time: "22:12"
       - bug: "**Share screen** from the minimized call window too."
         fixed: true
         time: "19:37"
