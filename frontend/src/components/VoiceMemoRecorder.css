@@ -133,18 +133,26 @@
 }
 
 .voice-memo-speed {
-  min-width: 44px;
-  padding: 2px var(--spacing-sm);
-  border: 1px solid var(--border-strong);
-  border-radius: var(--radius-full);
+  flex: none;
+  width: 40px;
+  height: 40px;
+  padding: 0;
+  border: 2px solid var(--accent-primary);
+  border-radius: 50%;
   background: transparent;
-  color: var(--text-primary);
-  font-size: var(--font-size-sm);
+  color: var(--accent-primary);
+  font-size: var(--font-size-xs);
+  font-weight: var(--font-weight-bold);
   cursor: pointer;
 }
 
 .voice-memo-speed:hover {
-  background: var(--bg-elevated);
+  background: var(--accent-muted);
+}
+
+/* Stands out from your own message colour */
+.voice-memo-message.own-message {
+  background: var(--bg-surface);
 }
 
 .voice-memo-duration {
