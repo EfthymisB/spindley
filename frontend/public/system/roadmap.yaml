@@ -1,6 +1,9 @@
 roadmap:
   - date: "Dec 23 2026"
     items:
+      - feature: "**Minimized room calls get their own window** that stays on top of other apps and can be moved anywhere on the screen. In Chrome and Edge on a computer; other browsers keep it in the tab."
+        completed: true
+        time: "17:58"
       - feature: "**Link previews.** Links show the page's title, description and picture, for example YouTube videos. Your server fetches them, so the people in the chat never contact the site."
         completed: true
         time: "16:33"
