@@ -1,6 +1,9 @@
 roadmap:
   - date: "Dec 24 2026"
     items:
+      - feature: "**Chat backgrounds.** Pick one of 8 patterns in the settings of each room. Only you see your choice, on all your devices."
+        completed: true
+        time: "02:17"
       - feature: "**Direct chats and group rooms are easy to tell apart.** The Rooms tab lists them separately, direct chats first. Groups have square pictures and show how many members they have."
         completed: true
         time: "00:39"

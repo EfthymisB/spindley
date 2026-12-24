@@ -7,6 +7,7 @@ import {
   Crown,
   Camera,
   Clock,
+  Image,
   Edit2,
   Check,
   LogOut,
@@ -26,16 +27,19 @@ import {
   updateRoomSettings,
   uploadRoomAvatar,
   leaveRoom,
-  deleteRoom
+  deleteRoom,
+  setRoomBackground
 } from '../services/api'
 import Avatar from './Avatar'
 import Utils from './Utils'
 import StatusDot from './StatusDot'
 import { useName } from '../utils/people'
+import { BACKGROUNDS, backgroundImage } from '../utils/backgrounds'
 import './RoomSettings.css'
 
 function RoomSettings ({
   roomData,
+  background,
   allUsers,
   setToast,
   onClose,
@@ -144,6 +148,17 @@ function RoomSettings ({
         message: err.response?.data?.detail || 'Failed to update interval',
         type: 'error'
       })
+    }
+  }
+
+  const handleBackground = async chosen => {
+    onRoomUpdate(roomData.name, { background: chosen })
+    try {
+      await setRoomBackground(roomData.name, chosen)
+    } catch (err) {
+      console.error('Failed to save background:', err)
+      onRoomUpdate(roomData.name, { background })
+      setToast({ message: 'Could not save the background. Please try again.', type: 'error' })
     }
   }
 
@@ -447,6 +462,20 @@ function RoomSettings ({
                   </div>
                 </div>
               )}
+
+              <fieldset className='settings-section background-section'>
+                <legend><Image size={20} /> Chat background</legend>
+                <p className='settings-description'>Only you see this, on all your devices</p>
+                <div className='background-options'>
+                  {BACKGROUNDS.map(({ id, name }) => (
+                    <label key={name}>
+                      <input type='radio' name='background' checked={background === id} onChange={() => handleBackground(id)} />
+                      <span className='background-tile' style={{ backgroundImage: backgroundImage(id) }} />
+                      {name}
+                    </label>
+                  ))}
+                </div>
+              </fieldset>
 
               {/* Slow mode Settings */}
               {isOwner && !settingsReady && roomData.room_type !== 'dm' && settingsFailed && (
