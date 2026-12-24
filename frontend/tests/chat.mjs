@@ -1229,6 +1229,15 @@ try {
   await hears(alice, 'true,false,default')
   await plug(true)
   await hears(alice, 'true,false,Fake Audio Output 2')
+  // The system switching to another device moves the sound without a trace, so the picked output is set anew.
+  await alice.evaluate(() => {
+    const sound = document.querySelector('.call-sound')
+    window.sinks = []
+    sound.setSinkId = id => { window.sinks.push(id); return HTMLMediaElement.prototype.setSinkId.call(sound, id) }
+  })
+  await plug(true)
+  await alice.waitForFunction(() => window.sinks.length === 2 && window.sinks[0] === '' && window.sinks[1])
+  await hears(alice, 'true,false,Fake Audio Output 2')
   await alice.getByTitle('Choose microphone').click()
   console.log('Bob silenced for Alice only, and sound output switched')
   // Hanging up with a menu open leaves nothing behind.

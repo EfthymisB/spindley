@@ -42,24 +42,34 @@ export const replaceDevice = async (oldTrack, deviceId, quality, oldQuality) => 
 const canPickOutput =
   'setSinkId' in HTMLMediaElement.prototype && !navigator.vendor.startsWith('Apple')
 
+// Without the entries that follow the system's setting, although they carry the name of a device
 export const getOutputs = devices =>
   canPickOutput
-    ? devices.filter(d => d.kind === 'audiooutput' && d.deviceId && d.deviceId !== 'default')
+    ? devices.filter(d => d.kind === 'audiooutput' && !['', 'default', 'communications'].includes(d.deviceId))
     : []
 
 // Plays an element on the picked output, or on the default one while that is unplugged
 export const useOutput = (elementRef, outputId, stream) => {
   useEffect(() => {
     if (!canPickOutput || !elementRef.current) return
+    let active = true
     const apply = async () => {
       const outputs = getOutputs(await navigator.mediaDevices.enumerateDevices())
       const id = outputs.some(d => d.deviceId === outputId) ? outputId : ''
-      await elementRef.current?.setSinkId(id)
+      const element = elementRef.current
+      if (!active || !element) return
+      // When the system switches to another device, Chromium can move the sound there and still report
+      // the picked one. Setting the same one again does nothing, so leave it first.
+      if (id && element.sinkId === id) await element.setSinkId('')
+      if (active) await element.setSinkId(id)
     }
     const update = () =>
       apply().catch(err => console.error('Failed to switch sound output:', err))
     update()
     navigator.mediaDevices.addEventListener('devicechange', update)
-    return () => navigator.mediaDevices.removeEventListener('devicechange', update)
+    return () => {
+      active = false
+      navigator.mediaDevices.removeEventListener('devicechange', update)
+    }
   }, [outputId, stream])
 }
