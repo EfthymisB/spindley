@@ -37,6 +37,8 @@ class HttpSecurity:
             limit = self.file_limit + 3 * MIB  # thumbnail and multipart framing
         elif path == "/api/upload-avatar" or path.endswith("/avatar"):
             limit = 3 * MIB
+        elif path == "/api/feedback":
+            limit = 16 * MIB  # three pictures
         received = 0
 
         async def limited_receive():

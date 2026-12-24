@@ -3,6 +3,7 @@ import { ChevronLeft, ChevronRight, Download, LoaderCircle, X } from 'lucide-rea
 import { getFullMediaUrl } from '../config'
 import { downloadFile, useDecryptedFile } from '../utils/decryptedFile'
 import fileHelpers from '../utils/fileHelpers'
+import { useName } from '../utils/people'
 import './ImageViewer.css'
 
 // The slide before the first image while the chat has older messages. Reaching it loads them.
@@ -25,6 +26,7 @@ function Slide ({ message }) {
 function ImageViewer ({ messages, openedId, onClose, hasOlder = false, loadingOlder = false, onLoadOlder }) {
   const [currentId, setCurrentId] = useState(openedId)
   const viewerRef = useRef(null)
+  const name = useName()
   const trackRef = useRef(null)
   const settleTimer = useRef(null)
   const shown = useRef({})
@@ -165,7 +167,7 @@ function ImageViewer ({ messages, openedId, onClose, hasOlder = false, loadingOl
 
       {current && (
         <div className='image-viewer-info'>
-          <div>{[current.sender_username, current.media_filename].filter(Boolean).join(' • ')}</div>
+          <div>{[name(current.sender_username), current.media_filename].filter(Boolean).join(' • ')}</div>
           <div>
             {[
               new Date(current.timestamp).toLocaleString(),

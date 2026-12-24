@@ -27,7 +27,7 @@ function App () {
 
   const handleLogout = (scope = 'local') => {
     if (user && scope !== 'local') {
-      const url = getApiUrl() + '/logout' + (scope === 'all' ? '?all_devices=true' : '')
+      const url = getApiUrl() + '/logout'
       setChecking(true)
       fetch(url, {
         method: 'POST', keepalive: true,

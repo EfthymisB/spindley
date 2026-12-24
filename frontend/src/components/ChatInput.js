@@ -26,6 +26,7 @@ import {
   uploadVoiceMemo
 } from '../services/api'
 import compressMedia from '../utils/compressMedia'
+import { useName } from '../utils/people'
 import generateThumbnailAndGetMetadata from '../utils/imageUtils'
 
 const ChatInput = React.memo(
@@ -53,6 +54,7 @@ const ChatInput = React.memo(
       () => allUsers.filter(user => members.some(member => member.id === user.id)),
       [allUsers, members]
     )
+    const name = useName()
     // Input state
     const [inputMessage, setInputMessage] = useState('')
     const [replyingTo, setReplyingTo] = useState(null)
@@ -611,7 +613,7 @@ const ChatInput = React.memo(
             <div className='reply-preview-content'>
               <div className='reply-preview-header'>
                 <Reply size={18} style={{ transform: 'scaleX(-1)' }} />
-                <em>Replying to {replyingTo.sender_username}</em>
+                <em>Replying to {name(replyingTo.sender_username)}</em>
               </div>
               <div className='reply-preview-text'>
                 {replyingTo.message_type === 'voice_memo'

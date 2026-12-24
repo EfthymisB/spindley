@@ -1,5 +1,5 @@
 import { chromium } from 'playwright-core'
-import { randomUUID } from 'node:crypto'
+import { createHmac, randomUUID } from 'node:crypto'
 import assert from 'node:assert/strict'
 
 const origin = process.argv[2]
@@ -76,6 +76,17 @@ async function register (name) {
   return { page, words }
 }
 
+// The code an authenticator app shows
+async function totp (secret) {
+  const bits = [...secret].map(c => 'ABCDEFGHIJKLMNOPQRSTUVWXYZ234567'.indexOf(c).toString(2).padStart(5, '0')).join('')
+  const key = Buffer.from(bits.match(/.{8}/g).map(byte => parseInt(byte, 2)))
+  const counter = Buffer.alloc(8)
+  counter.writeBigUInt64BE(BigInt(Math.floor(Date.now() / 30000)))
+  const hash = createHmac('sha1', key).update(counter).digest()
+  const start = hash.at(-1) & 15
+  return String((hash.readUInt32BE(start) & 0x7fffffff) % 1000000).padStart(6, '0')
+}
+
 async function enter (page) {
   await page.locator('.room-item').filter({ hasText: 'family' }).click()
   await page.locator('textarea:visible').first().waitFor()
@@ -99,6 +110,7 @@ try {
   await alice.locator('.roadmap-close').click()
   console.log('App Roadmap displayed newest first')
   const { page: bob } = await register('bob')
+  await bob.getByRole('button', { name: 'You', exact: true }).click()
   await bob.getByTitle('Backup encryption keys').click()
   await bob.getByRole('button', { name: 'Recovery phrase' }).click()
   await bob.getByText('Generate new phrase').click()
@@ -111,6 +123,7 @@ try {
   await bob.getByText('Replace recovery phrase').click()
   await bob.getByText(/Recovery phrase updated/).waitFor()
   await bob.locator('.key-backup-modal .modal-close').click()
+  await bob.locator('.sidebar-tabs').getByText('Rooms').click()
   console.log('Recovery phrase replaced')
   await alice.evaluate(() => localStorage.setItem('chat.peer.1.2', 'OLD TEST FINGERPRINT'))
   let warned = false
@@ -1349,12 +1362,145 @@ try {
   assert.equal(errors.length, 0, errors.join())
   await carol.context().close()
   console.log('Room works before a member sets up encryption, and includes them after')
-  device.once('dialog', dialog => dialog.accept())
-  await device.getByTitle('Sign out on all devices').click()
+
+  // Bob changes his profile on one device. Alice and his other device follow.
+  const openTab = (page, name) => page.getByRole('button', { name, exact: true }).click()
+  await alice.setViewportSize({ width: 1440, height: 960 })
+  await device.setViewportSize({ width: 1440, height: 960 })
+  await openTab(device, 'You')
+  await openTab(alice, 'People')
+  await alice.getByLabel('Search people').fill('')
+  const tab = device.locator('.user-tab')
+  await tab.getByLabel('Display name').fill('alice')
+  await tab.getByRole('button', { name: 'Save' }).click()
+  await device.getByText('Someone else uses this name').waitFor()
+  await tab.getByLabel('Display name').fill('Bobby Tables')
+  await tab.getByRole('button', { name: 'Save' }).click()
+  await alice.locator('.person-name').getByText('Bobby Tables').waitFor()
+  await tab.getByLabel('Status').selectOption('dnd')
+  await alice.locator('.user-item .person-status').getByText('Do not disturb').waitFor()
+  await alice.locator('.user-item .status-dot.dnd').waitFor()
+  assert.equal(await tab.locator('.status-dot.dnd').count(), 1)
+  // Also in their chat
+  await alice.locator('.person-name').getByText('Bobby Tables').click()
+  await alice.locator('.chat-header .room-name').getByText('Bobby Tables').waitFor()
+  await alice.getByPlaceholder('Message Bobby Tables...').waitFor()
+  await alice.locator('.chat-header .person-status').getByText('Do not disturb').waitFor()
+  await openTab(device, 'Rooms')
+  await device.locator('.room-item .room-name').getByText('alice', { exact: true }).click()
+  await device.locator('.chat-header .room-name').getByText('alice', { exact: true }).waitFor()
+  await device.locator('[data-message-id]').first().waitFor()
+  await device.locator('textarea:visible').first().fill('My new name')
+  await device.keyboard.press('Enter')
+  await alice.locator('.message', { hasText: 'My new name' }).locator('.message-username').getByText('Bobby Tables').waitFor()
+  await openTab(device, 'You')
+  // A call shows without ringing
+  await device.evaluate(() => {
+    window.played = 0
+    const play = HTMLAudioElement.prototype.play
+    HTMLAudioElement.prototype.play = function () { window.played++; return play.call(this) }
+  })
+  await alice.getByTitle('Call Bobby Tables').click()
+  await device.locator('.incoming-call').waitFor()
+  assert.equal(await device.evaluate(() => window.played), 0, 'Do not disturb should not ring')
+  await alice.locator('.active-call').getByText('Calling Bobby Tables').waitFor()
+  await alice.getByTitle('Hang up').click()
+  await device.locator('.incoming-call').waitFor({ state: 'detached' })
+  await tab.getByLabel('Status').selectOption('available')
+  await alice.locator('.user-item .status-dot.available').first().waitFor()
+  await alice.getByTitle('Call Bobby Tables').click()
+  await device.locator('.incoming-call').waitFor()
+  assert.ok(await device.evaluate(() => window.played) > 0, 'Available should ring')
+  await alice.getByTitle('Hang up').click()
+  await device.locator('.incoming-call').waitFor({ state: 'detached' })
+  console.log('Display name and status shown to others, do not disturb silences calls')
+
+  for (const width of [1440, 320, 390]) {
+    await device.setViewportSize({ width, height: 800 })
+    if (width <= 768 && !await device.locator('.sidebar.sidebar-open').count()) {
+      await device.locator('.home-menu, .mobile-menu-btn').first().click()
+      await openTab(device, 'You')
+    }
+    await tab.waitFor()
+    assert.ok(await tab.evaluate(node => node.scrollWidth <= node.clientWidth), 'Horizontal overflow in settings at ' + width)
+  }
+
+  const attached = Buffer.from(await device.evaluate(async () => {
+    const canvas = Object.assign(document.createElement('canvas'), { width: 640, height: 400 })
+    canvas.getContext('2d').fillRect(0, 0, 320, 400)
+    return canvas.toDataURL('image/png').split(',')[1]
+  }), 'base64')
+  await tab.getByRole('button', { name: 'Send feedback' }).click()
+  const form = device.locator('.feedback-dialog')
+  await form.getByLabel('Suggestion').check()
+  await form.getByLabel('Your feedback').fill('Please add a dark theme')
+  await form.locator('input[type=file]').setInputFiles(
+    [1, 2, 3, 4].map(n => ({ name: n + '.png', mimeType: 'image/png', buffer: attached })))
+  await form.getByText('Up to 3 pictures').waitFor()
+  assert.equal(await form.locator('.feedback-pictures img').count(), 3)
+  await form.getByLabel('Remove picture 3').click()
+  assert.ok(await form.evaluate(node => node.scrollWidth <= node.clientWidth), 'Horizontal overflow in feedback')
+  await form.getByRole('button', { name: 'Send', exact: true }).click()
+  await device.getByText('Your feedback was sent').waitFor()
+  await form.waitFor({ state: 'detached' })
+  await device.setViewportSize({ width: 1440, height: 960 })
+  console.log('Feedback sent with pictures')
+
+  await openTab(alice, 'You')
+  await alice.getByRole('button', { name: 'Received feedback' }).click()
+  await alice.locator('.feedback-dialog').getByText('Please add a dark theme').waitFor()
+  await alice.waitForFunction(() => {
+    const images = [...document.querySelectorAll('.feedback-dialog article img')]
+    return images.length === 2 && images.every(image => image.naturalWidth === 640)
+  })
+  await alice.locator('.feedback-dialog').getByLabel('Close').click()
+  assert.equal(await tab.getByRole('button', { name: 'Received feedback' }).count(), 0)
+  console.log('Only the administrator reads feedback')
+
+  // Changing the password ends his other session and keeps this one
+  const changed = randomUUID()
+  await tab.getByText('Change password', { exact: true }).first().click()
+  await tab.getByLabel('Current password').fill(password)
+  await tab.getByLabel('New password', { exact: true }).fill(changed)
+  await tab.getByLabel('Repeat new password').fill(changed)
+  await tab.getByRole('button', { name: 'Change password' }).click()
   await bob.getByPlaceholder('Username').waitFor()
+  await device.getByText('Password changed').waitFor()
+  await bob.getByPlaceholder('Username').fill('bob')
+  await bob.locator('input[type=password]').fill(changed)
+  await bob.locator('form button[type=submit]').click()
+  await bob.locator('.sidebar-tabs').waitFor()
+  console.log('Password changed, other device signed out')
+
+  // Turning on 2FA replaces the session of this device, which stays signed in
+  await tab.getByText('Two-factor authentication').click()
+  await tab.getByRole('button', { name: 'Set up' }).click()
+  const secret = await device.locator('.secret-code').textContent()
+  await device.locator('.next-button').click()
+  await device.locator('.code-input').fill(await totp(secret))
+  await device.locator('.verify-button').click()
+  await bob.getByPlaceholder('Username').waitFor()
+  await device.waitForLoadState()
+  await openTab(device, 'You')
+  await tab.locator('summary em').getByText('On', { exact: true }).waitFor()
+  console.log('2FA turned on in settings')
+
+  await tab.getByRole('button', { name: 'Sign out', exact: true }).click()
   await device.getByPlaceholder('Username').waitFor()
-  assert.equal(errors.length, 0)
-  console.log('All-device sign-out verified')
+  assert.equal(errors.length, 0, errors.join())
+  // Sign out other devices: Alice on a second device
+  const second = await open()
+  await second.getByPlaceholder('Username').fill('alice')
+  await second.locator('input[type=password]').fill(password)
+  await second.locator('form button[type=submit]').click()
+  await second.locator('.recovery-input, textarea').first().waitFor()
+  alice.once('dialog', dialog => dialog.accept())
+  await alice.getByRole('button', { name: 'Sign out other devices' }).click()
+  await alice.getByText('Your other devices are signed out').waitFor()
+  assert.equal(await second.evaluate(() => fetch('/api/users/me').then(r => r.status)), 401)
+  assert.equal(await alice.evaluate(() => fetch('/api/users/me').then(r => r.status)), 200)
+  assert.equal(errors.length, 0, errors.join())
+  console.log('Sign-out of this device and of the others verified')
 } finally {
   await browser.close()
 }

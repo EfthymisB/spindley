@@ -1,0 +1,216 @@
+import { useEffect, useState } from 'react'
+import { createPortal } from 'react-dom'
+import { Bell, BellOff, Inbox, KeyRound, LogOut, MessageSquareWarning, MonitorX, Shield, Smartphone } from 'lucide-react'
+import AvatarUpload from './AvatarUpload'
+import { FeedbackForm, FeedbackInbox } from './Feedback'
+import StatusDot from './StatusDot'
+import TOTPSetup from './TOTPSetup'
+import { changePassword, disableTOTP, getCurrentUser, signOutOtherDevices, updateProfile } from '../services/api'
+import { STATUSES } from '../utils/people'
+import './UserTab.css'
+
+function UserTab ({
+  person, onAvatarUpload, onProfileChange, soundEnabled, onSoundChange, onBackup, onSignOut, setToast
+}) {
+  const [account, setAccount] = useState(null)
+  const [busy, setBusy] = useState(false)
+  const [dialog, setDialog] = useState(null) // 'feedback', 'inbox' or 'totp'
+
+  useEffect(() => {
+    getCurrentUser().then(({ data }) => setAccount(data)).catch(() => {
+      setToast({ message: 'Could not load your account settings.', type: 'error' })
+    })
+  }, [])
+
+  // Returns whether it worked
+  const run = async (action, message) => {
+    setBusy(true)
+    try {
+      await action()
+      if (message) setToast({ message, type: 'success' })
+      return true
+    } catch (err) {
+      const detail = err.response?.data?.detail
+      setToast({ message: typeof detail === 'string' ? detail : 'That did not work. Please try again.', type: 'error' })
+      return false
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  const saveProfile = (change, message) => run(async () => {
+    const { data } = await updateProfile(change)
+    onProfileChange(data)
+  }, message)
+
+  const savePassword = async event => {
+    event.preventDefault()
+    const form = event.currentTarget
+    const { password, otp, newPassword, repeated } = Object.fromEntries(new FormData(form))
+    if (newPassword !== repeated) return setToast({ message: 'The new passwords are not the same.', type: 'warning' })
+    if (await run(
+      () => changePassword(password, otp, newPassword),
+      'Password changed. Your other devices are signed out.'
+    )) {
+      form.reset()
+      form.closest('details').open = false
+    }
+  }
+
+  const turnOffTotp = async event => {
+    event.preventDefault()
+    const { password, otp } = Object.fromEntries(new FormData(event.currentTarget))
+    const replace = event.nativeEvent.submitter?.value === 'replace'
+    if (await run(() => disableTOTP(password, otp), replace ? null : 'Two-factor authentication is off.')) {
+      setAccount(account => ({ ...account, totp_enabled: false }))
+      if (replace) setDialog('totp')
+    }
+  }
+
+  const signOutOthers = () => {
+    if (window.confirm('Sign out on all your other devices?')) {
+      run(signOutOtherDevices, 'Your other devices are signed out.')
+    }
+  }
+
+  const codeField = account?.totp_enabled && (
+    <label>Authenticator code
+      <input name='otp' inputMode='numeric' autoComplete='one-time-code' pattern='[0-9]{6}' maxLength={6} required />
+    </label>
+  )
+  const currentPassword = (
+    <label>Current password
+      <input name='password' type='password' autoComplete='current-password' required />
+    </label>
+  )
+
+  return (
+    <>
+      <div className='tab-content user-tab'>
+        <div className='user-tab-profile'>
+          <div className='user-icon-wrapper'>
+            <AvatarUpload
+              currentAvatarUrl={person.avatar_url}
+              username={person.display_name}
+              onUpload={onAvatarUpload}
+              setToast={setToast}
+            />
+            <StatusDot person={person} />
+          </div>
+          <div>
+            <strong>{person.display_name}</strong>
+            <small>@{person.username}</small>
+            <small>Select the photo to change it</small>
+          </div>
+        </div>
+
+        <section>
+          <form key={person.display_name} onSubmit={event => {
+            event.preventDefault()
+            saveProfile({ display_name: new FormData(event.currentTarget).get('displayName') }, 'Display name saved.')
+          }}>
+            <label>Display name
+              <span className='user-tab-row'>
+                <input name='displayName' defaultValue={person.display_name} placeholder={person.username}
+                  maxLength={50} autoComplete='off' />
+                <button className='settings-button' disabled={busy}>Save</button>
+              </span>
+            </label>
+            <small>You still sign in as {person.username}, and people tag you with @{person.username}.</small>
+          </form>
+        </section>
+
+        <section>
+          <label>Status
+            <select value={person.status} disabled={busy} onChange={event => saveProfile({ status: event.target.value })}>
+              {STATUSES.map(({ id, label }) => <option key={id} value={id}>{label}</option>)}
+            </select>
+          </label>
+          <small>{STATUSES.find(({ id }) => id === person.status)?.hint}</small>
+          <label className='user-tab-check'>
+            <input type='checkbox' checked={soundEnabled} onChange={event => onSoundChange(event.target.checked)} />
+            {soundEnabled ? <Bell size={18} /> : <BellOff size={18} />} Message sounds on this device
+          </label>
+        </section>
+
+        <section>
+          <h3>Security</h3>
+          <details>
+            <summary><KeyRound size={18} /> Change password</summary>
+            <form onSubmit={savePassword}>
+              <input type='hidden' name='username' autoComplete='username' value={person.username} />
+              {currentPassword}
+              <label>New password
+                <input name='newPassword' type='password' autoComplete='new-password' minLength={12} required />
+              </label>
+              <label>Repeat new password
+                <input name='repeated' type='password' autoComplete='new-password' minLength={12} required />
+              </label>
+              {codeField}
+              <button className='settings-button primary' disabled={busy || !account}>Change password</button>
+            </form>
+          </details>
+          <details>
+            <summary>
+              <Smartphone size={18} /> Two-factor authentication
+              {account && <em>{account.totp_enabled ? 'On' : 'Off'}</em>}
+            </summary>
+            {account?.totp_enabled ? (
+              <form onSubmit={turnOffTotp}>
+                {currentPassword}
+                {codeField}
+                <button className='settings-button primary' value='replace' disabled={busy}>Use another authenticator</button>
+                <button className='settings-button danger' value='off' disabled={busy}>Turn off</button>
+              </form>
+            ) : account && (
+              <form onSubmit={event => { event.preventDefault(); setDialog('totp') }}>
+                <small>Ask for a code from your phone when you sign in. This signs out your other devices.</small>
+                <button className='settings-button primary'>Set up</button>
+              </form>
+            )}
+          </details>
+          <button className='settings-button' title='Backup encryption keys' onClick={onBackup}>
+            <Shield size={18} /> Encryption key backup
+          </button>
+        </section>
+
+        <section>
+          <h3>Help improve Spindley</h3>
+          <button className='settings-button' onClick={() => setDialog('feedback')}>
+            <MessageSquareWarning size={18} /> Send feedback
+          </button>
+          {account?.is_admin && (
+            <button className='settings-button' onClick={() => setDialog('inbox')}>
+              <Inbox size={18} /> Received feedback
+            </button>
+          )}
+        </section>
+
+        <section>
+          <button className='settings-button' disabled={busy} onClick={signOutOthers}>
+            <MonitorX size={18} /> Sign out other devices
+          </button>
+          <button className='settings-button danger' onClick={onSignOut}>
+            <LogOut size={18} /> Sign out
+          </button>
+        </section>
+      </div>
+
+      {/* Beside the tab, so they keep their own form styles */}
+      {dialog === 'feedback' && (
+        <FeedbackForm onClose={() => setDialog(null)} onSent={() => {
+          setDialog(null)
+          setToast({ message: 'Thank you! Your feedback was sent.', type: 'success' })
+        }} />
+      )}
+      {dialog === 'inbox' && <FeedbackInbox onClose={() => setDialog(null)} />}
+      {/* Turning it on replaces the session, so the app starts again with the new one */}
+      {dialog === 'totp' && createPortal(
+        <TOTPSetup onCompleted={() => window.location.reload()} onSkip={() => setDialog(null)} />,
+        document.body
+      )}
+    </>
+  )
+}
+
+export default UserTab

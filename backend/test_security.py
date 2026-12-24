@@ -3,6 +3,7 @@ import asyncio
 import base64
 import hashlib
 import hmac
+import io
 import os
 import secrets
 import socket
@@ -70,6 +71,106 @@ async def previews(request, token):
         other.shutdown()
 
 
+async def settings(main, request, register, password, ta, tb):
+    """Profile, password, 2FA and feedback of bob. Alice becomes the administrator."""
+    main.limiter.enabled = False
+    try:
+        async def bob():
+            return next(u for u in await request("GET", "all-users-status", ta) if u["username"] == "bob")
+
+        await request("PUT", "users/me", expected=401, json={"display_name": "x"})
+        with patch.object(main.sio, "emit", new_callable=AsyncMock) as emit:
+            await request("PUT", "users/me", tb, json={"display_name": "  Bobby  B ", "status": "dnd"})
+            assert emit.await_args.args[0] == "users_updated"
+            assert ((await bob())["display_name"], (await bob())["status"]) == ("Bobby B", "dnd")
+            # Nobody can look like somebody else
+            await request("PUT", "users/me", ta, 400, json={"display_name": "BOB"})
+            await request("PUT", "users/me", ta, 400, json={"display_name": "bobby b"})
+            await request("PUT", "users/me", ta, 400, json={"display_name": "\uff22ob"})
+            await request("PUT", "users/me", ta, 400, json={"display_name": "bob\u200b"})
+            await request("PUT", "users/me", ta, 400, json={"display_name": "x" * 51})
+            await request("PUT", "users/me", ta, 422, json={"status": "invisible"})
+            await request("PUT", "users/me", tb, json={"display_name": "Bobby"})
+            await register("BOBBY", 400)
+            await request("PUT", "users/me", tb, json={"display_name": "", "status": "available"})
+            assert (await bob())["display_name"] == "bob"
+
+        async def sign_in(secret, expected=200):
+            return await request("POST", "token", expected=expected, data={"username": "bob", "password": secret})
+
+        # A new password and "other devices" end the other sessions only
+        other = (await sign_in(password))["_cookie"]
+        new = secrets.token_urlsafe(16)
+        await request("POST", "users/me/password", tb, 403, json={"password": "wrong password", "new_password": new})
+        await request("POST", "users/me/password", tb, 400, json={"password": password, "new_password": "short"})
+        await request("GET", "users/me", other)
+        await request("POST", "users/me/password", tb, json={"password": password, "new_password": new})
+        await request("GET", "users/me", other, 401)
+        await request("GET", "users/me", tb)
+        await sign_in(password, 401)
+        other = (await sign_in(new))["_cookie"]
+        await request("POST", "logout?other_devices=true", tb)
+        await request("GET", "users/me", other, 401)
+        await request("GET", "users/me", tb)
+
+        # 2FA can be turned off and moved to another authenticator
+        async def next_code():
+            async with main.async_session_maker() as db:
+                (await db.get(main.LoginChallenge, 2)).last_step -= 1
+                await db.commit()
+        old = (await request("POST", "users/me/totp/setup", tb))["secret"]
+        tb = (await request("POST", "users/me/totp/enable", tb, json={"token": pyotp.TOTP(old).now()}))["_cookie"]
+        await next_code()
+        await request("POST", "users/me/totp/disable", tb, 403, json={"password": new})
+        await request("POST", "users/me/totp/disable", tb, 403, json={"password": "wrong password", "otp": pyotp.TOTP(old).now()})
+        await request("POST", "users/me/password", tb, 403, json={"password": new, "new_password": password})
+        await request("POST", "users/me/totp/disable", tb, json={"password": new, "otp": pyotp.TOTP(old).now()})
+        assert not (await request("GET", "users/me", tb))["totp_enabled"]
+        moved = (await request("POST", "users/me/totp/setup", tb))["secret"]
+        assert moved != old
+        tb = (await request("POST", "users/me/totp/enable", tb, json={"token": pyotp.TOTP(moved).now()}))["_cookie"]
+        await next_code()
+        await request("POST", "users/me/totp/disable", tb, json={"password": new, "otp": pyotp.TOTP(moved).now()})
+        await request("POST", "users/me/password", tb, json={"password": new, "new_password": password})
+
+        # Feedback: the pictures are made anew, and only the administrator reads it
+        from PIL import Image
+        picture = io.BytesIO()
+        exif = Image.Exif()
+        exif[0x010F] = "SecretCamera"
+        Image.new("RGB", (2400, 1200), "red").save(picture, "JPEG", exif=exif)
+        def files(count, content=picture.getvalue()):
+            return [("images", ("a.jpg", content, "image/jpeg"))] * count
+        async def send(kind, text="It broke", expected=200, **kwargs):
+            return await request("POST", "feedback", tb, expected, data={"kind": kind, "text": text}, **kwargs)
+        await send("other", expected=422)
+        await send("bug", text="  ", expected=400)
+        await send("bug", files=files(4), expected=400)
+        await send("bug", files=files(1, b"<svg/>"), expected=400)
+        await send("bug", files=files(3))
+        for _ in range(9):
+            await send("bug")
+        await send("bug", expected=429)
+        await send("feature")
+        await request("GET", "feedback", tb, 403)
+        await request("GET", "feedback/1/images/0", tb, 403)
+        await request("GET", "feedback", ta, 403)
+        async with main.async_session_maker() as db:
+            (await db.get(main.User, 1)).is_admin = True
+            await db.commit()
+        received = await request("GET", "feedback", ta)
+        assert [entry["kind"] for entry in received] == ["feature"] + ["bug"] * 10
+        assert received[-1]["images"] == 3 and received[-1]["username"] == "bob"
+        path = f"/feedback/{received[-1]['id']}/images/"
+        assert (await request("GET", path[1:] + "3", ta, 404))["detail"]
+        async with main.async_session_maker() as db:
+            stored = (await db.get(main.Feedback, received[-1]["id"])).images[2]
+        assert Image.open(io.BytesIO(stored)).size == (1920, 960) and b"SecretCamera" not in stored
+    finally:
+        main.limiter.enabled = True
+    return tb
+
+
 async def exercise():
     import main
     from database import init_db, engine
@@ -127,6 +228,7 @@ async def exercise():
         a, b = await register("alice"), await register("bob")
         ta, tb = a["_cookie"], b["_cookie"]
         await previews(request, ta)
+        tb = await settings(main, request, register, password, ta, tb)
         await request("GET", "ice-servers", expected=401)
         assert await request("GET", "ice-servers", ta) == []
         with patch.dict(os.environ, TURN_SECRET="relay", TURN_URL="turn:relay.invalid:3478"):
@@ -324,8 +426,9 @@ async def exercise():
         await request("GET","users/me",full["_cookie"],401)
         assert not await connect("revoked", full["_cookie"])
         second = await request("POST","token",data={"username":"bob","password":password})
-        await request("POST","logout?all_devices=true",tb)
-        await request("GET","users/me",second["_cookie"],401)
+        await request("POST","logout",tb)
+        await request("GET","users/me",tb,401)
+        await request("GET","users/me",second["_cookie"])
     await engine.dispose()
     print("Security checks passed")
 

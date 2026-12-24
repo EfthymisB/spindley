@@ -5,10 +5,11 @@ from sqlalchemy import (
     DateTime,
     ForeignKey,
     Boolean,
+    LargeBinary,
     Text,
     UniqueConstraint,
 )
-from sqlalchemy.dialects.postgresql import JSONB
+from sqlalchemy.dialects.postgresql import ARRAY, JSONB
 from sqlalchemy.ext.declarative import declarative_base
 from sqlalchemy.ext.mutable import MutableDict
 from sqlalchemy.orm import relationship
@@ -51,6 +52,8 @@ class User(Base):
     __tablename__ = "users"
     id = Column(Integer, primary_key=True, index=True)
     username = Column(String(50), unique=True, nullable=False, index=True)
+    display_name = Column(String(50), nullable=True)  # Shown instead of the username, which never changes
+    status = Column(String(20), nullable=False, default="available", server_default="available")
     email = Column(String(100), unique=True, nullable=False)
     hashed_password = Column(String(255), nullable=False)
     created_at = Column(
@@ -72,6 +75,10 @@ class User(Base):
     # 2FA / TOTP
     totp_secret = Column(Text, nullable=True)  # encrypted by the application
     totp_enabled = Column(Boolean, default=False)
+
+    @property
+    def shown_name(self):
+        return self.display_name or self.username
 
 
 class LoginChallenge(Base):
@@ -231,6 +238,18 @@ class MessageStar(Base):
         Integer, ForeignKey("messages.id", ondelete="CASCADE"), primary_key=True
     )
     user_id = Column(Integer, ForeignKey("users.id"), primary_key=True, index=True)
+
+
+class Feedback(Base):
+    """Bug reports and suggestions for the owner of this server. Not end-to-end encrypted."""
+
+    __tablename__ = "feedback"
+    id = Column(Integer, primary_key=True)
+    user_id = Column(Integer, ForeignKey("users.id"), nullable=False, index=True)
+    kind = Column(String(10), nullable=False)  # bug or feature
+    text = Column(Text, nullable=False)
+    images = Column(ARRAY(LargeBinary), nullable=False)  # JPEG
+    created_at = Column(DateTime(timezone=True), nullable=False, default=lambda: datetime.now(timezone.utc))
 
 
 class Attachment(Base):

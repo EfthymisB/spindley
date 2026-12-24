@@ -14,6 +14,7 @@ import {
 import Avatar from './Avatar'
 import cryptoService from '../services/crypto'
 import Utils from './Utils'
+import { useName } from '../utils/people'
 
 const RoomItem = memo(
   ({
@@ -29,6 +30,7 @@ const RoomItem = memo(
   }) => {
     const [decryptedPreview, setDecryptedPreview] = useState('[Encrypted]')
     const [isDecrypting, setIsDecrypting] = useState(false)
+    const name = useName()
 
     useEffect(() => {
       const decryptPreview = async () => {
@@ -112,7 +114,7 @@ const RoomItem = memo(
                     `${
                       room.last_message.sender_id === userId
                         ? 'You: '
-                        : room.last_message.sender_username + ': '
+                        : name(room.last_message.sender_username) + ': '
                     }`}
                   {room.last_message.type === 'deleted'
                     ? 'Deleted message'

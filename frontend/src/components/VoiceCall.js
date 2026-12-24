@@ -2,6 +2,7 @@ import { getIceServers } from '../services/api'
 import { chosenConstraints, replaceDevice, useOutput } from '../utils/callDevices'
 import { DeviceMenu } from './CallMenu'
 import CallTimer from './CallTimer'
+import { useName } from '../utils/people'
 import React, {
   forwardRef,
   useEffect,
@@ -13,7 +14,11 @@ import Peer from 'simple-peer'
 import { ChevronDown, Phone, PhoneOff, PhoneIncoming, Volume2, VolumeX } from 'lucide-react'
 import './VoiceCall.css'
 
-const VoiceCall = forwardRef(({ socket, username, onPeerChange, output }, ref) => {
+const VoiceCall = forwardRef(({ socket, username, onPeerChange, output, silent }, ref) => {
+  const name = useName()
+  // For the socket handlers, which stay the same during a call
+  const latest = useRef({})
+  latest.current = { name, silent }
   const [inCall, setInCall] = useState(false)
   const [incomingCall, setIncomingCall] = useState(null)
   const [callStatus, setCallStatus] = useState('')
@@ -95,7 +100,7 @@ const VoiceCall = forwardRef(({ socket, username, onPeerChange, output }, ref) =
       console.log('📞 Incoming call from:', data.from_username)
       hasTimedOutRef.current = false
       pendingSignals.current = []
-      playSound(callReceivedRef)
+      if (!latest.current.silent) playSound(callReceivedRef)
       setIncomingCall(data)
 
       callTimeoutRef.current = setTimeout(() => {
@@ -160,7 +165,7 @@ const VoiceCall = forwardRef(({ socket, username, onPeerChange, output }, ref) =
       setIncomingCall(null)
 
       playSound(callDeclinedRef)
-      alert(`${data.username} declined your call`)
+      alert(`${latest.current.name(data.username)} declined your call`)
       cleanup()
     })
 
@@ -180,7 +185,7 @@ const VoiceCall = forwardRef(({ socket, username, onPeerChange, output }, ref) =
       setIncomingCall(null)
 
       playSound(callDeclinedRef)
-      alert(`${data.username} didn't answer`)
+      alert(`${latest.current.name(data.username)} didn't answer`)
       cleanup()
     })
 
@@ -457,7 +462,7 @@ const VoiceCall = forwardRef(({ socket, username, onPeerChange, output }, ref) =
         <div className='incoming-call' role='alert'>
           <PhoneIncoming size={20} className='ringing-icon' />
 
-          <p>{incomingCall.from_username} is calling...</p>
+          <p>{name(incomingCall.from_username)} is calling...</p>
           <div className='call-actions'>
             <button onClick={acceptCall} className='accept-button' title='Answer'>
               <Phone size={16} />
@@ -479,10 +484,10 @@ const VoiceCall = forwardRef(({ socket, username, onPeerChange, output }, ref) =
             }`}
           />
           <p>
-            {callStatus === 'ringing' && `Calling ${peerName}...`}
-            {callStatus === 'connecting' && `Connecting to ${peerName}...`}
+            {callStatus === 'ringing' && `Calling ${name(peerName)}...`}
+            {callStatus === 'connecting' && `Connecting to ${name(peerName)}...`}
             {callStatus === 'connected' && (
-              <><CallTimer since={connectedAt} /> · {peerName}</>
+              <><CallTimer since={connectedAt} /> · {name(peerName)}</>
             )}
           </p>
           {callStatus === 'connected' && (
@@ -490,7 +495,7 @@ const VoiceCall = forwardRef(({ socket, username, onPeerChange, output }, ref) =
               <button
                 onClick={() => setPeerMuted(!peerMuted)}
                 className={`call-option ${peerMuted ? 'disabled' : ''}`}
-                title={peerMuted ? `Unmute ${peerName} for me` : `Mute ${peerName} for me`}
+                title={peerMuted ? `Unmute ${name(peerName)} for me` : `Mute ${name(peerName)} for me`}
               >
                 {peerMuted ? <VolumeX size={18} /> : <Volume2 size={18} />}
               </button>

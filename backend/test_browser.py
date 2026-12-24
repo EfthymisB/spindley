@@ -34,6 +34,11 @@ async def prepare_runtime():
             await admin_db.execute(
                 "INSERT INTO invitations(digest,email,expires) VALUES($1,$2,now()+interval '1 hour')",
                 hashlib.sha256(code.encode()).hexdigest(), name + "@test.invalid")
+        # The first account is the administrator, who reads feedback
+        await admin_db.execute(
+            "CREATE FUNCTION first_admin() RETURNS trigger LANGUAGE plpgsql AS "
+            "$$ BEGIN NEW.is_admin := NEW.username = 'alice'; RETURN NEW; END $$; "
+            "CREATE TRIGGER first_admin BEFORE INSERT ON users FOR EACH ROW EXECUTE FUNCTION first_admin()")
         password = secrets.token_hex(32)
         await admin_db.execute(f"ALTER ROLE chat_runtime PASSWORD '{password}'")
         assert not await admin_db.fetchval(

@@ -4,6 +4,7 @@ import remarkGfm from 'remark-gfm'
 import EmojiConvertor from 'emoji-js'
 import CodeBlock from './CodeBlock'
 import LinkPreview, { firstLink } from './LinkPreview'
+import { useName } from '../utils/people'
 
 const emoji = new EmojiConvertor()
 emoji.replace_mode = 'unified' // output Unicode emojis
@@ -54,6 +55,7 @@ function LinkRenderer (props) {
 
 export function ProcessContent ({ content, currentUser, mentionedUsers = [], taggedRoom, mentionsMe }) {
   const mentions = new Set(mentionedUsers)
+  const displayName = useName()
   const highlight = children => [children].flat().map((child, index) => {
     if (typeof child !== 'string') return child
     return child.split(/((?<![\w.])@\w+)/g).map((part, pos) => {
@@ -61,7 +63,7 @@ export function ProcessContent ({ content, currentUser, mentionedUsers = [], tag
       const isRoomTag = taggedRoom && ROOM_TAG.test(name) && !mentions.has(name)
       if (!part.startsWith('@') || !(mentions.has(name) || isRoomTag)) return part
       const own = isRoomTag ? mentionsMe : name === currentUser
-      return <span key={`${index}-${pos}`} className={own ? 'mention mention-me' : 'mention'}>{part}</span>
+      return <span key={`${index}-${pos}`} className={own ? 'mention mention-me' : 'mention'}>@{isRoomTag ? name : displayName(name)}</span>
     })
   })
   const link = firstLink(content)

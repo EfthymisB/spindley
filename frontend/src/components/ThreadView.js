@@ -12,6 +12,7 @@ import ImageViewer from './ImageViewer'
 import { useStickToBottom } from '../utils/useStickToBottom'
 import cryptoService from '../services/crypto'
 import ProcessContent from './MentionUtils'
+import { useName } from '../utils/people'
 
 function ThreadView ({
   parentMessage,
@@ -27,6 +28,7 @@ function ThreadView ({
   socket,
   onClose
 }) {
+  const name = useName()
   const [threadMessages, setThreadMessages] = useState([])
   const [loading, setLoading] = useState(true)
   const [viewedImageId, setViewedImageId] = useState(null)
@@ -127,7 +129,7 @@ function ThreadView ({
           />
           <div className='thread-parent-info'>
             <span className='thread-parent-username'>
-              {parentMessage.sender_username}
+              {name(parentMessage.sender_username)}
             </span>
             <span className='thread-parent-time'>
               {new Date(parentMessage.timestamp).toLocaleString()}

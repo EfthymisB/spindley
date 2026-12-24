@@ -1,4 +1,24 @@
 roadmap:
+  - date: "Dec 24 2026"
+    items:
+      - feature: "**You tab** next to Rooms and People, with your profile and settings. Your photo, message sounds, key backup and sign-out moved there."
+        completed: true
+        time: "00:11"
+      - feature: "**Display name:** the name others see. You still sign in and get tagged with your username."
+        completed: true
+        time: "00:11"
+      - feature: "**Status:** Away, Focus time or Do not disturb, shown to others. Focus time silences messages. Do not disturb also silences ringing."
+        completed: true
+        time: "00:11"
+      - feature: "**Change your password and two-factor authentication** in the You tab. A new password signs out your other devices."
+        completed: true
+        time: "00:11"
+      - feature: "**Sign out other devices** and stay signed in on this one."
+        completed: true
+        time: "00:11"
+      - feature: "**Send feedback:** report a bug or suggest a feature, with up to 3 pictures. Up to 10 of each per day."
+        completed: true
+        time: "00:11"
   - date: "Dec 23 2026"
     items:
       - feature: "**More screen share qualities:** HD, FHD, QHD and UHD, each at 10 or 30 frames per second. Auto now follows your connection and computer while you share."

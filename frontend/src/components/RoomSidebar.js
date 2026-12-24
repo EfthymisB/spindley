@@ -314,7 +314,7 @@ function RoomSidebar ({
 
   const getSenderName = senderId => {
     const user = allUsers.find(u => u.id === senderId)
-    return user ? user.username : 'Unknown'
+    return user ? user.display_name : 'Unknown'
   }
 
   // Don't render anything if sidebar is closed
@@ -714,7 +714,7 @@ function RoomSidebar ({
                         username={msg.sender_username}
                         size='tiny'
                       />
-                      <span className='search-result-sender'>{msg.sender_username}</span>
+                      <span className='search-result-sender'>{getSenderName(msg.sender_id)}</span>
                       <span className='search-result-date'>{formatDate(msg.timestamp)}</span>
                     </span>
                     <span className='search-result-content'>

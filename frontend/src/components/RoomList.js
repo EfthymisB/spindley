@@ -205,7 +205,7 @@ const RoomList = forwardRef(
       .filter(user => user.id !== userId)
       .sort((a, b) => {
         // sort by online status then username
-        return b.is_online - a.is_online || a.username.localeCompare(b.username)
+        return b.is_online - a.is_online || a.display_name.localeCompare(b.display_name)
       })
 
     return (
@@ -278,7 +278,7 @@ const RoomList = forwardRef(
                         ></div>
                       )}
                     </div>
-                    <span className='member-option-name'>{user.username}</span>
+                    <span className='member-option-name'>{user.display_name}</span>
                     {selectedUsers.includes(user.id) && (
                       <Check size={20} className='included-checkmark' />
                     )}

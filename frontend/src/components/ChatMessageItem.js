@@ -22,6 +22,7 @@ import VoiceMemoPlayer from './VoiceMemoPlayer'
 import MediaDisplay from './MediaDisplay'
 import PollMessage from './PollMessage'
 import Utils from './Utils'
+import { useName } from '../utils/people'
 
 const ChatMessageItem = React.memo(
   ({
@@ -44,6 +45,7 @@ const ChatMessageItem = React.memo(
     currentRoom
   }) => {
     const messageActionsRef = useRef(null)
+    const name = useName()
 
     const handleMouseLeave = () => {
       if (messageActionsRef.current) {
@@ -218,7 +220,7 @@ const ChatMessageItem = React.memo(
                     onClick={() => Utils.handleMessageClick(msg.reply_to.id)}
                   >
                     <div className='message-reply-to-header'>
-                      {msg.reply_to.sender_username}
+                      {name(msg.reply_to.sender_username)}
                     </div>
                     <div className='message-reply-to-content'>
                       {msg.reply_to.message_type === 'voice_memo' ? (
@@ -335,7 +337,7 @@ const ChatMessageItem = React.memo(
                         className='message-username'
                         style={{ color: msg_user_color }}
                       >
-                        {msg.sender_username}
+                        {name(msg.sender_username)}
                       </span>
                     ) : null}
                     <ProcessContent

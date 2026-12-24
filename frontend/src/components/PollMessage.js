@@ -162,7 +162,7 @@ function PollMessage ({ poll, userId, socket, currentRoom, allUsers }) {
                             <div
                               key={i}
                               className='poll-voter-avatar'
-                              title={voter.username}
+                              title={voter.display_name}
                             >
                               <Avatar
                                 avatarUrl={voter.avatar_url}
