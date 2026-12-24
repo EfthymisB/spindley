@@ -1,6 +1,9 @@
 roadmap:
   - date: "Dec 24 2026"
     items:
+      - feature: "**No accidental duplicate rooms:** creating a room for people who already share one offers that room first. You can still create a new one."
+        completed: true
+        time: "00:39"
       - feature: "**You tab** next to Rooms and People, with your profile and settings. Your photo, message sounds, key backup and sign-out moved there."
         completed: true
         time: "00:11"
