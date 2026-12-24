@@ -1,5 +1,16 @@
 @import "./theme.css";
 
+/* The button that starts a recording. The menu it is in sets its size and colours. */
+.voice-memo-button {
+  border: none;
+  cursor: pointer;
+  transition: var(--transition-slow);
+}
+
+.voice-memo-button:disabled {
+  cursor: not-allowed;
+}
+
 /* The message bar while recording and before sending */
 .input-area:has(> .voice-memo-bar:not([hidden])) > :not(.voice-memo-bar) {
   display: none;

@@ -35,6 +35,9 @@ roadmap:
         completed: true
         time: "00:11"
     bugfixes:
+      - bug: "The voice memo button no longer has a white border."
+        fixed: true
+        time: "03:20"
       - bug: "Updates of the app include the chat background pictures."
         fixed: true
         time: "03:00"
