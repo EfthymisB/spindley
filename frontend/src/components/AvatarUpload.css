@@ -96,6 +96,9 @@
   border: 2px solid var(--border-strong);
 }
 
+/* People are round, groups are square */
+:is(img, div).group-avatar { border-radius: 28%; }
+
 .user-avatar-tiny,
 .user-avatar-placeholder-tiny {
   width: 25px;

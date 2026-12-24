@@ -1,6 +1,9 @@
 roadmap:
   - date: "Dec 24 2026"
     items:
+      - feature: "**Direct chats and group rooms are easy to tell apart.** The Rooms tab lists them separately, direct chats first. Groups have square pictures and show how many members they have."
+        completed: true
+        time: "00:39"
       - feature: "**You tab** next to Rooms and People, with your profile and settings. Your photo, message sounds, key backup and sign-out moved there."
         completed: true
         time: "00:11"
@@ -19,6 +22,10 @@ roadmap:
       - feature: "**Send feedback:** report a bug or suggest a feature, with up to 3 pictures. Up to 10 of each per day."
         completed: true
         time: "00:11"
+    bugfixes:
+      - bug: "A new profile photo no longer shows up on other direct chats."
+        fixed: true
+        time: "00:39"
   - date: "Dec 23 2026"
     items:
       - feature: "**More screen share qualities:** HD, FHD, QHD and UHD, each at 10 or 30 frames per second. Auto now follows your connection and computer while you share."

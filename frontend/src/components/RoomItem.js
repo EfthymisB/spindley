@@ -84,6 +84,7 @@ const RoomItem = memo(
                 avatarUrl={room.avatar_url}
                 username={room.display_name || room.name}
                 size='medium'
+                className={room.room_type === 'dm' ? '' : 'group-avatar'}
               />
             </div>
             {room.has_online_members && (

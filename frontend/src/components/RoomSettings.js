@@ -375,7 +375,7 @@ function RoomSettings ({
                   {/* Avatar */}
                   <div className='room-info-header'>
                     <div className='avatar-upload-section'>
-                      <Avatar avatarUrl={roomData.avatar_url} username={roomName} size='medium' />
+                      <Avatar avatarUrl={roomData.avatar_url} username={roomName} size='medium' className='group-avatar' />
                       <button
                         className='upload-avatar-btn'
                         onClick={() => avatarInputRef.current?.click()}
