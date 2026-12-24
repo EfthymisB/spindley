@@ -726,10 +726,9 @@ class CryptoService {
 
     // Set new key as current
     this.groupKeys[roomName] = newKey
-    await this.saveGroupKey(roomName, newKey)
-
-    // IMPORTANT: Persist key history to IndexedDB
+    // The old key first: if the page closes in between, older messages stay readable
     await this.saveGroupKeyHistory(roomName)
+    await this.saveGroupKey(roomName, newKey)
   }
 
   // Auto-save group keys to IndexedDB
