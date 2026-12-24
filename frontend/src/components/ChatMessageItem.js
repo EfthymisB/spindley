@@ -18,7 +18,7 @@ import {
 import Avatar from './Avatar'
 import MessageActions from './MessageActions'
 import ProcessContent from './MentionUtils'
-import VoiceMemoPlayer from './VoiceMemoPlayer'
+import VoiceMemoPlayer, { formatTime } from './VoiceMemoPlayer'
 import MediaDisplay from './MediaDisplay'
 import PollMessage from './PollMessage'
 import Utils from './Utils'
@@ -224,13 +224,7 @@ const ChatMessageItem = React.memo(
                     </div>
                     <div className='message-reply-to-content'>
                       {msg.reply_to.message_type === 'voice_memo' ? (
-                        <VoiceMemoPlayer
-                          voiceMemoUrl={msg.reply_to.voice_memo_url}
-                          duration={msg.reply_to.voice_memo_duration}
-                          isOwnMessage={msg.reply_to.sender_id === userId}
-                          isReply={true}
-                          roomName={msg.room.name}
-                        />
+                        <>🎤 Voice memo · {formatTime(msg.reply_to.voice_memo_duration || 0)}</>
                       ) : ['image', 'video', 'gif'].includes(
                           msg.reply_to.message_type
                         ) ? (
