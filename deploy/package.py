@@ -28,7 +28,7 @@ with tarfile.open(out, "w:gz") as tar:
     for path in files + deploy:
         if not path.is_file() or path.is_symlink() or path.resolve() != path.absolute():
             raise ValueError(path)
-        if "assets" in path.parts and path.suffix not in (".js", ".mjs", ".css"):
+        if "assets" in path.parts and path.suffix not in (".js", ".mjs", ".css", ".webp"):
             raise ValueError(path)
         if path in deploy and b"\r" in path.read_bytes():
             raise ValueError(f"Convert {path} to LF first")
