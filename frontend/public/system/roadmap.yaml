@@ -26,6 +26,12 @@ roadmap:
         completed: true
         time: "00:11"
     bugfixes:
+      - bug: "Older messages stay readable if you close the app while a room gets a new key."
+        fixed: true
+        time: "01:14"
+      - bug: "Opening a starred or replied-to message always shows it, also while pictures and previews load."
+        fixed: true
+        time: "01:14"
       - bug: "**Phone keyboard:** it no longer opens by itself when you enter a chat, and it stays open after you send a message."
         fixed: true
         time: "01:13"

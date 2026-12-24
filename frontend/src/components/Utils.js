@@ -113,7 +113,8 @@ const handleMessageClick = messageId => {
     `[data-message-id="${messageId}"]`
   )
   if (messageElement) {
-    messageElement.scrollIntoView({ behavior: 'smooth', block: 'center' })
+    // Not smooth: a chat that grows as the scroll starts would stay at the bottom
+    messageElement.scrollIntoView({ behavior: 'instant', block: 'center' })
     messageElement.classList.add('highlight-message')
     setTimeout(() => {
       messageElement.classList.remove('highlight-message')
