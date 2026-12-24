@@ -122,6 +122,18 @@
 }
 .room-preferences .toggle-switch input:checked { background: var(--button-primary); }
 .room-preferences .toggle-switch input:checked::before { transform: translateX(16px); }
+.background-section { margin: 0; border-width: 0 0 1px; }
+.background-section legend { display: flex; align-items: center; gap: 8px; float: left; width: 100%; padding: 0; font-weight: 600; }
+.background-options { display: grid; grid-template-columns: repeat(auto-fill, minmax(84px, 1fr)); gap: 12px 10px; }
+.background-options label { position: relative; font-size: 13px; text-align: center; color: var(--text-secondary); cursor: pointer; }
+.background-options input { position: absolute; inset: 0; opacity: 0; cursor: pointer; }
+.background-tile {
+  display: block; height: 84px; margin-bottom: 5px; border-radius: 12px;
+  background: var(--bg-app) 0 0 / 300px; border: 1px solid var(--border-strong);
+}
+.background-options input:checked + .background-tile { border-color: transparent; outline: 2px solid var(--accent-primary); }
+.background-options input:focus-visible + .background-tile { outline: 3px solid white; }
+.background-options label:has(:checked) { color: var(--text-primary); font-weight: 600; }
 .room-preferences .slow-mode-interval { justify-content: space-between; margin-top: 10px; flex-wrap: wrap; }
 .room-preferences .member-item { margin-top: 16px; }
 .room-preferences .member-item-layout { align-items: flex-start; }

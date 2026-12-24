@@ -1382,6 +1382,7 @@ function Chat ({ username, userId, onLogout }) {
     [currentRoomData, partnerName]
   )
   const roomTitle = shownRoomData?.display_name || shownRoomData?.name
+  const background = rooms.find(room => room.name === currentRoom)?.background ?? null
   const inRoomCall = rooms.some(room => room.call?.user_ids.includes(userId))
 
   // Filter rooms based on search
@@ -2058,6 +2059,7 @@ function Chat ({ username, userId, onLogout }) {
               hasMoreMessages={hasMoreMessages}
               onLoadOlder={() => loadMessages(messages[0]?.id)}
               currentRoomData={shownRoomData}
+              background={background}
               userId={userId}
               username={username}
               allUsers={memoizedAllUsers}
@@ -2110,6 +2112,7 @@ function Chat ({ username, userId, onLogout }) {
           <RoomSettings
             key={currentRoom}
             roomData={shownRoomData}
+            background={background}
             allUsers={allUsers}
             setToast={setToast}
             onClose={() => {

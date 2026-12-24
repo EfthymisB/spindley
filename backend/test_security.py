@@ -368,7 +368,16 @@ async def exercise():
                         assert await db.scalar(select(main.Message.id).where(main.Message.voice_memo_url == url))
             await during_send("a", ta, key, "upload-voice-memo?room=private", files=files)
             payload = {"room_name":"private","username":"bob"}
+            await request("PUT", "rooms/private/background", tb, 404, json={"background": "sea"})
             await request("POST","rooms/members/add",ta,json=payload)
+            # Everyone has their own background
+            await request("PUT", "rooms/private/background", ta, json={"background": "sea"})
+            await request("PUT", "rooms/private/background", tb, json={"background": "orbit"})
+            await request("PUT", "rooms/private/background", ta, 422, json={"background": "url(x)"})
+            for token, own in ((ta, "sea"), (tb, "orbit")):
+                rooms = (await request("GET", "rooms", token))["rooms"]
+                assert next(r for r in rooms if r["name"] == "private")["background"] == own
+            await request("PUT", "rooms/private/background", ta, json={"background": None})
             await request("PUT", star, ta)
             assert await starred(tb) == [] and await starred(ta) == [(message_id, True)]
             await request("GET","messages?room=private",tb)

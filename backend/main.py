@@ -63,7 +63,7 @@ from slowapi import Limiter, _rate_limit_exceeded_handler
 from slowapi.util import get_remote_address
 from slowapi.errors import RateLimitExceeded
 
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 from sqlalchemy import select, and_, or_, func, delete, update
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -559,6 +559,11 @@ class UpdateRoomSettings(BaseModel):
 
 class UpdateRoomDisplayName(BaseModel):
     display_name: str
+
+
+class RoomBackground(BaseModel):
+    # The app knows the pictures. None is the plain background
+    background: str | None = Field(max_length=30, pattern="^[a-z]+$")
 
 
 class KeyChange(BaseModel):
@@ -1336,6 +1341,7 @@ async def get_rooms(
                     ),
                 },
                 "notifications_muted": room_member.notifications_muted,
+                "background": room_member.background,
                 "avatar_url": avatar_url,
                 "has_online_members": has_online_members,
             }
@@ -2284,6 +2290,27 @@ async def toggle_room_mute(
     )
 
     return {"room": room_name, "muted": member.notifications_muted}
+
+
+@api.put("/rooms/{room_name}/background")
+@handle_errors
+async def set_room_background(
+    room_name: str,
+    data: RoomBackground,
+    current_user: User = Depends(get_current_user),
+    session: AsyncSession = Depends(get_session),
+):
+    """Set the chat background of a room, for the current user only"""
+    member = await session.scalar(
+        select(RoomMember)
+        .join(Room, Room.id == RoomMember.room_id)
+        .where(Room.name == room_name, RoomMember.user_id == current_user.id)
+    )
+    if not member:
+        raise FileNotFoundError(f"Room {room_name} not found")
+    member.background = data.background
+    await session.commit()
+    return {"background": member.background}
 
 
 @api.put("/rooms/{room_name}/display-name")

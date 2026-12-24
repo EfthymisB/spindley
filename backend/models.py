@@ -196,6 +196,7 @@ class RoomMember(Base):
     )
 
     notifications_muted = Column(Boolean, default=False)
+    background = Column(String(30), nullable=True)  # Chat background, for this member only
 
     room = relationship("Room", back_populates="members")
     user = relationship("User")
