@@ -92,6 +92,18 @@ export const getAllUsersStatus = () => api.get('/all-users-status')
 
 export const getCurrentUser = () => api.get('/users/me')
 
+export const updateProfile = change => api.put('/users/me', change)
+
+export const changePassword = (password, otp, newPassword) =>
+  api.post('/users/me/password', { password, otp, new_password: newPassword })
+
+export const signOutOtherDevices = () => api.post('/logout?other_devices=true')
+
+export const sendFeedback = form =>
+  api.post('/feedback', form, { headers: { 'Content-Type': 'multipart/form-data' } })
+
+export const getFeedback = () => api.get('/feedback')
+
 export const createRoom = (name, room_type, member_ids) =>
   api.post('/rooms', { name, room_type, member_ids })
 
@@ -218,6 +230,9 @@ export const setupTOTP = () => {
 export const enableTOTP = token => {
   return api.post('/users/me/totp/enable', { token })
 }
+
+export const disableTOTP = (password, otp) =>
+  api.post('/users/me/totp/disable', { password, otp })
 
 export const verifyTOTP = token => {
   return api.post('/users/me/totp/verify', { token })

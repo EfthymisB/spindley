@@ -41,6 +41,7 @@ import { CallMenu, DeviceMenu } from './CallMenu'
 import CallTimer from './CallTimer'
 import ConfirmModal from './ConfirmModal'
 import { useAloneTimeout } from '../utils/useAloneTimeout'
+import { useName } from '../utils/people'
 import { MAX_ZOOM, useZoomPan } from '../utils/useZoomPan'
 import './GroupVideoCall.css'
 
@@ -83,6 +84,7 @@ function GroupVideoCall ({ socket, username, userId, roomName, rooms, buttonSlot
   // People silenced on this device only
   const [mutedIds, setMutedIds] = useState([])
   const [switching, setSwitching] = useState(false)
+  const name = useName()
   const [videoQuality, setVideoQuality] = useState('auto')
   const [pipMode, setPipMode] = useState(false)
   // A window of its own that stays on top, where the browser offers one
@@ -758,12 +760,12 @@ function GroupVideoCall ({ socket, username, userId, roomName, rooms, buttonSlot
           ) : (
             <div className='audio-only-avatar'>
               <div className='avatar-circle'>
-                {username[0].toUpperCase()}
+                {name(username)[0].toUpperCase()}
               </div>
             </div>
           )}
           <div className='video-label'>
-            {username} (You)
+            {name(username)} (You)
             {!videoEnabled && isVideoCall && <CameraOff size={14} />}
             {!audioEnabled && <MicOff size={14} />}
           </div>
@@ -775,7 +777,7 @@ function GroupVideoCall ({ socket, username, userId, roomName, rooms, buttonSlot
             key={peerId}
             stream={peerData.stream}
             presenter={peerData.sharing}
-            username={peerData.username}
+            username={name(peerData.username)}
             audioContext={audioContextRef.current}
             muted={mutedIds.includes(peerId)}
             onToggleMuted={() => toggleMuted(peerId)}

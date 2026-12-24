@@ -8,13 +8,14 @@ import json
 import re
 import mimetypes
 import os
+import unicodedata
 import uuid
 
 from functools import wraps
 from collections import defaultdict
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
-from typing import Dict, List
+from typing import Dict, List, Literal
 
 import pyotp
 import invitations
@@ -38,7 +39,7 @@ from http_security import HttpSecurity
 import socketio
 import aiofiles
 
-from PIL import Image
+from PIL import Image, ImageOps
 
 from fastapi import (
     FastAPI,
@@ -47,6 +48,7 @@ from fastapi import (
     HTTPException,
     status,
     File,
+    Form,
     UploadFile,
     Request,
     Response,
@@ -68,7 +70,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
 from database import init_db, get_session, async_session_maker
-from models import Attachment, LoginSession, LoginChallenge, User, Message, MessageReceipt, Room, RoomMember, MessageReaction, MessageStar
+from models import Attachment, Feedback, LoginSession, LoginChallenge, User, Message, MessageReceipt, Room, RoomMember, MessageReaction, MessageStar
 from auth import (
     decode_session, session_cookie, SESSION_COOKIE, SECURE_COOKIE,
     get_password_hash,
@@ -577,6 +579,15 @@ class EncryptedPrivateKeyUpload(KeyChange):
     encrypted_private_key: str
 
 
+class PasswordChange(KeyChange):
+    new_password: str
+
+
+class ProfileUpdate(BaseModel):
+    display_name: str | None = None  # Empty goes back to the username
+    status: Literal["available", "away", "dnd", "focus"] | None = None
+
+
 class TOTPSetupRequest(BaseModel):
     pass  # No body needed
 
@@ -587,6 +598,12 @@ class TOTPVerifyRequest(BaseModel):
 
 class TOTPEnableRequest(BaseModel):
     token: str
+
+
+async def name_taken(session, name, user_id=0):
+    """Nobody can look like somebody else"""
+    others = await session.execute(select(User.username, User.display_name).where(User.id != user_id))
+    return name.casefold() in {other.casefold() for row in others for other in row if other}
 
 
 # Authentication endpoints (keeping existing ones)
@@ -611,7 +628,7 @@ async def register(
             (User.username == user_data.username) | (func.lower(User.email) == user_data.email)
         )
     )
-    if result.first():
+    if result.first() or await name_taken(session, user_data.username):
         raise ValueError("Username or email already registered")
 
     # try:
@@ -664,24 +681,35 @@ async def login(
     return await login_response(response, session, user)
 
 
+async def sign_out_other_devices(session, user_id, token):
+    """Commits, then closes the connections of the other sessions"""
+    current = decode_session(token)["jti"]
+    await session.execute(delete(LoginSession).where(
+        LoginSession.user_id == user_id, LoginSession.id != current
+    ))
+    await session.execute(update(LoginChallenge).where(LoginChallenge.user_id == user_id).values(nonce=None))
+    await session.commit()
+    for sid, identity in list(active_users.items()):
+        if identity["user_id"] == user_id and identity["session"] != current:
+            await sio.disconnect(sid)
+
+
 @api.post("/logout")
 async def logout(
     response: Response,
-    all_devices: bool = False,
+    other_devices: bool = False,
     token: str = Depends(session_cookie),
     current_user: User = Depends(get_current_user),
     session: AsyncSession = Depends(get_session),
 ):
+    if other_devices:
+        await sign_out_other_devices(session, current_user.id, token)
+        return {"signed_out": True}
     session_id = decode_session(token)["jti"]
-    target = LoginSession.user_id == current_user.id if all_devices else LoginSession.id == session_id
-    await session.execute(delete(LoginSession).where(target))
-    if all_devices:
-        await session.execute(update(LoginChallenge).where(
-            LoginChallenge.user_id == current_user.id
-        ).values(nonce=None))
+    await session.execute(delete(LoginSession).where(LoginSession.id == session_id))
     await session.commit()
     for sid, identity in list(active_users.items()):
-        if identity["user_id"] == current_user.id and (all_devices or identity["session"] == session_id):
+        if identity["session"] == session_id:
             await sio.disconnect(sid)
     response.delete_cookie(SESSION_COOKIE, path="/", secure=SECURE_COOKIE, httponly=True, samesite="strict")
     return {"signed_out": True}
@@ -695,7 +723,53 @@ async def read_users_me(current_user: User = Depends(get_current_user)):
         "username": current_user.username,
         "email": current_user.email,
         "avatar_url": current_user.avatar_url,
+        "is_admin": bool(current_user.is_admin),
+        "totp_enabled": bool(current_user.totp_enabled),
     }
+
+
+@api.put("/users/me")
+@limiter.limit(RATE_LIMITS["update_room"])
+@handle_errors
+async def update_profile(
+    request: Request,
+    data: ProfileUpdate,
+    current_user: User = Depends(get_current_user),
+    session: AsyncSession = Depends(get_session),
+):
+    """Change the name and status that others see"""
+    if data.display_name is not None:
+        name = " ".join(unicodedata.normalize("NFKC", data.display_name).split())
+        # Also refuses invisible characters, which could copy another name
+        if len(name) > 50 or not name.isprintable():
+            raise ValueError("Use up to 50 ordinary characters")
+        if name and await name_taken(session, name, current_user.id):
+            raise ValueError("Someone else uses this name")
+        current_user.display_name = name if name not in ("", current_user.username) else None
+    if data.status:
+        current_user.status = data.status
+    await session.commit()
+    await sio.emit("users_updated", {"users": await get_all_users_status(session=session)})
+    return {"display_name": current_user.shown_name, "status": current_user.status}
+
+
+@api.post("/users/me/password")
+@limiter.limit(RATE_LIMITS["totp"])
+@handle_errors
+async def change_password(
+    request: Request,
+    data: PasswordChange,
+    token: str = Depends(session_cookie),
+    current_user: User = Depends(get_current_user),
+    session: AsyncSession = Depends(get_session),
+):
+    """The private key backup uses the recovery phrase, so it stays valid"""
+    await session.refresh(current_user, with_for_update=True)
+    new_hash = get_password_hash(data.new_password)
+    await reauthenticate(session, current_user, data)
+    current_user.hashed_password = new_hash
+    await sign_out_other_devices(session, current_user.id, token)
+    return {"message": "Password changed"}
 
 
 @api.get("/media-config")
@@ -754,7 +828,7 @@ async def get_ice_servers(current_user: User = Depends(get_current_user)):
 
 async def reauthenticate(session, user, data):
     if not data.password or not verify_password(data.password, user.hashed_password):
-        raise HTTPException(403, "Confirm your password before replacing a key")
+        raise HTTPException(403, "Enter your current password")
     if user.totp_enabled:
         state = await session.get(LoginChallenge, user.id, with_for_update=True)
         now = datetime.now(timezone.utc)
@@ -924,7 +998,8 @@ async def enable_totp(
     # Enable 2FA
     current_user.totp_enabled = True
     await session.execute(delete(LoginSession).where(LoginSession.user_id == current_user.id))
-    session.add(LoginChallenge(user_id=current_user.id, last_step=int(time.time()) // 30))
+    # There is a row already after turning it off and on again
+    await session.merge(LoginChallenge(user_id=current_user.id, nonce=None, last_step=int(time.time()) // 30))
     await session.commit()
 
     logger.info(f"✅ TOTP 2FA enabled for {current_user.username}")
@@ -933,6 +1008,25 @@ async def enable_totp(
         if identity["user_id"] == current_user.id:
             await sio.disconnect(sid)
     return await login_response(response, session, current_user)
+
+
+@api.post("/users/me/totp/disable")
+@limiter.limit(RATE_LIMITS["totp"])
+@handle_errors
+async def disable_totp(
+    request: Request,
+    data: KeyChange,
+    current_user: User = Depends(get_current_user),
+    session: AsyncSession = Depends(get_session),
+):
+    """Turn off 2FA, also to set it up again on another phone"""
+    await session.refresh(current_user, with_for_update=True)
+    await reauthenticate(session, current_user, data)
+    current_user.totp_enabled = False
+    current_user.totp_secret = None  # The next setup makes a new one
+    await session.commit()
+    logger.info(f"🔐 TOTP 2FA turned off for {current_user.username}")
+    return {"message": "Two-factor authentication is off"}
 
 
 @api.post("/users/me/totp/verify")
@@ -1193,7 +1287,7 @@ async def get_rooms(
                 other_user = other_user_result.scalar_one_or_none()
                 if other_user:
                     avatar_url = other_user.avatar_url  # Use other user's avatar
-                    display_name = other_user.username  # Use other user's name
+                    display_name = other_user.shown_name  # Use other user's name
 
         room_data.append(
             {
@@ -1436,7 +1530,7 @@ async def add_user_to_room(
     session.add(new_member)
 
     system_message = Message(
-        content=f"{current_user.username} added {data.username} to the room",
+        content=f"{current_user.shown_name} added {user_to_add.shown_name} to the room",
         sender_id=current_user.id,
         room=data.room_name,
         message_type="system.member_added",
@@ -1559,7 +1653,7 @@ async def remove_user_from_room(
 
     # Create system message
     system_message = Message(
-        content=f"{current_user.username} removed {data.username} from the room",
+        content=f"{current_user.shown_name} removed {user_to_remove.shown_name} from the room",
         sender_id=current_user.id,
         room=data.room_name,
         message_type="system.member_removed",
@@ -1679,7 +1773,7 @@ async def leave_room(
 
     # Create system message
     system_message = Message(
-        content=f"{current_user.username} left the room",
+        content=f"{current_user.shown_name} left the room",
         sender_id=current_user.id,
         room=room_name,
         message_type="system.member_left",
@@ -1996,7 +2090,7 @@ async def upload_room_avatar(
 
     # Create system message
     system_message = Message(
-        content=f"{current_user.username} changed the room avatar",
+        content=f"{current_user.shown_name} changed the room avatar",
         sender_id=current_user.id,
         room=room_name,
         message_type="system.avatar_changed",
@@ -2248,7 +2342,7 @@ async def update_room_display_name(
 
     # Create system message
     system_message = Message(
-        content=f"{current_user.username} changed the room name to '{new_name}'",
+        content=f"{current_user.shown_name} changed the room name to '{new_name}'",
         sender_id=current_user.id,
         room=room_name,
         message_type="system.name_changed",
@@ -2489,6 +2583,8 @@ async def get_all_users_status(
         {
             "id": user.id,
             "username": user.username,
+            "display_name": user.shown_name,
+            "status": user.status,
             "is_online": user.id in online_user_ids,
             "avatar_url": user.avatar_url,
             "last_login": (user.last_login or user.created_at).isoformat(),
@@ -3195,6 +3291,84 @@ async def get_avatar(filename: str, current_user: User = Depends(get_current_use
     if not filename.endswith(".jpg"):
         raise HTTPException(404, "Avatar not found")
     return FileResponse(safe_file(AVATARS_DIR, filename), media_type="image/jpeg")
+
+
+FEEDBACK_PER_DAY = 10  # Of each kind
+
+
+def feedback_picture(content):
+    try:
+        image = Image.open(io.BytesIO(content), formats=("JPEG", "PNG", "WEBP", "GIF"))
+        if image.width * image.height > 16000000:
+            raise ValueError("A picture is too large")
+        image = ImageOps.exif_transpose(image).convert("RGB")  # Upright, without the location and camera
+    except OSError:
+        raise ValueError("Use JPEG, PNG, WebP or GIF pictures")
+    image.thumbnail((1920, 1920), Image.Resampling.LANCZOS)
+    result = io.BytesIO()
+    image.save(result, "JPEG", quality=85)
+    return result.getvalue()
+
+
+@api.post("/feedback")
+@limiter.limit(RATE_LIMITS["media_upload"])
+@handle_errors
+async def send_feedback(
+    request: Request,
+    kind: Literal["bug", "feature"] = Form(),
+    text: str = Form(),
+    images: List[UploadFile] = File([]),
+    current_user: User = Depends(get_current_user),
+    session: AsyncSession = Depends(get_session),
+):
+    text = text.strip()
+    if not 0 < len(text) <= 5000:
+        raise ValueError("Write up to 5000 characters")
+    if len(images) > 3:
+        raise ValueError("Attach up to 3 pictures")
+    pictures = [await asyncio.to_thread(feedback_picture, await bounded_read(file, 5 * 1024 * 1024))
+                for file in images]
+    # One at a time per person, so the limit holds
+    await session.refresh(current_user, with_for_update=True)
+    sent = await session.scalar(select(func.count()).select_from(Feedback).where(
+        Feedback.user_id == current_user.id, Feedback.kind == kind,
+        Feedback.created_at > datetime.now(timezone.utc) - timedelta(days=1),
+    ))
+    if sent >= FEEDBACK_PER_DAY:
+        name = "bug reports" if kind == "bug" else "suggestions"
+        raise HTTPException(429, f"You can send {FEEDBACK_PER_DAY} {name} per day. Please try again later.")
+    session.add(Feedback(user_id=current_user.id, kind=kind, text=text, images=pictures))
+    await session.commit()
+    return {"message": "Feedback sent"}
+
+
+async def get_admin(current_user: User = Depends(get_current_user)):
+    if not current_user.is_admin:
+        raise HTTPException(403, "Only for the administrator")
+    return current_user
+
+
+@api.get("/feedback")
+@handle_errors
+async def read_feedback(admin: User = Depends(get_admin), session: AsyncSession = Depends(get_session)):
+    """The latest feedback. The pictures load one by one."""
+    rows = await session.execute(
+        select(Feedback.id, Feedback.kind, Feedback.text, Feedback.created_at, User.username,
+               func.cardinality(Feedback.images).label("images"))
+        .join(User, User.id == Feedback.user_id).order_by(Feedback.id.desc()).limit(100)
+    )
+    return [{**row, "created_at": row["created_at"].isoformat()} for row in rows.mappings()]
+
+
+@api.get("/feedback/{feedback_id}/images/{number}")
+async def read_feedback_picture(
+    feedback_id: int, number: int,
+    admin: User = Depends(get_admin), session: AsyncSession = Depends(get_session),
+):
+    images = await session.scalar(select(Feedback.images).where(Feedback.id == feedback_id))
+    if not images or not 0 <= number < len(images):
+        raise HTTPException(404, "File not found")
+    return Response(images[number], media_type="image/jpeg")
 
 
 async def expire_socket(sid, expires):
@@ -4124,7 +4298,7 @@ async def call_missed(sid, data):
         return
     await sio.emit("call_missed", {"username": recipient["username"]}, room=from_sid)
     await announce_direct_call(
-        caller, recipient, f"📞 Missed call from {caller['username']}", "system.missed_call"
+        caller, recipient, "📞 Missed call from {name}", "system.missed_call"
     )
 
 
@@ -4182,14 +4356,16 @@ async def announce_direct_call(caller, recipient, content, message_type):
 
 
 async def announce_call(room_name, user, content, message_type):
-    """Tell the room about a call with a system message. Calls work without it, so it never raises."""
+    """Tell the room about a call with a system message, where {name} is the user.
+    Calls work without it, so it never raises."""
     try:
         async with async_session_maker() as session:
             room = await session.scalar(
                 select(Room).options(selectinload(Room.members)).where(Room.name == room_name)
             )
+            sender = await session.get(User, user["user_id"])
             message = Message(
-                content=content,
+                content=content.replace("{name}", sender.shown_name),
                 sender_id=user["user_id"],
                 room=room_name,
                 message_type=message_type,
@@ -4264,7 +4440,7 @@ async def join_call(sid, data):
     action = "joined the call"
     if participants == 1:
         action = "started a video call" if is_video else "started a voice call"
-    await announce_call(room_name, user, f"{username} {action}", "system.call_joined")
+    await announce_call(room_name, user, "{name} " + action, "system.call_joined")
 
     return True
 

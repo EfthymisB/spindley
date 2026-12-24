@@ -1,14 +1,16 @@
 import React from 'react'
 import './AvatarUpload.css'
 import { getFullMediaUrl } from '../config'
+import { useName } from '../utils/people'
 
 function Avatar ({ avatarUrl, username, size = 'small', className = '' }) {
   const sizeClass = `user-avatar-${size}`
+  const name = useName()(username)
 
   if (!avatarUrl) {
     return (
       <div className={`user-avatar-placeholder-${size} ${className}`}>
-        {username?.[0]?.toUpperCase() || '?'}
+        {name?.[0]?.toUpperCase() || '?'}
       </div>
     )
   }
@@ -17,13 +19,13 @@ function Avatar ({ avatarUrl, username, size = 'small', className = '' }) {
   return (
     <img
       src={displayAvatarUrl}
-      alt={username || 'User avatar'}
+      alt={name || 'User avatar'}
       className={`${sizeClass} ${className}`}
       onError={e => {
         e.target.style.display = 'none'
         const placeholder = document.createElement('div')
         placeholder.className = `user-avatar-placeholder-${size} ${className}`
-        placeholder.textContent = username?.[0]?.toUpperCase() || '?'
+        placeholder.textContent = name?.[0]?.toUpperCase() || '?'
         e.target.parentNode.insertBefore(placeholder, e.target)
       }}
     />

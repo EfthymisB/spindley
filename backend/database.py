@@ -30,6 +30,10 @@ async def migrate_schema():
             else:
                 await conn.execute(text("UPDATE users SET totp_secret=:seed WHERE id=:uid"),
                                    {"seed": seal(uid, stored), "uid": uid})
+        await conn.execute(text(
+            "ALTER TABLE users ADD COLUMN IF NOT EXISTS display_name VARCHAR(50), "
+            "ADD COLUMN IF NOT EXISTS status VARCHAR(20) NOT NULL DEFAULT 'available'"
+        ))
         await conn.execute(text("ALTER TABLE messages ADD COLUMN IF NOT EXISTS poll_data JSONB"))
         await conn.execute(text(
             "ALTER TABLE messages ADD COLUMN IF NOT EXISTS media_compressed BOOLEAN NOT NULL DEFAULT false"

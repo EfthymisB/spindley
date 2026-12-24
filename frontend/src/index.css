@@ -37,7 +37,7 @@ input:focus-visible, textarea:focus-visible, select:focus-visible {
 
 /* Keep toolbar controls aligned without resizing status symbols or illustrations. */
 :is(.chat-header, .input-area, .sidebar-header, .sidebar-tabs, .sidebar-footer,
-    .user-info-header, .room-sidebar-header, .thread-header, .room-settings-header,
+    .room-sidebar-header, .thread-header, .room-settings-header,
     .room-sidebar-tabs, .room-actions, .key-backup-tabs) button:not(.logo) > svg.lucide {
   width: var(--icon-control);
   height: var(--icon-control);

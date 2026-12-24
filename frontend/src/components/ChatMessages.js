@@ -12,6 +12,7 @@ import { getMediaTypes } from '../services/api'
 import ChatMessageItem from './ChatMessageItem'
 import ImageViewer from './ImageViewer'
 import { useStickToBottom } from '../utils/useStickToBottom'
+import { useName } from '../utils/people'
 
 const USER_NAME_COLOURS = [
   '#89ceff', '#72e2be', '#f8db80', '#ffb488', '#ff9ba8', '#e4a6ff'
@@ -48,7 +49,7 @@ const ChatMessages = React.memo(
 
     const currentRoomTyping = (typingUsers[currentRoom] || []).filter(
       u => u !== username
-    )
+    ).map(useName())
 
     // Filter out thread messages (messages with thread_id) from main chat
     const mainChatMessages = messages.filter(msg => !msg.thread_id)

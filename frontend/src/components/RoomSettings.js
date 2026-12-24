@@ -30,6 +30,8 @@ import {
 } from '../services/api'
 import Avatar from './Avatar'
 import Utils from './Utils'
+import StatusDot from './StatusDot'
+import { useName } from '../utils/people'
 import './RoomSettings.css'
 
 function RoomSettings ({
@@ -40,6 +42,7 @@ function RoomSettings ({
   onRoomUpdate
 }) {
   const [members, setMembers] = useState([])
+  const name = useName()
   const [isOwner, setIsOwner] = useState(false)
   const [loading, setLoading] = useState(true)
   const [addingUser, setAddingUser] = useState(false)
@@ -163,7 +166,7 @@ function RoomSettings ({
   }
 
   const handleRemoveUser = async username => {
-    const confirm = window.confirm(`Remove ${username} from this room?`)
+    const confirm = window.confirm(`Remove ${name(username)} from this room?`)
     if (!confirm) return
 
     try {
@@ -504,15 +507,10 @@ function RoomSettings ({
                             username={member.username}
                             size='medium'
                           />
-                          <span
-                            className={`status-dot ${
-                              member.is_online ? 'online' : 'offline'
-                            }`}
-                            title={member.is_online ? 'Online' : 'Offline'}
-                          ></span>
+                          <StatusDot person={allUsers.find(user => user.id === member.id) ?? member} />
                         </div>
                         <div className='member-name'>
-                          {member.username}
+                          {name(member.username)}
                           {roomData.room_type !== 'dm' && member.is_owner && (
                             <Crown
                               size={20}
@@ -535,7 +533,7 @@ function RoomSettings ({
                             <button
                               className='remove-user-btn'
                               onClick={() => handleRemoveUser(member.username)}
-                              title={`Remove ${member.username}`}
+                              title={`Remove ${name(member.username)}`}
                             >
                               <UserMinus size={20} />
                             </button>
@@ -606,7 +604,7 @@ function RoomSettings ({
                         <option value=''>Select a user...</option>
                         {availableUsers.map(user => (
                           <option key={user.id} value={user.username}>
-                            {user.username}
+                            {user.display_name}
                           </option>
                         ))}
                       </select>

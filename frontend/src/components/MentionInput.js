@@ -54,8 +54,14 @@ const MentionInput = forwardRef(
             .filter(tag => tag.name.startsWith(query))
             .map(tag => ({ key: tag.name, text: '@' + tag.name, label: '@' + tag.name, hint: tag.hint })),
           ...availableUsers
-            .filter(user => user.username.toLowerCase().startsWith(query))
-            .map(user => ({ key: user.id, text: '@' + user.username, label: '@' + user.username, user }))
+            .filter(user => [user.username, user.display_name].some(name => name?.toLowerCase().startsWith(query)))
+            .map(user => ({
+              key: user.id,
+              text: '@' + user.username,
+              label: '@' + user.username,
+              hint: user.display_name !== user.username && user.display_name,
+              user
+            }))
         ].slice(0, 5)
       ]
     }

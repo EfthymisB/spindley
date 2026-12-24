@@ -14,7 +14,6 @@ import {
   Bell,
   BellOff,
   Hash,
-  LogOut,
   Menu,
   Headset,
   Phone,
@@ -22,7 +21,6 @@ import {
   PhoneOutgoing,
   Search,
   Settings,
-  Shield,
   Users,
   X,
   Plus,
@@ -51,7 +49,6 @@ import {
 import './Chat.css'
 import { uploadAvatar } from '../services/api'
 import Avatar from './Avatar'
-import AvatarUpload from './AvatarUpload'
 import ChatInput from './ChatInput'
 import ChatMessages from './ChatMessages'
 import cryptoService from '../services/crypto'
@@ -69,9 +66,12 @@ import Utils from './Utils'
 import VoiceCall from './VoiceCall'
 import WelcomePage from './WelcomePage'
 import SpindleMark from './SpindleMark'
+import StatusDot from './StatusDot'
+import UserTab from './UserTab'
 import RoomSidebar from './RoomSidebar'
 import ThreadView from './ThreadView'
 import { getSocketUrl } from '../config'
+import { NamesContext, callsAreSilent, messagesAreSilent, statusLabel } from '../utils/people'
 
 const MESSAGES_CHUNK_SIZE = 50
 
@@ -95,7 +95,7 @@ function Chat ({ username, userId, onLogout }) {
   const [rooms, setRooms] = useState([])
   const [activityStats, setActivityStats] = useState(null)
   const [lastReadMessageId, setLastReadMessageId] = useState(null)
-  const [soundEnabled, setSoundEnabled] = useState(true)
+  const [soundEnabled, setSoundEnabled] = useState(() => localStorage.getItem('messageSounds') !== 'off')
   const [currentRoomMuted, setCurrentRoomMuted] = useState(false)
   const [showRoomSettings, setShowRoomSettings] = useState(false)
   const [showRoomActions, setShowRoomActions] = useState(false)
@@ -147,6 +147,10 @@ function Chat ({ username, userId, onLogout }) {
   }, [allUsers])
 
   // const memoizedAllUsers = allUsers
+
+  const names = useMemo(() => new Map(allUsers.map(user => [user.username, user.display_name])), [allUsers])
+  const me = allUsers.find(user => user.id === userId) ??
+    { id: userId, username, display_name: username, avatar_url: userInfo.avatarUrl, status: 'available', is_online: true }
 
   const onTouchStart = e => {
     setTouchEnd(null)
@@ -393,13 +397,13 @@ function Chat ({ username, userId, onLogout }) {
 
   // Play notification sound - wrapped in useCallback
   const playNotificationSound = useCallback(() => {
-    if (soundEnabled && notificationSoundRef.current) {
+    if (soundEnabled && !messagesAreSilent(me.status) && notificationSoundRef.current) {
       notificationSoundRef.current.currentTime = 0
       notificationSoundRef.current.play().catch(err => {
         console.debug('Could not play notification sound:', err)
       })
     }
-  }, [soundEnabled])
+  }, [soundEnabled, me.status])
 
   const loadActivityStats = async () => {
     try {
@@ -510,7 +514,7 @@ function Chat ({ username, userId, onLogout }) {
         } else if (data.action === 'left') {
           // User left a room
           setToast({
-            message: `${data.username} left ${data.room_name}`,
+            message: `${names.get(data.username) ?? data.username} left ${data.room_name}`,
             type: 'info'
           })
         }
@@ -1365,6 +1369,15 @@ function Chat ({ username, userId, onLogout }) {
 
   const roomMembers = rooms.find(room => room.name === currentRoom)?.members
   const roomWithCall = rooms.find(room => room.name === currentRoom && room.call)
+  // Direct rooms are named dm_1_2, after the ids of the two people
+  const dmPartner = currentRoomData?.room_type === 'dm' && allUsers.find(user =>
+    user.id !== userId && currentRoomData.name.split('_').slice(1).includes(String(user.id)))
+  const partnerName = dmPartner?.display_name
+  const shownRoomData = useMemo(
+    () => partnerName ? { ...currentRoomData, display_name: partnerName } : currentRoomData,
+    [currentRoomData, partnerName]
+  )
+  const roomTitle = shownRoomData?.display_name || shownRoomData?.name
   const inRoomCall = rooms.some(room => room.call?.user_ids.includes(userId))
 
   // Filter rooms based on search
@@ -1374,7 +1387,8 @@ function Chat ({ username, userId, onLogout }) {
   })
 
   const visiblePeople = allUsers.filter(person =>
-    person.id !== userId && person.username.toLowerCase().includes(userSearch.trim().toLowerCase())
+    person.id !== userId && [person.username, person.display_name].some(name =>
+      name.toLowerCase().includes(userSearch.trim().toLowerCase()))
   )
 
   const handleStartDM = async otherUserId => {
@@ -1644,6 +1658,7 @@ function Chat ({ username, userId, onLogout }) {
   }, [showRoomActions])
 
   return (
+    <NamesContext value={names}>
     <div
       className='chat-container'
       onTouchStart={onTouchStart}
@@ -1674,30 +1689,6 @@ function Chat ({ username, userId, onLogout }) {
             <MessageSquareLock size={16} /> End-to-end encrypted
           </div>
         </div>
-        <div className='user-info'>
-          <div className='user-info-header'>
-            <AvatarUpload
-              currentAvatarUrl={userInfo.avatarUrl}
-              username={username}
-              onUpload={handleAvatarUpload}
-              setToast={setToast}
-            />
-
-            <p>
-              <strong>{username}</strong>
-            </p>
-            <button onClick={() => onLogout('current')} title='Sign out' className='logout-button-inline'>
-              <LogOut size={16} style={{ verticalAlign: 'middle' }} />
-            </button>
-            <button className='logout-button-inline' title='Sign out on all devices'
-              onClick={() => {
-                if (window.confirm('Sign out on all devices?')) onLogout('all')
-              }}>
-              <Shield size={16} />
-            </button>
-          </div>
-        </div>
-
         {/* Tabs */}
         <div className='sidebar-tabs'>
           <button
@@ -1713,6 +1704,17 @@ function Chat ({ username, userId, onLogout }) {
           >
             <Users size={20} />
             People
+          </button>
+          <button
+            className={`sidebar-tab ${sidebarTab === 'you' ? 'active' : ''}`}
+            onClick={() => setSidebarTab('you')}
+            title='Your profile and settings'
+          >
+            <span className='user-icon-wrapper' aria-hidden='true'>
+              <Avatar avatarUrl={userInfo.avatarUrl} username={username} size='tiny' />
+              <StatusDot person={me} />
+            </span>
+            You
           </button>
         </div>
 
@@ -1788,7 +1790,7 @@ function Chat ({ username, userId, onLogout }) {
               {visiblePeople
                 .sort((a, b) => {
                   if (a.is_online === b.is_online) {
-                    return a.username.localeCompare(b.username)
+                    return a.display_name.localeCompare(b.display_name)
                   }
                   return a.is_online ? -1 : 1
                 })
@@ -1804,18 +1806,16 @@ function Chat ({ username, userId, onLogout }) {
                           username={user.username}
                           size='medium'
                         />
-                        <span
-                          className={`status-dot ${
-                            user.is_online ? 'online' : 'offline'
-                          }`}
-                          title={user.is_online ? 'Online' : 'Offline'}
-                        ></span>
+                        <StatusDot person={user} />
                       </div>
                       <button className={user.is_online ? 'person-name' : 'person-name offline-username'}
                         onClick={() => handleStartDM(user.id)}
-                        title={`Message ${user.username}`}>
-                        {user.username}
+                        title={`Message ${user.display_name}`}>
+                        {user.display_name}
                       </button>
+                      {user.is_online && user.status !== 'available' && (
+                        <small className='person-status'>{statusLabel(user)}</small>
+                      )}
 
                       {user.is_online ? (
                         <button
@@ -1827,10 +1827,10 @@ function Chat ({ username, userId, onLogout }) {
                           disabled={Boolean(directCallWith) || inRoomCall}
                           title={
                             directCallWith === user.username
-                              ? `In a call with ${user.username}`
+                              ? `In a call with ${user.display_name}`
                               : directCallWith || inRoomCall
                               ? 'You are already in a call'
-                              : `Call ${user.username}`
+                              : `Call ${user.display_name}`
                           }
                         >
                           {directCallWith === user.username ? (
@@ -1852,25 +1852,24 @@ function Chat ({ username, userId, onLogout }) {
           </div>
         )}
 
-        <div className='sound-toggle'>
-          <label>
-            <input
-              type='checkbox'
-              checked={soundEnabled}
-              onChange={e => setSoundEnabled(e.target.checked)}
-            />
-            {soundEnabled ? <Bell size={16} /> : <BellOff size={16} />} Sound
-            notifications
-          </label>
-        </div>
+        {sidebarTab === 'you' && (
+          <UserTab
+            person={{ ...me, avatar_url: userInfo.avatarUrl }}
+            onAvatarUpload={handleAvatarUpload}
+            onProfileChange={change => setAllUsers(prev =>
+              prev.map(user => user.id === userId ? { ...user, ...change } : user))}
+            soundEnabled={soundEnabled}
+            onSoundChange={enabled => {
+              setSoundEnabled(enabled)
+              localStorage.setItem('messageSounds', enabled ? 'on' : 'off')
+            }}
+            onBackup={() => setShowKeyBackup(true)}
+            onSignOut={() => onLogout('current')}
+            setToast={setToast}
+          />
+        )}
+
         <div className='sidebar-footer'>
-          <button
-            className='key-backup-button'
-            onClick={() => setShowKeyBackup(true)}
-            title='Backup encryption keys'
-          >
-            <Shield size={24} />
-          </button>
           <Roadmap />
           <FAQ />
         </div>
@@ -1886,7 +1885,7 @@ function Chat ({ username, userId, onLogout }) {
         )}
         {!currentRoom ? (
           <WelcomePage
-            username={username}
+            username={me.display_name}
             stats={activityStats}
             openSidebar={tab => {
               setSidebarTab(tab)
@@ -1911,12 +1910,13 @@ function Chat ({ username, userId, onLogout }) {
                     <div className='room-name'>
                       <Avatar
                         avatarUrl={currentRoomData.avatar_url}
-                        username={
-                          currentRoomData.display_name || currentRoomData.name
-                        }
+                        username={roomTitle}
                         size='medium'
                       />
-                      <span>{currentRoomData.display_name || currentRoomData.name}</span>
+                      <span>{roomTitle}</span>
+                      {dmPartner && dmPartner.is_online && dmPartner.status !== 'available' && (
+                        <small className='person-status'>{statusLabel(dmPartner)}</small>
+                      )}
                     </div>
                     {/* {currentRoomTyping.length > 0 &&
                       (currentRoomData.room_type === 'dm' ? (
@@ -2017,7 +2017,7 @@ function Chat ({ username, userId, onLogout }) {
                   <span role='status'>
                     {roomWithCall.members
                       .filter(member => roomWithCall.call.user_ids.includes(member.id))
-                      .map(member => member.username)
+                      .map(member => names.get(member.username) ?? member.username)
                       .join(', ')}{' '}
                     in a call
                   </span>{' '}
@@ -2046,7 +2046,7 @@ function Chat ({ username, userId, onLogout }) {
               chatInputRef={chatInputRef}
               hasMoreMessages={hasMoreMessages}
               onLoadOlder={() => loadMessages(messages[0]?.id)}
-              currentRoomData={currentRoomData}
+              currentRoomData={shownRoomData}
               userId={userId}
               username={username}
               allUsers={memoizedAllUsers}
@@ -2064,7 +2064,7 @@ function Chat ({ username, userId, onLogout }) {
             <ChatInput
               ref={chatInputRef}
               currentRoom={currentRoom}
-              currentRoomData={currentRoomData}
+              currentRoomData={shownRoomData}
               socket={socket}
               userId={userId}
               username={username}
@@ -2098,7 +2098,7 @@ function Chat ({ username, userId, onLogout }) {
         <ResizablePanel side='right' label='Room settings'>
           <RoomSettings
             key={currentRoom}
-            roomData={currentRoomData}
+            roomData={shownRoomData}
             allUsers={allUsers}
             setToast={setToast}
             onClose={() => {
@@ -2151,7 +2151,7 @@ function Chat ({ username, userId, onLogout }) {
         <ThreadView
           parentMessage={activeThread}
           currentRoom={currentRoom}
-          currentRoomData={currentRoomData}
+          currentRoomData={shownRoomData}
           members={roomMembers}
           userId={userId}
           username={username}
@@ -2171,10 +2171,12 @@ function Chat ({ username, userId, onLogout }) {
           username={username}
           onPeerChange={setDirectCallWith}
           output={callOutput}
+          silent={callsAreSilent(me.status)}
           ref={voiceCallRef}
         />
       )}
     </div>
+    </NamesContext>
   )
 }
 

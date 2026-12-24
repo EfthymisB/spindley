@@ -88,6 +88,12 @@ sudo sed -i 's/^ALLOW_REGISTRATION=true$/ALLOW_REGISTRATION=false/' /opt/chatapp
 sudo systemctl restart chatapp
 ```
 
+To read the feedback that people send, make your account the administrator. Feedback then appears in the You tab under Received feedback. Use your username:
+
+```bash
+echo "UPDATE users SET is_admin = true WHERE username = 'YOUR_USERNAME'" | sudo -u postgres psql chat_app
+```
+
 ## 7. Verify and protect the VM
 
 - Confirm a permitted device can sign in, exchange messages, reconnect, recover, upload and call. Test an unauthorized device separately. Check access after reboot.

@@ -294,7 +294,14 @@ function AvatarUpload ({ currentAvatarUrl, username, onUpload, setToast }) {
       <div className='avatar-upload-container'>
         <div
           className='avatar-preview'
+          role='button' tabIndex={0} aria-label='Change profile photo'
           onClick={() => fileInputRef.current?.click()}
+          onKeyDown={e => {
+            if (['Enter', ' '].includes(e.key)) {
+              e.preventDefault()
+              fileInputRef.current?.click()
+            }
+          }}
         >
           {currentAvatarUrl ? (
             <img
