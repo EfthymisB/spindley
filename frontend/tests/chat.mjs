@@ -647,14 +647,18 @@ try {
   await openStarred(bob)
   await starredItems(bob).click()
   await bob.locator(`[data-message-id="${savedId}"].highlight-message`).waitFor()
-  await bob.waitForFunction(id => {
+  const inView = id => {
     const box = document.querySelector(`[data-message-id="${id}"]`).getBoundingClientRect()
     return box.top > 0 && box.bottom < innerHeight
-  }, savedId)
+  }
+  await bob.waitForFunction(inView, savedId)
   await bob.unroute('**/api/messages?*')
   await toggleStar('Unstar message')
   await starredItems(bob).waitFor({ state: 'detached' })
   assert.equal(await bob.locator('.message.starred').count(), 0)
+  // A change in the chat does not pull the reader back to the newest message
+  await bob.waitForTimeout(400)
+  assert.ok(await bob.evaluate(inView, savedId), 'Jumped away from the message')
   await bob.locator('.room-sidebar-close-btn').click()
   await bob.reload()
   await enter(bob)
@@ -1405,6 +1409,24 @@ try {
   await alice.locator('.chat-header .room-name').getByText('Bobby Tables').waitFor()
   await alice.getByPlaceholder('Message Bobby Tables...').waitFor()
   await alice.locator('.chat-header .person-status').getByText('Do not disturb').waitFor()
+  // Direct chats come first, apart from the groups
+  await openTab(alice, 'Rooms')
+  await alice.locator('.rooms section').nth(1).waitFor()
+  const [direct, groups] = await alice.locator('.rooms section').all()
+  await direct.getByRole('heading', { name: 'Direct chats' }).waitFor()
+  await direct.locator('.room-name').getByText('Bobby Tables').waitFor()
+  await groups.getByRole('heading', { name: 'Group rooms' }).waitFor()
+  await groups.locator('.room-name').getByText('family').waitFor()
+  assert.equal(await direct.locator('.group-avatar').count(), 0)
+  await groups.locator('.room-item').filter({ hasText: 'family' }).click()
+  await alice.locator('.chat-header .person-status').getByText(/^\d+ members?$/).waitFor()
+  await direct.locator('.room-item').filter({ hasText: 'Bobby Tables' }).click()
+  // The status goes below the name, so it takes no width from it on a phone
+  await alice.setViewportSize({ width: 320, height: 640 })
+  assert.ok(await alice.locator('.room-title').evaluate(({ children: [name, status] }) =>
+    name.getBoundingClientRect().bottom <= status.getBoundingClientRect().top), 'Status beside the name')
+  await alice.setViewportSize({ width: 1440, height: 960 })
+  await openTab(alice, 'People')
   await openTab(device, 'Rooms')
   await device.locator('.room-item .room-name').getByText('alice', { exact: true }).click()
   await device.locator('.chat-header .room-name').getByText('alice', { exact: true }).waitFor()

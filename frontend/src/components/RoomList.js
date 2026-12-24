@@ -14,12 +14,17 @@ import {
   getAllUsersStatus,
   getRoomThreads
 } from '../services/api'
-import { Check, X } from 'lucide-react'
+import { Check, Hash, MessageCircle, X } from 'lucide-react'
 import './RoomList.css'
 import Avatar from './Avatar'
 import cryptoService from '../services/crypto'
 import Utils from './Utils'
 import RoomItem from './RoomItem'
+
+const SECTIONS = [
+  { title: 'Direct chats', Icon: MessageCircle, holds: room => room.room_type === 'dm' },
+  { title: 'Group rooms', Icon: Hash, holds: room => room.room_type !== 'dm' }
+]
 
 const RoomList = forwardRef(
   (
@@ -235,19 +240,24 @@ const RoomList = forwardRef(
                 <p className='no-rooms-hint'>{searching ? 'Try another search.' : 'Create a room above or message someone in People.'}</p>
               </div>
             ) : (
-              sortedRooms.map(room => (
-                <RoomItem
-                  key={room.id}
-                  room={room}
-                  currentRoom={currentRoom}
-                  userId={userId}
-                  onRoomChange={onRoomChange}
-                  threads={roomThreads[room.name] || []}
-                  isExpanded={expandedThreads[room.name]}
-                  onToggleThreads={toggleThreadsExpanded}
-                  onThreadClick={handleThreadClick}
-                  decryptedThreadPreviews={decryptedThreadPreviews}
-                />
+              SECTIONS.map(({ title, Icon, holds }) => sortedRooms.some(holds) && (
+                <section key={title} aria-label={title}>
+                  <h3 className='room-section-title'><Icon size={15} aria-hidden /> {title}</h3>
+                  {sortedRooms.filter(holds).map(room => (
+                    <RoomItem
+                      key={room.id}
+                      room={room}
+                      currentRoom={currentRoom}
+                      userId={userId}
+                      onRoomChange={onRoomChange}
+                      threads={roomThreads[room.name] || []}
+                      isExpanded={expandedThreads[room.name]}
+                      onToggleThreads={toggleThreadsExpanded}
+                      onThreadClick={handleThreadClick}
+                      decryptedThreadPreviews={decryptedThreadPreviews}
+                    />
+                  ))}
+                </section>
               ))
             )}
           </div>

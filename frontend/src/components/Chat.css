@@ -1506,7 +1506,8 @@ p.message-paragraph + p.message-paragraph {
 .chat-header { gap: 10px; padding: 12px 20px; }
 .chat-header-container { gap: 8px; }
 .chat-header-buttons { flex: 1; }
-.chat-header .room-name > span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-weight: 600; }
+.room-title { display: grid; min-width: 0; line-height: 1.25; }
+.room-title > span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-weight: 600; }
 .chat-header button, .input-area > button { min-width: 38px; min-height: 38px; justify-content: center; align-items: center; }
 .message-container:not(.system) .message { padding: 10px 14px; overflow-wrap: anywhere; }
 .message-content { line-height: 1.5; }

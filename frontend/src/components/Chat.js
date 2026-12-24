@@ -678,7 +678,7 @@ function Chat ({ username, userId, onLogout }) {
         setRooms(prev =>
           prev.map(room =>
             room.room_type === 'dm' &&
-            room.members.some(member => member.id === userId)
+            room.members.some(member => member.id === data.user_id)
               ? { ...room, avatar_url: data.avatar_url }
               : room
           )
@@ -1136,6 +1136,8 @@ function Chat ({ username, userId, onLogout }) {
     const anchor = historyAnchor.current
     if (anchor) {
       historyAnchor.current = null
+      // Older messages are wanted, so the pending scroll to the newest one is not
+      isInitialLoadRef.current = false
       if (anchor.node.isConnected) {
         anchor.container.scrollTop += anchor.node.getBoundingClientRect().top - anchor.top
       }
@@ -1912,11 +1914,18 @@ function Chat ({ username, userId, onLogout }) {
                         avatarUrl={currentRoomData.avatar_url}
                         username={roomTitle}
                         size='medium'
+                        className={currentRoomData.room_type === 'dm' ? '' : 'group-avatar'}
                       />
-                      <span>{roomTitle}</span>
-                      {dmPartner && dmPartner.is_online && dmPartner.status !== 'available' && (
-                        <small className='person-status'>{statusLabel(dmPartner)}</small>
-                      )}
+                      <div className='room-title'>
+                        <span>{roomTitle}</span>
+                        {dmPartner ? (
+                          <small className='person-status'>{statusLabel(dmPartner)}</small>
+                        ) : roomMembers && (
+                          <small className='person-status'>
+                            {roomMembers.length} {roomMembers.length === 1 ? 'member' : 'members'}
+                          </small>
+                        )}
+                      </div>
                     </div>
                     {/* {currentRoomTyping.length > 0 &&
                       (currentRoomData.room_type === 'dm' ? (
