@@ -35,6 +35,9 @@ roadmap:
         completed: true
         time: "00:11"
     bugfixes:
+      - bug: "**Sound output of calls:** the headset or speaker you pick is kept when your computer switches to another device."
+        fixed: true
+        time: "11:20"
       - bug: "The voice memo button no longer has a white border."
         fixed: true
         time: "03:20"
