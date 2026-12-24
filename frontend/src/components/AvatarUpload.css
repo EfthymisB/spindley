@@ -252,8 +252,10 @@
   background: var(--bg-elevated);
   border-radius: var(--radius-xl);
   box-shadow: var(--shadow-xl);
+  box-sizing: border-box;
   width: 100%;
-  max-width: 600px;
+  max-width: 400px;
+  max-height: 100%;
   display: flex;
   flex-direction: column;
   animation: slideIn var(--transition-slow);
@@ -299,9 +301,12 @@
   padding: var(--spacing-xl);
   display: flex;
   flex-direction: column;
-  gap: var(--spacing-lg);
+  gap: var(--spacing-md);
   align-items: center;
+  min-height: 0;
+  overflow-y: auto;
 }
+.crop-modal-body > * { flex-shrink: 0; }
 
 .crop-instructions {
   font-size: var(--font-size-sm);
@@ -319,7 +324,9 @@
   cursor: move;
   background: var(--bg-surface);
   box-shadow: var(--shadow-md);
-  max-width: 100%;
+  box-sizing: border-box;
+  /* As large as fits with the rest of the dialog */
+  width: min(100%, clamp(140px, 100dvh - 370px, 300px));
   height: auto;
 }
 
@@ -465,10 +472,6 @@
    CROP MODAL - RESPONSIVE
    ========================================================================== */
 @media (max-width: 768px) {
-  .crop-modal {
-    max-width: 95%;
-  }
-
   .crop-modal-header,
   .crop-modal-footer {
     padding: var(--spacing-md) var(--spacing-lg);
@@ -482,10 +485,6 @@
     padding: var(--spacing-lg);
   }
 
-  .crop-canvas {
-    max-width: 100%;
-  }
-
   .crop-controls {
     max-width: 100%;
   }
@@ -494,10 +493,6 @@
 @media (max-width: 480px) {
   .crop-modal-overlay {
     padding: var(--spacing-md);
-  }
-
-  .crop-modal {
-    max-width: 100%;
   }
 
   .crop-modal-header,
@@ -514,14 +509,6 @@
     gap: var(--spacing-md);
   }
 
-  .crop-modal-footer {
-    flex-direction: column;
-  }
-
-  .crop-cancel-btn,
-  .crop-confirm-btn {
-    width: 100%;
-  }
 }
 
 /* ==========================================================================

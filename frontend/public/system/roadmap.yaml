@@ -26,6 +26,9 @@ roadmap:
         completed: true
         time: "00:11"
     bugfixes:
+      - bug: "The dialogs for a new profile photo and for sending media are smaller and always fit the window."
+        fixed: true
+        time: "02:11"
       - bug: "Older messages stay readable if you close the app while a room gets a new key."
         fixed: true
         time: "01:14"
