@@ -10,6 +10,12 @@ roadmap:
       - feature: "**No accidental duplicate rooms:** creating a room for people who already share one offers that room first. You can still create a new one."
         completed: true
         time: "00:39"
+      - feature: "**Voice memos, redesigned.** Record, listen, send or delete in one place: the message bar. You can send without stopping first."
+        completed: true
+        time: "02:40"
+      - feature: "**Voice memos show their sound.** The waveform tells speech from silence. Tap or drag it to jump, also in older memos."
+        completed: true
+        time: "02:40"
       - feature: "**You tab** next to Rooms and People, with your profile and settings. Your photo, message sounds, key backup and sign-out moved there."
         completed: true
         time: "00:11"

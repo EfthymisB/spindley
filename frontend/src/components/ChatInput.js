@@ -7,7 +7,7 @@ import React, {
   useCallback,
   useMemo
 } from 'react'
-import { Send, Plus, X, Pencil, Reply } from 'lucide-react'
+import { Mic, Send, Plus, X, Pencil, Reply } from 'lucide-react'
 import { v4 as uuidv4 } from 'uuid'
 import debounce from 'lodash.debounce'
 import GifAndEmojiPicker from './GifAndEmpjiPicker'
@@ -63,6 +63,10 @@ const ChatInput = React.memo(
     const [nextEdit, setNextEdit] = useState(null)
     const [showInputActions, setShowInputActions] = useState(false)
     const [showPollCreator, setShowPollCreator] = useState(false)
+    // Chats and threads with a voice memo being recorded or waiting to be sent
+    const [memoPlaces, setMemoPlaces] = useState([])
+    const place = `${currentRoom}/${threadId || ''}`
+    const refocusRef = useRef(false)
 
     // Refs
     const mentionInputRef = useRef(null)
@@ -95,10 +99,7 @@ const ChatInput = React.memo(
           if (
             inputActionsRef.current &&
             !inputActionsRef.current.contains(e.target) &&
-            !e.target.closest('.expand-input-actions-btn') &&
-            // ensure we haven't clicked on 'voice-memo-recording' or 'voice-memo-preview'
-            !inputActionsRef.current.querySelector('.voice-memo-recording') &&
-            !inputActionsRef.current.querySelector('.voice-memo-preview')
+            !e.target.closest('.expand-input-actions-btn')
           ) {
             setShowInputActions(false)
           }
@@ -108,7 +109,7 @@ const ChatInput = React.memo(
       if (!showInputActions) return
 
       const dismiss = event => {
-        if (event.key === 'Escape' && !inputActionsRef.current?.querySelector('.voice-memo-recording, .voice-memo-preview, .emoji-picker-popup, .gif-picker-popup')) {
+        if (event.key === 'Escape' && !inputActionsRef.current?.querySelector('.emoji-picker-popup, .gif-picker-popup')) {
           setShowInputActions(false)
           inputActionsRef.current?.previousElementSibling?.focus()
         }
@@ -337,6 +338,18 @@ const ChatInput = React.memo(
         })
       }
     }
+
+    const closeVoiceMemo = closed => {
+      setMemoPlaces(places => places.filter(place => place !== closed))
+      // Back to typing, but without opening the phone keyboard
+      refocusRef.current = closed === place && !window.matchMedia('(pointer: coarse)').matches
+    }
+
+    // Once the text field is back on screen
+    useEffect(() => {
+      if (refocusRef.current) mentionInputRef.current.focusInput()
+      refocusRef.current = false
+    }, [memoPlaces])
 
     // Handle voice memo send. Returns whether it was sent
     const handleSendVoiceMemo = async (audioBlob, duration) => {
@@ -658,10 +671,16 @@ const ChatInput = React.memo(
               onSend={handleSendMedia}
               disabled={!socket}
             />
-            <VoiceMemoRecorder
-              onSend={handleSendVoiceMemo}
-              disabled={!socket}
-            />
+            <div className='input-action'>
+              <button
+                className='voice-memo-button'
+                title='Record voice memo'
+                onClick={() => { setShowInputActions(false); setMemoPlaces(places => [...places, place]) }}
+                disabled={!socket}
+              >
+                <Mic size={18} />
+              </button>
+            </div>
             <PollButton
               onClick={() => { setShowInputActions(false); setShowPollCreator(true) }}
               disabled={!socket}
@@ -688,6 +707,16 @@ const ChatInput = React.memo(
           >
             <Send size={20} />
           </button>
+
+          {memoPlaces.map(memoPlace => (
+            <VoiceMemoRecorder
+              key={memoPlace}
+              hidden={memoPlace !== place}
+              onSend={handleSendVoiceMemo}
+              onClose={() => closeVoiceMemo(memoPlace)}
+              onError={message => setToast({ message, type: 'error' })}
+            />
+          ))}
         </div>
 
         {nextEdit && (

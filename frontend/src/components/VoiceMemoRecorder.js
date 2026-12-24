@@ -1,192 +1,146 @@
 import React, { useState, useRef, useEffect } from 'react'
-import { Mic, Square, Play, Pause, Send, Upload, X } from 'lucide-react'
-import './VoiceMemoRecorder.css'
+import { LoaderCircle, Send, Square, Trash2 } from 'lucide-react'
+import { VoiceMemoPlayback, formatTime, pauseVoiceMemos } from './VoiceMemoPlayer'
+import { loudness } from '../utils/waveform'
+import './VoiceMemo.css'
 
-function VoiceMemoRecorder ({ onSend, disabled }) {
-  const [isRecording, setIsRecording] = useState(false)
-  const [recordingTime, setRecordingTime] = useState(0)
-  const [audioURL, setAudioURL] = useState(null)
-  const [isPlaying, setIsPlaying] = useState(false)
+// Takes the place of the message bar from the first second until the memo is sent or deleted.
+// Hidden while another chat is open.
+function VoiceMemoRecorder ({ hidden, onSend, onClose, onError }) {
+  const [started, setStarted] = useState(false)
+  const [seconds, setSeconds] = useState(0)
+  const [levels, setLevels] = useState([])
+  const [memo, setMemo] = useState(null) // { blob, url } once recorded
   const [sending, setSending] = useState(false)
-
-  const mediaRecorderRef = useRef(null)
-  const audioChunksRef = useRef([])
-  const timerRef = useRef(null)
-  const audioRef = useRef(null)
+  const recorderRef = useRef(null)
 
   useEffect(() => {
+    let closed = false
+    let stream, timer, url
+    const context = new AudioContext()
+    const release = () => {
+      clearInterval(timer)
+      stream?.getTracks().forEach(track => track.stop())
+      if (context.state !== 'closed') context.close()
+    }
+
+    const record = async () => {
+      stream = await navigator.mediaDevices.getUserMedia({ audio: true })
+      if (closed) return release()
+      pauseVoiceMemos()
+      const analyser = context.createAnalyser()
+      context.createMediaStreamSource(stream).connect(analyser)
+      const samples = new Float32Array(analyser.fftSize)
+
+      const recorder = new MediaRecorder(stream, { mimeType: 'audio/webm;codecs=opus' })
+      const chunks = []
+      recorder.ondataavailable = event => chunks.push(event.data)
+      // Also when the microphone is unplugged
+      recorder.onstop = () => {
+        release()
+        if (closed) return
+        const blob = new Blob(chunks, { type: 'audio/webm' })
+        url = URL.createObjectURL(blob)
+        setMemo({ blob, url })
+      }
+      recorder.start()
+      recorderRef.current = recorder
+      setStarted(true)
+
+      const start = performance.now()
+      timer = setInterval(() => {
+        analyser.getFloatTimeDomainData(samples)
+        const level = Math.min(1, loudness(samples) * 5) // Normal speech is around 0.1
+        setLevels(levels => [...levels.slice(-199), level])
+        setSeconds((performance.now() - start) / 1000)
+      }, 80)
+    }
+
+    record().catch(err => {
+      release()
+      if (closed) return
+      console.error('Failed to start recording:', err)
+      onError(err.name === 'NotSupportedError'
+        ? 'This browser cannot record voice memos'
+        : 'Could not access the microphone. Please check its permission.')
+      onClose()
+    })
+
     return () => {
-      // Cleanup
-      if (timerRef.current) {
-        clearInterval(timerRef.current)
-      }
-      if (
-        mediaRecorderRef.current &&
-        mediaRecorderRef.current.state !== 'inactive'
-      ) {
-        mediaRecorderRef.current.stop()
-      }
+      closed = true
+      if (recorderRef.current?.state === 'recording') recorderRef.current.stop()
+      release()
+      URL.revokeObjectURL(url)
     }
   }, [])
 
-  const startRecording = async () => {
-    try {
-      const stream = await navigator.mediaDevices.getUserMedia({ audio: true })
-
-      mediaRecorderRef.current = new MediaRecorder(stream, {
-        mimeType: 'audio/webm;codecs=opus'
-      })
-
-      audioChunksRef.current = []
-
-      mediaRecorderRef.current.ondataavailable = event => {
-        if (event.data.size > 0) {
-          audioChunksRef.current.push(event.data)
-        }
-      }
-
-      mediaRecorderRef.current.onstop = () => {
-        const audioBlob = new Blob(audioChunksRef.current, {
-          type: 'audio/webm'
-        })
-        const url = URL.createObjectURL(audioBlob)
-        setAudioURL(url)
-
-        // Stop all tracks
-        stream.getTracks().forEach(track => track.stop())
-      }
-
-      mediaRecorderRef.current.start()
-      setIsRecording(true)
-      setRecordingTime(0)
-
-      // Start timer
-      timerRef.current = setInterval(() => {
-        setRecordingTime(prev => prev + 1)
-      }, 1000)
-    } catch (err) {
-      console.error('Failed to start recording:', err)
-      alert('Could not access microphone. Please check permissions.')
-    }
+  const stop = () => {
+    if (recorderRef.current?.state === 'recording') recorderRef.current.stop()
   }
 
-  const stopRecording = () => {
-    if (
-      mediaRecorderRef.current &&
-      mediaRecorderRef.current.state !== 'inactive'
-    ) {
-      mediaRecorderRef.current.stop()
-      setIsRecording(false)
+  // Opening another chat stops the recording. It waits here to be sent or deleted.
+  useEffect(() => {
+    if (!hidden) return
+    if (!recorderRef.current) return onClose()
+    stop()
+    pauseVoiceMemos()
+  }, [hidden])
 
-      if (timerRef.current) {
-        clearInterval(timerRef.current)
-      }
-    }
-  }
-
-  const cancelRecording = () => {
-    stopRecording()
-    setAudioURL(null)
-    setRecordingTime(0)
-  }
-
-  const sendVoiceMemo = async () => {
-    if (!audioURL || sending) return
-
+  const send = async () => {
     setSending(true)
-    const sent = await onSend(
-      new Blob(audioChunksRef.current, { type: 'audio/webm' }),
-      recordingTime
-    )
-    setSending(false)
-    if (!sent) return // Keep the recording to try again
-
-    // Reset
-    setAudioURL(null)
-    setRecordingTime(0)
+    if (!memo) return stop() // Sent below, once the recording is ready
+    if (await onSend(memo.blob, Math.max(1, Math.floor(seconds)))) onClose()
+    else setSending(false) // Keep the recording to try again
   }
 
-  const togglePlayback = () => {
-    if (audioRef.current) {
-      if (isPlaying) {
-        audioRef.current.pause()
-      } else {
-        audioRef.current.play()
-      }
-      setIsPlaying(!isPlaying)
-    }
-  }
+  useEffect(() => {
+    if (!memo || !sending) return
+    if (hidden) setSending(false)
+    else send()
+  }, [memo])
 
-  const formatTime = seconds => {
-    const mins = Math.floor(seconds / 60)
-    const secs = seconds % 60
-    return `${mins}:${secs.toString().padStart(2, '0')}`
-  }
-
-  if (audioURL) {
-    // Preview mode
-    return (
-      <div className='voice-memo-preview'>
-        <audio
-          ref={audioRef}
-          src={audioURL}
-          onEnded={() => setIsPlaying(false)}
-        />
-        <button onClick={togglePlayback} className='play-button'>
-          {isPlaying ? (
-            <Pause size={18} style={{ verticalAlign: 'middle' }} />
-          ) : (
-            <Play size={18} style={{ verticalAlign: 'middle' }} />
-          )}
-        </button>
-        <span className='duration'>{formatTime(recordingTime)}</span>
-        <button
-          onClick={sendVoiceMemo}
-          disabled={sending}
-          className='send-memo-button'
-          aria-label={sending ? 'Sending voice memo' : 'Send voice memo'}
-        >
-          {sending ? (
-            <Upload className='spinning' size={18} style={{ verticalAlign: 'middle' }} />
-          ) : (
-            <Send size={18} style={{ verticalAlign: 'middle' }} />
-          )}
-        </button>
-        <button onClick={cancelRecording} disabled={sending} className='cancel-button'>
-          <X size={18} style={{ verticalAlign: 'middle' }} />
-        </button>
-      </div>
-    )
-  }
-
-  if (isRecording) {
-    // Recording mode
-    return (
-      <div className='voice-memo-recording'>
-        <div className='recording-indicator'>
-          <span className='recording-dot'></span>
-          <span className='recording-time'>{formatTime(recordingTime)}</span>
-        </div>
-        <button onClick={stopRecording} className='stop-button'>
-          <Square size={18} style={{ verticalAlign: 'middle' }} />
-        </button>
-        <button onClick={cancelRecording} className='cancel-button'>
-          <X size={18} style={{ verticalAlign: 'middle' }} />
-        </button>
-      </div>
-    )
-  }
-
-  // Start button
   return (
-    <div className='input-action voice-memo-button-container'>
+    <div className='voice-memo-bar' role='group' aria-label='Voice memo' hidden={hidden}>
       <button
-        onClick={startRecording}
-        disabled={disabled}
-        className='voice-memo-button'
-        title='Record voice memo'
+        className='voice-memo-delete'
+        onClick={onClose}
+        disabled={sending}
+        title='Delete recording'
+        aria-label='Delete recording'
       >
-        <Mic size={18} style={{ verticalAlign: 'middle' }} />
+        <Trash2 size={20} />
+      </button>
+
+      <div className='voice-memo-track'>
+        {memo ? (
+          <VoiceMemoPlayback file={memo} duration={seconds} autoFocus />
+        ) : (
+          <>
+            <button
+              className='voice-memo-stop'
+              onClick={stop}
+              autoFocus
+              title='Stop recording'
+              aria-label='Stop recording'
+            >
+              <Square size={16} fill='currentColor' />
+            </button>
+            <div className='voice-memo-live' aria-hidden='true'>
+              {levels.map((level, i) => <span key={i} style={{ height: `${level * 100}%` }} />)}
+            </div>
+            <span className={`voice-memo-duration ${started ? 'recording' : ''}`}>{formatTime(seconds)}</span>
+          </>
+        )}
+      </div>
+
+      <button
+        className='send-button'
+        onClick={send}
+        disabled={!started || sending}
+        title='Send voice memo'
+        aria-label={sending ? 'Sending voice memo' : 'Send voice memo'}
+      >
+        {sending ? <LoaderCircle className='spinning' size={20} /> : <Send size={20} />}
       </button>
     </div>
   )

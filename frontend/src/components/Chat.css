@@ -1271,9 +1271,6 @@ p.message-paragraph + p.message-paragraph {
   background: var(--bg-accent);
   color: white;
 }
-.input-extra-actions-container:has(.voice-memo-preview, .voice-memo-recording) > .input-action {
-  display: none;
-}
 
 /* .room-name {
   gap: var(--spacing-sm);

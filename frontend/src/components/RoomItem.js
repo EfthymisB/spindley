@@ -121,6 +121,8 @@ const RoomItem = memo(
                     ? 'Deleted message'
                     : room.last_message.type === 'poll'
                     ? 'Poll'
+                    : room.last_message.type === 'voice_memo'
+                    ? 'Voice memo'
                     : decryptedPreview}
                   {room.last_message.type === 'deleted' ? (
                     <Trash2 size={18} />

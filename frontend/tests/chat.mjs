@@ -759,9 +759,10 @@ try {
   await alice.getByLabel('Message options').click()
   await alice.locator('.voice-memo-button').click()
   await alice.waitForTimeout(3200)
-  await alice.locator('.voice-memo-recording .stop-button').click()
+  assert.ok(await alice.locator('.voice-memo-live span').count() > 20, 'No live waveform')
+  await alice.getByLabel('Stop recording').click()
   // A failed upload keeps the recording, and impatient clicks send it once.
-  const sendMemo = alice.locator('.send-memo-button')
+  const sendMemo = alice.locator('.voice-memo-bar .send-button')
   const memoUpload = '**/api/upload-voice-memo*'
   await alice.route(memoUpload, route => route.abort(), { times: 1 })
   await sendMemo.click()
@@ -780,8 +781,13 @@ try {
   assert.equal(await bob.locator('.voice-memo-message').count(), 1)
   await alice.unroute(memoUpload)
   console.log('Voice memo delivered once')
-  // Bob speeds the memo up and jumps to the middle.
+  // The test microphone beeps once a second, so the waveform has loud and silent parts.
   const memo = bob.locator('.voice-memo-message').last()
+  await bob.waitForFunction(() => {
+    const heights = [...document.querySelectorAll('.voice-memo-message .voice-memo-wave span')].map(bar => parseFloat(bar.style.height))
+    return heights.some(height => height > 90) && heights.some(height => height < 5)
+  })
+  // Bob speeds the memo up and jumps to the middle.
   const timeline = memo.getByLabel('Voice memo position')
   const speed = memo.getByLabel('Playback speed')
   const audio = () => memo.locator('audio').evaluate(a => ({ time: a.currentTime, rate: a.playbackRate, paused: a.paused }))
@@ -825,6 +831,13 @@ try {
   await fingers.detach()
   await bob.setViewportSize({ width: 1440, height: 960 })
   console.log('Voice memo sped up and moved through')
+  // Sent straight from the recording, without a stop in between.
+  await alice.getByLabel('Message options').click()
+  await alice.locator('.voice-memo-button').click()
+  await alice.locator('.voice-memo-live span').nth(5).waitFor({ state: 'attached' })
+  await sendMemo.click()
+  await alice.locator('.voice-memo-bar').waitFor({ state: 'detached' })
+  await bob.locator('.voice-memo-message').nth(1).waitFor()
   // Alice joins by voice and Bob by video, both on phones.
   for (const [page, button] of [[alice, '.audio-call-btn'], [bob, '.video-call-btn']]) {
     await page.setViewportSize({ width: 390, height: 844 })
@@ -1392,6 +1405,23 @@ try {
   await alice.locator('.chat-header .room-name').getByText('trio two').waitFor()
   await alice.locator('.room-item .room-name').getByText('trio two').waitFor()
   console.log('Existing room offered for the same members')
+  // Opening another chat stops a recording, which waits in its own chat.
+  const memoBar = alice.locator('.voice-memo-bar')
+  await field.fill('Unfinished text')
+  await alice.getByLabel('Message options').click()
+  await alice.locator('.voice-memo-button').click()
+  await alice.locator('.voice-memo-live span').nth(5).waitFor({ state: 'attached' })
+  assert.equal(await alice.locator('.input-area textarea').isVisible(), false)
+  await alice.locator('.room-item .room-name').getByText('trio', { exact: true }).click()
+  await memoBar.waitFor({ state: 'hidden' })
+  await field.waitFor()
+  await alice.locator('.room-item .room-name').getByText('trio two').click()
+  await memoBar.getByLabel('Play voice memo').waitFor()
+  await memoBar.getByLabel('Delete recording').click()
+  await memoBar.waitFor({ state: 'detached' })
+  assert.equal(await field.inputValue(), 'Unfinished text')
+  await field.fill('')
+  console.log('Voice memo waits in the chat it was recorded in')
 
   // On a touch screen the keyboard opens only on request, and stays open after sending
   const phone = await alice.context().newCDPSession(alice)
