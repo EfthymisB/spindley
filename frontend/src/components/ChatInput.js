@@ -682,6 +682,7 @@ const ChatInput = React.memo(
 
           <button
             className='send-button' aria-label='Send message'
+            onMouseDown={e => e.preventDefault()} // Keeps the phone keyboard open
             onClick={sendMessage}
             disabled={!inputMessage.trim()}
           >

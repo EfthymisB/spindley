@@ -26,6 +26,9 @@ roadmap:
         completed: true
         time: "00:11"
     bugfixes:
+      - bug: "**Phone keyboard:** it no longer opens by itself when you enter a chat, and it stays open after you send a message."
+        fixed: true
+        time: "01:13"
       - bug: "Opening an older message no longer jumps back to the newest one when something changes in the chat."
         fixed: true
         time: "00:59"
