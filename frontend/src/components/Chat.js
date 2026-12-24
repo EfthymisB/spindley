@@ -1136,6 +1136,8 @@ function Chat ({ username, userId, onLogout }) {
     const anchor = historyAnchor.current
     if (anchor) {
       historyAnchor.current = null
+      // Older messages are wanted, so the pending scroll to the newest one is not
+      isInitialLoadRef.current = false
       if (anchor.node.isConnected) {
         anchor.container.scrollTop += anchor.node.getBoundingClientRect().top - anchor.top
       }

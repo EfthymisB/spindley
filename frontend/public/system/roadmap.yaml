@@ -26,6 +26,9 @@ roadmap:
         completed: true
         time: "00:11"
     bugfixes:
+      - bug: "Opening an older message no longer jumps back to the newest one when something changes in the chat."
+        fixed: true
+        time: "00:59"
       - bug: "A new profile photo no longer shows up on other direct chats."
         fixed: true
         time: "00:39"
