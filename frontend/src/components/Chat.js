@@ -1151,8 +1151,10 @@ function Chat ({ username, userId, onLogout }) {
         messagesEndRef.current?.scrollIntoView({ behavior: 'instant' })
         isInitialLoadRef.current = false
         previousMessageCountRef.current = currentCount
-        const inputArea = document.querySelector('.input-area textarea')
-        inputArea?.focus()
+        // On a touch screen this would open the keyboard over the messages
+        if (!window.matchMedia('(pointer: coarse)').matches) {
+          document.querySelector('.input-area textarea')?.focus()
+        }
       }, 200)
       return () => clearTimeout(timer)
     }
