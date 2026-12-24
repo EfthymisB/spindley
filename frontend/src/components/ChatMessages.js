@@ -11,6 +11,7 @@ import { getMediaTypes } from '../services/api'
 
 import ChatMessageItem from './ChatMessageItem'
 import ImageViewer from './ImageViewer'
+import { backgroundImage } from '../utils/backgrounds'
 import { useStickToBottom } from '../utils/useStickToBottom'
 import { useName } from '../utils/people'
 
@@ -26,6 +27,7 @@ const ChatMessages = React.memo(
     hasMoreMessages,
     onLoadOlder,
     currentRoomData,
+    background,
     userId,
     username,
     allUsers,
@@ -178,7 +180,8 @@ const ChatMessages = React.memo(
     return (
       <>
         <div
-          className={`messages ${dragActive ? 'drag-active' : ''}`}
+          className={`messages ${dragActive ? 'drag-active' : ''} ${background ? 'with-background' : ''}`}
+          style={{ backgroundImage: backgroundImage(background) }}
           ref={messagesContainerRef}
           onScroll={handleScroll}
           onDragEnter={handleDrag}

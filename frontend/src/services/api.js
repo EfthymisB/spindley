@@ -135,6 +135,9 @@ export const toggleRoomMute = roomName => {
   return api.post(`/rooms/${encodeURIComponent(roomName)}/toggle-mute`)
 }
 
+export const setRoomBackground = (roomName, background) =>
+  api.put(`/rooms/${encodeURIComponent(roomName)}/background`, { background })
+
 export const getActivityStats = () => api.get('/stats/activity')
 
 export const uploadVoiceMemo = (room, audioBlob) => {

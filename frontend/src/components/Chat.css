@@ -781,6 +781,17 @@ p.message-paragraph + p.message-paragraph {
   gap: var(--spacing-sm);
 }
 
+/* The picture stays while the messages scroll. Notes without a bubble get a backing. */
+.messages.with-background { background-size: 480px; }
+.messages.with-background :is(.message-container.system, .no-more-messages, .no-messages, .loading-more, .divider-text) {
+  width: fit-content;
+  margin: 2px auto;
+  padding: 2px 10px;
+  border-radius: 14px;
+  background: #10121ad9;
+}
+.with-background .divider-line { height: 2px; }
+
 /* Typing indicator in messages */
 .jump-to-bottom {
   position: relative;

@@ -1486,7 +1486,29 @@ try {
   assert.equal(await direct.locator('.group-avatar').count(), 0)
   await groups.locator('.room-item').filter({ hasText: 'family' }).click()
   await alice.locator('.chat-header .person-status').getByText(/^\d+ members?$/).waitFor()
+  // A background belongs to one person and one room, and is still there after a reload
+  const background = page => page.locator('.messages').evaluate(node => getComputedStyle(node).backgroundImage)
+  const trio = async page => {
+    await page.locator('.room-item .room-name').getByText('trio', { exact: true }).click()
+    await page.locator('.chat-header .room-name').getByText('trio', { exact: true }).waitFor()
+  }
+  await trio(alice)
+  await alice.getByTitle('Room settings').click()
+  const chosen = alice.waitForResponse(r => r.url().endsWith('/trio/background') && r.ok())
+  await alice.getByRole('radio', { name: 'Deep sea' }).click()
+  await chosen
+  assert.match(await background(alice), /sea-.*webp/)
+  await alice.reload()
+  await trio(alice)
+  await alice.locator('.messages.with-background').waitFor()
+  assert.match(await background(alice), /sea-.*webp/)
+  await openTab(device, 'Rooms')
+  await trio(device)
+  assert.equal(await background(device), 'none')
+  await openTab(device, 'You')
   await direct.locator('.room-item').filter({ hasText: 'Bobby Tables' }).click()
+  await alice.locator('.chat-header .room-name').getByText('Bobby Tables').waitFor()
+  assert.equal(await background(alice), 'none')
   // The status goes below the name, so it takes no width from it on a phone
   await alice.setViewportSize({ width: 320, height: 640 })
   assert.ok(await alice.locator('.room-title').evaluate(({ children: [name, status] }) =>
