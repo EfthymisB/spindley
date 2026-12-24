@@ -31,8 +31,8 @@ jobs:
           ls -d /usr/lib/postgresql/*/bin | tail -1 >> "$GITHUB_PATH"
       - name: Unit tests
         run: npm test --prefix frontend
-      - name: Build
-        run: npm run build --prefix frontend
+      - name: Build and package
+        run: python deploy/package.py # What update.bat sends to the server
       - name: Security tests
         run: python backend/test_security.py
       - name: Browser test
