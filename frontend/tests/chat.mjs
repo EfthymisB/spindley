@@ -475,6 +475,8 @@ try {
     await alice.locator('.media-upload-container input').first().setInputFiles(await drawing(...image))
     await alice.locator('.send-media-btn').click()
     await bob.locator('.media-message').nth(count).waitFor()
+    // The list moves once it is loaded, and a click could miss
+    await bob.waitForFunction(count => document.querySelectorAll('.media-message')[count].querySelector('img').naturalWidth > 0, count)
   }
   await picture('one.png', 1600, 900, 'teal')
   for (const content of ['between a', 'between b', 'between c']) {
@@ -645,6 +647,14 @@ try {
   const wanted = bob.locator(`[data-message-id="${savedId}"]`)
   assert.equal(await wanted.count(), 0)
   await openStarred(bob)
+  // The chat grows right as the jump starts, which must not stop it
+  await bob.evaluate(() => new MutationObserver((changes, observer) => {
+    if (!document.querySelector('.highlight-message')) return
+    observer.disconnect()
+    const space = document.createElement('div')
+    space.style.height = '4px'
+    ;[...document.querySelectorAll('.messages [data-message-id]')].at(-1).after(space)
+  }).observe(document.querySelector('.messages'), { attributeFilter: ['class'], subtree: true }))
   await starredItems(bob).click()
   await bob.locator(`[data-message-id="${savedId}"].highlight-message`).waitFor()
   const inView = id => {
