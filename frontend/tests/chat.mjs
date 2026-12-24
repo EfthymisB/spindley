@@ -727,6 +727,18 @@ try {
     await alice.locator('.media-preview-container').waitFor({ state: 'detached' })
   }
   const photo = await sample('photo')
+  // Upload dialogs stay inside a low window
+  const fits = async (page, dialog) => assert.ok(await page.locator(dialog).evaluate(node =>
+    [node, ...node.querySelectorAll('button')].every(part => {
+      const box = part.getBoundingClientRect()
+      return box.top >= 0 && box.left >= 0 && box.bottom <= innerHeight && box.right <= innerWidth
+    })), dialog + ' does not fit')
+  await alice.setViewportSize({ width: 1280, height: 480 })
+  await chooseFile(photo)
+  await alice.locator('.media-preview img').waitFor()
+  await fits(alice, '.media-preview-container')
+  await alice.locator('.media-preview-container').getByLabel('Cancel').click()
+  await alice.setViewportSize({ width: 1440, height: 960 })
   for (const compressed of [true, false]) {
     await chooseFile(photo)
     assert.ok(await compress.isChecked())
@@ -1492,6 +1504,15 @@ try {
   await device.locator('.incoming-call').waitFor({ state: 'detached' })
   console.log('Display name and status shown to others, do not disturb silences calls')
 
+  const cropFits = async (width, height) => {
+    await device.setViewportSize({ width, height })
+    await device.locator('.avatar-upload-container input').setInputFiles(photo)
+    await device.locator('.crop-canvas').waitFor()
+    await device.waitForTimeout(500) // Slides in
+    await fits(device, '.crop-modal')
+    await device.locator('.crop-cancel-btn').click()
+  }
+  await cropFits(1280, 540)
   for (const width of [1440, 320, 390]) {
     await device.setViewportSize({ width, height: 800 })
     if (width <= 768 && !await device.locator('.sidebar.sidebar-open').count()) {
@@ -1501,6 +1522,9 @@ try {
     await tab.waitFor()
     assert.ok(await tab.evaluate(node => node.scrollWidth <= node.clientWidth), 'Horizontal overflow in settings at ' + width)
   }
+
+  await cropFits(390, 640)
+  await device.setViewportSize({ width: 390, height: 800 })
 
   const attached = Buffer.from(await device.evaluate(async () => {
     const canvas = Object.assign(document.createElement('canvas'), { width: 640, height: 400 })

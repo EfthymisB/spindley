@@ -159,9 +159,10 @@ function AvatarUpload ({ currentAvatarUrl, username, onUpload, setToast }) {
     const canvas = canvasRef.current
     if (!canvas) return
 
+    // The canvas can be shown smaller than it is drawn
     const rect = canvas.getBoundingClientRect()
-    const x = e.clientX - rect.left
-    const y = e.clientY - rect.top
+    const x = (e.clientX - rect.left) * canvas.width / rect.width
+    const y = (e.clientY - rect.top) * canvas.height / rect.height
 
     setIsDragging(true)
     setDragStart({ x, y })
@@ -174,8 +175,8 @@ function AvatarUpload ({ currentAvatarUrl, username, onUpload, setToast }) {
     if (!canvas) return
 
     const rect = canvas.getBoundingClientRect()
-    const x = e.clientX - rect.left
-    const y = e.clientY - rect.top
+    const x = (e.clientX - rect.left) * canvas.width / rect.width
+    const y = (e.clientY - rect.top) * canvas.height / rect.height
 
     const deltaX = x - dragStart.x
     const deltaY = y - dragStart.y
