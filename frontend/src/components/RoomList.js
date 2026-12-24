@@ -45,6 +45,7 @@ const RoomList = forwardRef(
     const [groupError, setGroupError] = useState('')
     const [selectedUsers, setSelectedUsers] = useState([])
     const [groupName, setGroupName] = useState('')
+    const [existingRoom, setExistingRoom] = useState(null) // Has the same members as the new one
     const [decryptedThreadPreviews, setDecryptedThreadPreviews] = useState({})
     const [roomThreads, setRoomThreads] = useState({})
     const [expandedThreads, setExpandedThreads] = useState({})
@@ -146,22 +147,37 @@ const RoomList = forwardRef(
       refreshRooms: loadRooms,
       openCreateRoom: () => {
         setGroupError('')
+        setExistingRoom(null)
         groupDialog.current.showModal()
         groupDialog.current.querySelector('input').focus()
       }
     }))
 
-    const handleCreateGroup = async () => {
+    const openRoom = room => {
+      onRoomChange(room)
+      groupDialog.current?.close()
+      setGroupName('')
+      setSelectedUsers([])
+    }
+
+    const handleCreateGroup = async (createAnyway = false) => {
       if (creating || !groupName.trim() || !selectedUsers.length) return
       setCreating(true)
       setGroupError('')
       try {
+        if (!createAnyway) {
+          // Not the rooms prop, which holds search results only
+          const { data } = await getRooms()
+          const [match] = data.rooms
+            .filter(({ members }) => members.length === selectedUsers.length + 1 &&
+              selectedUsers.every(id => members.some(member => member.id === id)))
+            .sort((a, b) => new Date(b.last_message?.time ?? 0) - new Date(a.last_message?.time ?? 0))
+          setExistingRoom(match)
+          if (match) return
+        }
         const response = await createRoom(groupName.trim(), 'group', selectedUsers)
         await loadRooms()
-        onRoomChange(response.data)
-        groupDialog.current?.close()
-        setGroupName('')
-        setSelectedUsers([])
+        openRoom(response.data)
       } catch (err) {
         console.error('Failed to create group:', err)
         const detail = err.response?.data?.detail
@@ -172,6 +188,7 @@ const RoomList = forwardRef(
     }
 
     const toggleUserSelection = userId => {
+      setExistingRoom(null)
       setSelectedUsers(prev =>
         prev.includes(userId)
           ? prev.filter(id => id !== userId)
@@ -296,6 +313,24 @@ const RoomList = forwardRef(
                 ))}
               </div>
               {groupError && <div role='alert'>{groupError}</div>}
+              {existingRoom ? (
+                <>
+                  <div role='status'>
+                    {existingRoom.room_type === 'dm' ? 'You already have a direct chat with ' : 'You already have a room with the same members: '}
+                    <strong>{existingRoom.display_name}</strong>. Use it instead?
+                  </div>
+                  <div className='group-actions'>
+                    <button type='button' autoFocus disabled={creating} className='create-btn'
+                      onClick={() => openRoom(existingRoom)}>
+                      Use existing
+                    </button>
+                    <button type='button' disabled={creating} className='cancel-btn'
+                      onClick={() => handleCreateGroup(true)}>
+                      {creating ? 'Creating...' : 'Create new room'}
+                    </button>
+                  </div>
+                </>
+              ) : (
               <div className='group-actions'>
                 <button type='submit' disabled={creating || !groupName.trim() || !selectedUsers.length} className='create-btn'>
                   {creating ? 'Creating...' : 'Create room'}
@@ -307,6 +342,7 @@ const RoomList = forwardRef(
                   Cancel
                 </button>
               </div>
+              )}
           </form>
         </dialog>
       </>

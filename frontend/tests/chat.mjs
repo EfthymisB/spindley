@@ -1359,6 +1359,25 @@ try {
   assert.match(inFamily, /@all/)
   assert.doesNotMatch(inFamily, /@bob|@carol/)
   console.log('Only room members suggested for tagging')
+
+  // The same people again: offer the room they have, and make another only when declined
+  const newRoom = async (name, people) => {
+    await alice.getByTitle('Create a Room').click()
+    await alice.getByPlaceholder('Group name').fill(name)
+    for (const person of people) await alice.locator('.user-item-selectable').filter({ hasText: person }).click()
+    await alice.locator('.create-btn').click()
+  }
+  const roomCount = await alice.locator('.room-item').count()
+  await newRoom('trio two', ['bob', 'carol'])
+  await alice.locator('.room-dialog [role=status]').getByText('trio').waitFor()
+  await alice.getByRole('button', { name: 'Use existing' }).click()
+  await alice.locator('.chat-header .room-name').getByText('trio', { exact: true }).waitFor()
+  assert.equal(await alice.locator('.room-item').count(), roomCount)
+  await newRoom('trio two', ['bob', 'carol'])
+  await alice.getByRole('button', { name: 'Create new room' }).click()
+  await alice.locator('.chat-header .room-name').getByText('trio two').waitFor()
+  await alice.locator('.room-item .room-name').getByText('trio two').waitFor()
+  console.log('Existing room offered for the same members')
   assert.equal(errors.length, 0, errors.join())
   await carol.context().close()
   console.log('Room works before a member sets up encryption, and includes them after')

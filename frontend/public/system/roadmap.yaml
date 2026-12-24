@@ -4,6 +4,9 @@ roadmap:
       - feature: "**Direct chats and group rooms are easy to tell apart.** The Rooms tab lists them separately, direct chats first. Groups have square pictures and show how many members they have."
         completed: true
         time: "00:39"
+      - feature: "**No accidental duplicate rooms:** creating a room for people who already share one offers that room first. You can still create a new one."
+        completed: true
+        time: "00:39"
       - feature: "**You tab** next to Rooms and People, with your profile and settings. Your photo, message sounds, key backup and sign-out moved there."
         completed: true
         time: "00:11"
