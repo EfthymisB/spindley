@@ -23,6 +23,9 @@ roadmap:
         completed: true
         time: "23:50"
     bugfixes:
+      - bug: "**Room settings:** a new background, name or picture no longer disappears for a moment on a slow connection."
+        fixed: true
+        time: "23:55"
       - bug: "The feedback windows close when you click outside them."
         fixed: true
         time: "23:10"

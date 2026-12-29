@@ -1515,11 +1515,27 @@ try {
     await page.locator('.chat-header .room-name').getByText('trio', { exact: true }).waitFor()
   }
   await trio(alice)
+  // The room list is asked for before the choice and arrives after it
+  let listAsked, releaseList
+  const asked = new Promise(resolve => { listAsked = resolve })
+  const released = new Promise(resolve => { releaseList = resolve })
+  await alice.route('**/api/rooms', async route => {
+    const response = await route.fetch()
+    listAsked()
+    await released
+    await route.fulfill({ response })
+  }, { times: 1 })
+  await openTab(alice, 'People')
+  await openTab(alice, 'Rooms')
+  await asked
   await alice.getByTitle('Room settings').click()
   const chosen = alice.waitForResponse(r => r.url().endsWith('/trio/background') && r.ok())
   await alice.getByRole('radio', { name: 'Deep sea' }).click()
   await chosen
-  assert.match(await background(alice), /sea-.*webp/)
+  const listAgain = alice.waitForRequest(r => r.url().endsWith('/api/rooms'))
+  releaseList()
+  await (await listAgain).response()
+  assert.match(await background(alice), /sea-.*webp/, 'Background replaced by an older room list')
   await alice.reload()
   await trio(alice)
   await alice.locator('.messages.with-background').waitFor()

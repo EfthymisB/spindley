@@ -131,6 +131,7 @@ function Chat ({ username, userId, onLogout }) {
   const messagesEndRef = useRef(null)
   const messagesContainerRef = useRef(null)
   const roomListRef = useRef(null)
+  const roomChanges = useRef(0) // Made here, so a list asked for before is out of date
   const voiceCallRef = useRef(null)
   const isInitialLoadRef = useRef(true)
   const notificationSoundRef = useRef(null)
@@ -1760,6 +1761,7 @@ function Chat ({ username, userId, onLogout }) {
 
             <RoomList
               ref={roomListRef}
+              roomChanges={roomChanges}
               currentRoom={currentRoom}
               onRoomChange={room => {
                 setRoomSearch('')
@@ -2133,6 +2135,7 @@ function Chat ({ username, userId, onLogout }) {
               else document.querySelector('.chat-header-expand-actions-btn')?.focus()
             }}
             onRoomUpdate={(name, change) => {
+              roomChanges.current++
               setCurrentRoomData(room => room?.name === name ? { ...room, ...change } : room)
               setRooms(prev => prev.map(room => room.name === name ? { ...room, ...change } : room))
             }}
