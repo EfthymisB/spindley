@@ -198,6 +198,7 @@ async def management(main, request, register, connect, password, ta, tb):
         # Only for administrators
         await request("GET", "admin/users", expected=401)
         await request("GET", "admin/users", tb, 403)
+        await request("GET", "admin/stats", tb, 403)
         await request("POST", "admin/invitations", tb, 403, json={"email": "x@test.invalid"})
         await request("DELETE", "admin/invitations/x", tb, 403)
         for action in ("sign_out", "ban", "reset_account", "make_admin"):
@@ -568,6 +569,18 @@ async def exercise():
             await request("GET","messages?room=private",tb,403)
             await request("POST","rooms/private/keys",ta,json={"encrypted_keys":{"1":"new"}})
             assert await main.send_message("a", {"room":"private","content":"stale","key_version":key}) is False
+            stats = await request("GET", "admin/stats", ta)
+            async with main.async_session_maker() as db:
+                kinds = [m.message_type for m in await db.scalars(select(main.Message))]
+            assert "deleted" in kinds and "system.member_added" in kinds
+            texts, voices = kinds.count("text"), kinds.count("voice_memo")
+            assert stats["messages"] == {"total": texts + voices, "week": texts + voices,
+                                         "types": {"text": texts, "voice_memo": voices}}, stats
+            assert stats["users"] == {"total": 3, "online": 2, "active": 3, "with_2fa": 0}, stats
+            assert stats["rooms"]["groups"] == 1 and stats["storage"]["database"] > 0, stats
+            with tempfile.TemporaryDirectory() as folder, patch.object(main, "MEDIA_DIR", Path(folder)):
+                (Path(folder) / "photo").write_bytes(b"x" * 1500)
+                assert (await request("GET", "admin/stats", ta))["storage"]["media"] == 1500
             await main.disconnect("a")
             await main.disconnect("b")
 

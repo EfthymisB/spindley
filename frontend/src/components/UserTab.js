@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { createPortal } from 'react-dom'
-import { Bell, BellOff, Inbox, KeyRound, LogOut, MessageSquareWarning, MonitorX, Shield, Smartphone, Users } from 'lucide-react'
+import { Bell, BellOff, ChartColumn, Inbox, KeyRound, LogOut, MessageSquareWarning, MonitorX, Shield, Smartphone, Users } from 'lucide-react'
+import AppStats from './AppStats'
 import AvatarUpload from './AvatarUpload'
 import { FeedbackForm, FeedbackInbox } from './Feedback'
 import StatusDot from './StatusDot'
@@ -15,7 +16,7 @@ function UserTab ({
 }) {
   const [account, setAccount] = useState(null)
   const [busy, setBusy] = useState(false)
-  const [dialog, setDialog] = useState(null) // 'feedback', 'inbox', 'users' or 'totp'
+  const [dialog, setDialog] = useState(null) // 'feedback', 'inbox', 'users', 'stats' or 'totp'
 
   useEffect(() => {
     getCurrentUser().then(({ data }) => setAccount(data)).catch(() => {
@@ -196,6 +197,9 @@ function UserTab ({
             <button className='settings-button' onClick={() => setDialog('inbox')}>
               <Inbox size={18} /> Received feedback
             </button>
+            <button className='settings-button' onClick={() => setDialog('stats')}>
+              <ChartColumn size={18} /> App statistics
+            </button>
           </section>
         )}
 
@@ -217,6 +221,7 @@ function UserTab ({
         }} />
       )}
       {dialog === 'inbox' && <FeedbackInbox onClose={() => setDialog(null)} />}
+      {dialog === 'stats' && <AppStats onClose={() => setDialog(null)} />}
       {dialog === 'users' && <UserAdmin account={account} onClose={() => setDialog(null)} />}
       {/* Turning it on replaces the session, so the app starts again with the new one */}
       {dialog === 'totp' && createPortal(

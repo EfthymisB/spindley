@@ -9,6 +9,7 @@ import re
 import mimetypes
 import os
 import secrets
+import shutil
 import unicodedata
 import uuid
 
@@ -3532,6 +3533,56 @@ async def list_accounts(admin: User = Depends(get_admin), session: AsyncSession 
         } for user in users],
         "invitations": [{"id": entry.digest, "email": entry.email, "expires": entry.expires.isoformat()}
                         for entry in invited],
+    }
+
+
+def folder_size(folder):
+    size = 0
+    for file in folder.iterdir():
+        try:
+            size += file.stat().st_size
+        except FileNotFoundError:
+            pass  # Deleted in the meantime
+    return size
+
+
+@api.get("/admin/stats")
+@handle_errors
+async def get_app_stats(admin: User = Depends(get_admin), session: AsyncSession = Depends(get_session)):
+    week_ago = datetime.now(timezone.utc) - timedelta(days=7)
+    online = {identity["user_id"] for identity in active_users.values()}
+
+    def count(*conditions):
+        return func.count().filter(*conditions)
+
+    users = (await session.execute(select(
+        func.count().label("total"),
+        count(or_(User.last_login > week_ago, User.id.in_(online))).label("active"),
+        count(User.totp_enabled).label("with_2fa"),
+    ).select_from(User))).one()
+    rooms = dict((await session.execute(select(Room.room_type, func.count()).group_by(Room.room_type))).all())
+    # Notices of the app and deleted messages do not count
+    messages = (await session.execute(
+        select(Message.message_type, func.count(), count(Message.timestamp > week_ago))
+        .where(Message.message_type != "deleted", ~Message.message_type.startswith("system"))
+        .group_by(Message.message_type)
+    )).all()
+    media, voice_memos, avatars, disk = await asyncio.gather(
+        *(asyncio.to_thread(folder_size, folder) for folder in (MEDIA_DIR, VOICE_MEMOS_DIR, AVATARS_DIR)),
+        asyncio.to_thread(shutil.disk_usage, MEDIA_DIR))
+    return {
+        "users": {"total": users.total, "online": len(online), "active": users.active, "with_2fa": users.with_2fa},
+        "rooms": {"groups": rooms.get("group", 0), "direct": rooms.get("dm", 0)},
+        "messages": {
+            "total": sum(total for _, total, _ in messages),
+            "week": sum(week for _, _, week in messages),
+            "types": {kind: total for kind, total, _ in messages},
+        },
+        "storage": {
+            "media": media, "voice_memos": voice_memos, "avatars": avatars,
+            "database": await session.scalar(select(func.pg_database_size(func.current_database()))),
+            "free": disk.free,
+        },
     }
 
 

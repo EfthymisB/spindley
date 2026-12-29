@@ -13,6 +13,7 @@ import io from 'socket.io-client'
 import {
   Bell,
   BellOff,
+  Github,
   Hash,
   Menu,
   Headset,
@@ -70,7 +71,7 @@ import StatusDot from './StatusDot'
 import UserTab from './UserTab'
 import RoomSidebar from './RoomSidebar'
 import ThreadView from './ThreadView'
-import { getSocketUrl } from '../config'
+import { REPOSITORY, getSocketUrl } from '../config'
 import { NamesContext, callsAreSilent, messagesAreSilent, statusLabel } from '../utils/people'
 
 const MESSAGES_CHUNK_SIZE = 50
@@ -1884,6 +1885,9 @@ function Chat ({ username, userId, onLogout }) {
         <div className='sidebar-footer'>
           <Roadmap />
           <FAQ />
+          <a className='roadmap-button' href={REPOSITORY} target='_blank' rel='noreferrer' title='Spindley on GitHub'>
+            <Github size={24} />
+          </a>
         </div>
       </div>
 

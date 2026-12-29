@@ -62,8 +62,9 @@ dev/
 *.dpapi
 *.pem
 *.key
-.claude/
-CLAUDE.md
+.claude/*
+!.claude/CLAUDE.md
+/CLAUDE.md
 PROJECT_CONTEXT.md
 claude_summaries/
 /SECURITY-REVIEW.md

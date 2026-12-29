@@ -106,6 +106,8 @@ export const getFeedback = () => api.get('/feedback')
 
 export const getAccounts = () => api.get('/admin/users')
 
+export const getAppStats = () => api.get('/admin/stats')
+
 export const manageAccount = (userId, action, confirmation) =>
   api.post(`/admin/users/${userId}`, { action, ...confirmation })
 

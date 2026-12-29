@@ -1,8 +1,9 @@
 import React, { useState, useEffect } from 'react'
 import ReactMarkdown from 'react-markdown'
 import remarkGfm from 'remark-gfm'
-import { Map, X, CheckCircle, Circle, Wrench, Heart, Bug } from 'lucide-react'
+import { Map, X, CheckCircle, Circle, Wrench, Heart, Bug, Search } from 'lucide-react'
 import yaml from 'js-yaml'
+import { REPOSITORY } from '../config'
 
 import './Roadmap.css'
 
@@ -22,10 +23,20 @@ function newestFirst (groups) {
   })).sort((a, b) => dateValue(b.date) - dateValue(a.date))
 }
 
+const TYPES = { all: 'All', features: 'Features', bugs: 'Bugs' }
+
+// Every word has to be in the text as it is shown, or be the number of its issue
+function matches (text, search, issue) {
+  const shown = `${text.replace(/[*`]/g, '')} ${issue ? '#' + issue : ''}`.toLowerCase()
+  return search.toLowerCase().split(/\s+/).every(word => shown.includes(word))
+}
+
 function Roadmap () {
   const [showRoadmap, setShowRoadmap] = useState(false)
   const [roadmapData, setRoadmapData] = useState(null)
   const [loading, setLoading] = useState(false)
+  const [search, setSearch] = useState('')
+  const [type, setType] = useState('all')
 
   useEffect(() => {
     if (showRoadmap && !roadmapData) {
@@ -58,6 +69,18 @@ function Roadmap () {
       return <div className='roadmap-error'>Failed to load roadmap.</div>
     }
 
+    const roadmap = roadmapData.roadmap.map(({ date, entries }) => ({
+      date,
+      entries: entries.filter(({ feature, bug, issue }) =>
+        (type === 'all' || (type === 'bugs') === Boolean(bug)) && matches(feature ?? bug, search, issue))
+    })).filter(({ entries }) => entries.length)
+    const wishlist = type === 'bugs' ? [] : (roadmapData.wishlist ?? []).filter(wish => matches(wish, search))
+    const bugs = type === 'features' ? [] : (roadmapData.bugs ?? []).filter(bug => matches(bug, search))
+
+    if (!roadmap.length && !wishlist.length && !bugs.length) {
+      return <div className='roadmap-loading' role='status'>Nothing found.</div>
+    }
+
     return (
       <>
         <table className='roadmap-table'>
@@ -68,14 +91,22 @@ function Roadmap () {
             </tr>
           </thead>
           <tbody>
-            {roadmapData.roadmap.map(({ date, entries }) => (
+            {roadmap.map(({ date, entries }) => (
               <React.Fragment key={date}>
                 <tr>
                   <td colSpan={2} className='roadmap-date'>{date}</td>
                 </tr>
                 {entries.map((entry, index) => (
                   <tr key={index}>
-                    <td>{renderMarkdown(entry.feature ?? entry.bug)}</td>
+                    <td>
+                      {renderMarkdown(entry.feature ?? entry.bug)}
+                      {entry.issue && (
+                        <a className='roadmap-issue' href={`${REPOSITORY}/issues/${entry.issue}`}
+                          target='_blank' rel='noreferrer'>
+                          Issue #{entry.issue}
+                        </a>
+                      )}
+                    </td>
                     <td>
                       <div className='roadmap-status'>
                         {entry.fixed ? (
@@ -94,14 +125,14 @@ function Roadmap () {
             ))}
 
             {/* Wishlist Section */}
-            {roadmapData.wishlist && roadmapData.wishlist.length > 0 && (
+            {wishlist.length > 0 && (
               <>
                 <tr>
                   <td colSpan={2} className='roadmap-wishlist'>
                     <Heart size={16} /> Wish list
                   </td>
                 </tr>
-                {roadmapData.wishlist.map((wish, wishIdx) => (
+                {wishlist.map((wish, wishIdx) => (
                   <tr key={`wish-${wishIdx}`}>
                     <td>{renderMarkdown(wish)}</td>
                     <td></td>
@@ -111,14 +142,14 @@ function Roadmap () {
             )}
 
             {/* Bugs Section */}
-            {roadmapData.bugs && roadmapData.bugs.length > 0 && (
+            {bugs.length > 0 && (
               <>
                 <tr>
                   <td colSpan={2} className='roadmap-buglist'>
                     <Bug size={16} /> Bugs
                   </td>
                 </tr>
-                {roadmapData.bugs.map((bug, bugIdx) => (
+                {bugs.map((bug, bugIdx) => (
                   <tr key={`bug-${bugIdx}`}>
                     <td>{renderMarkdown(bug)}</td>
                     <td></td>
@@ -159,6 +190,27 @@ function Roadmap () {
               >
                 <X size={24} />
               </button>
+            </div>
+
+            <div className='roadmap-filters'>
+              <div className='search-bar'>
+                <Search size={16} />
+                <input type='text' aria-label='Search the roadmap' placeholder='Search the roadmap'
+                  value={search} onChange={event => setSearch(event.target.value)} />
+                {search && (
+                  <button className='clear-search' aria-label='Clear search' onClick={() => setSearch('')}>
+                    <X size={16} />
+                  </button>
+                )}
+              </div>
+              <div role='radiogroup' aria-label='Show'>
+                {Object.entries(TYPES).map(([id, label]) => (
+                  <label key={id}>
+                    <input type='radio' name='roadmap-type' checked={type === id} onChange={() => setType(id)} />
+                    {label}
+                  </label>
+                ))}
+              </div>
             </div>
 
             <div className='roadmap-content'>
