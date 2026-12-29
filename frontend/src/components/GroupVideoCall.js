@@ -691,11 +691,11 @@ function GroupVideoCall ({ socket, username, userId, roomName, rooms, buttonSlot
         <div className='call-start-buttons'>
           <button
             onClick={() => startCall(false)}
-            disabled={busy}
+            disabled={Boolean(busy)}
             className='audio-call-btn'
             title={
               busy
-                ? 'You are already in a call'
+                ? busy
                 : openCall
                 ? `Join call (${openCall.user_ids.length} in call)`
                 : 'Start audio call'
@@ -705,11 +705,11 @@ function GroupVideoCall ({ socket, username, userId, roomName, rooms, buttonSlot
           </button>
           <button
             onClick={() => startCall(true)}
-            disabled={busy}
+            disabled={Boolean(busy)}
             className='video-call-btn'
             title={
               busy
-                ? 'You are already in a call'
+                ? busy
                 : openCall
                 ? `Join with video (${openCall.user_ids.length} in call)`
                 : 'Start video call'

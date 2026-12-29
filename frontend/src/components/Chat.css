@@ -948,6 +948,15 @@ p.message-paragraph + p.message-paragraph {
   font-size: 0.7rem;
 }
 
+.soft-ban-notice {
+  margin: 0;
+  padding: var(--spacing-md) var(--spacing-lg);
+  background: var(--warning-bg);
+  color: var(--text-primary);
+  font-size: var(--font-size-sm);
+  text-align: center;
+}
+
 .input-area-container {
   position: relative;
   background: var(--bg-sidebar);

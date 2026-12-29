@@ -1,43 +1,85 @@
 roadmap:
+  - date: "Dec 29 2026"
+    items:
+      - feature: "**Manage users in the app.** Administrators invite people, sign them out, ban them or make them administrator from the You tab."
+        completed: true
+        time: "23:10"
+      - feature: "**Forgot your password?** An administrator gives you a code to choose a new one. You confirm it with your authenticator app or recovery phrase, and keep your messages."
+        completed: true
+        time: "23:10"
+      - feature: "**Lost your authenticator or recovery phrase too?** An administrator can reset your account, so you start with new keys and stay in your rooms."
+        completed: true
+        time: "23:10"
+      - feature: "**Status** is now four buttons, so you see all choices at once."
+        completed: true
+        time: "23:10"
+      - feature: "**Search the App Roadmap,** show only features or bugs, and open the GitHub issue behind a change."
+        completed: true
+        time: "23:50"
+      - feature: "**App statistics** for administrators: people, rooms, messages and the space that files use."
+        completed: true
+        time: "23:50"
+      - feature: "**Spindley on GitHub:** a link to the source code at the bottom of the side bar."
+        completed: true
+        time: "23:50"
+    bugfixes:
+      - bug: "**Room settings:** a new background, name or picture no longer disappears for a moment on a slow connection."
+        fixed: true
+        time: "23:55"
+      - bug: "The feedback windows close when you click outside them."
+        fixed: true
+        time: "23:10"
   - date: "Dec 24 2026"
     items:
       - feature: "**Chat backgrounds.** Pick one of 8 patterns in the settings of each room. Only you see your choice, on all your devices."
         completed: true
         time: "02:17"
+        issue: 67
       - feature: "**Direct chats and group rooms are easy to tell apart.** The Rooms tab lists them separately, direct chats first. Groups have square pictures and show how many members they have."
         completed: true
         time: "00:39"
+        issue: 60
       - feature: "**No accidental duplicate rooms:** creating a room for people who already share one offers that room first. You can still create a new one."
         completed: true
         time: "00:39"
+        issue: 61
       - feature: "**Voice memos, redesigned.** Record, listen, send or delete in one place: the message bar. You can send without stopping first."
         completed: true
         time: "02:40"
+        issue: 69
       - feature: "**Voice memos show their sound.** The waveform tells speech from silence. Tap or drag it to jump, also in older memos."
         completed: true
         time: "02:40"
+        issue: 69
       - feature: "**You tab** next to Rooms and People, with your profile and settings. Your photo, message sounds, key backup and sign-out moved there."
         completed: true
         time: "00:11"
+        issue: 57
       - feature: "**Display name:** the name others see. You still sign in and get tagged with your username."
         completed: true
         time: "00:11"
+        issue: 57
       - feature: "**Status:** Away, Focus time or Do not disturb, shown to others. Focus time silences messages. Do not disturb also silences ringing."
         completed: true
         time: "00:11"
+        issue: 57
       - feature: "**Change your password and two-factor authentication** in the You tab. A new password signs out your other devices."
         completed: true
         time: "00:11"
+        issue: 57
       - feature: "**Sign out other devices** and stay signed in on this one."
         completed: true
         time: "00:11"
+        issue: 57
       - feature: "**Send feedback:** report a bug or suggest a feature, with up to 3 pictures. Up to 10 of each per day."
         completed: true
         time: "00:11"
+        issue: 58
     bugfixes:
       - bug: "**Sound output of calls:** the headset or speaker you pick is kept when your computer switches to another device."
         fixed: true
         time: "11:20"
+        issue: 74
       - bug: "The voice memo button no longer has a white border."
         fixed: true
         time: "03:20"
@@ -53,6 +95,7 @@ roadmap:
       - bug: "**Phone keyboard:** it no longer opens by itself when you enter a chat, and it stays open after you send a message."
         fixed: true
         time: "01:13"
+        issue: 34
       - bug: "Opening an older message no longer jumps back to the newest one when something changes in the chat."
         fixed: true
         time: "00:59"
@@ -64,9 +107,11 @@ roadmap:
       - feature: "**More screen share qualities:** HD, FHD, QHD and UHD, each at 10 or 30 frames per second. Auto now follows your connection and computer while you share."
         completed: true
         time: "22:36"
+        issue: 54
       - feature: "**Star messages** to save them for later. Only you see your stars. Find them under Starred in the room info."
         completed: true
         time: "20:43"
+        issue: 50
       - feature: "**Spindley has its own logo:** a spindle that is also an S. It is in the app, the browser tab and the home screen icon."
         completed: true
         time: "20:17"
@@ -82,25 +127,32 @@ roadmap:
       - feature: "**Share your screen** in room calls you joined with video, from a computer. Everyone sees it large and whole, with the others in a row below. Your camera comes back when you stop."
         completed: true
         time: "19:14"
+        issue: 37
       - feature: "**Calls you are left alone in end by themselves.** After 2 minutes alone in a room call you are asked whether to stay. Without an answer, the call ends 60 seconds later."
         completed: true
         time: "18:28"
+        issue: 38
       - feature: "**Minimized room calls get their own window** that stays on top of other apps and can be moved anywhere on the screen. In Chrome and Edge on a computer; other browsers keep it in the tab."
         completed: true
         time: "17:58"
+        issue: 42
       - feature: "**Link previews.** Links show the page's title, description and picture, for example YouTube videos. Your server fetches them, so the people in the chat never contact the site."
         completed: true
         time: "16:33"
+        issue: 36
       - feature: "**Voice memo speed.** Tap 1× to play at 1.5× or 2×."
         completed: true
         time: "16:05"
+        issue: 28
       - feature: "**Voice memo timeline.** Drag it to jump to any point of the memo."
         completed: true
         time: "16:05"
+        issue: 32
     bugfixes:
       - bug: "**Zoom buttons** on a shared screen have an evenly rounded background."
         fixed: true
         time: "22:12"
+        issue: 52
       - bug: "**Share screen** from the minimized call window too."
         fixed: true
         time: "19:37"
@@ -110,6 +162,7 @@ roadmap:
       - bug: "**Tagging with @** suggests only the people in the room. People outside it are not notified either."
         fixed: true
         time: "18:43"
+        issue: 44
       - bug: "**Voice memo look.** The speed button is round and easy to spot, and your own memos stand out from your message colour."
         fixed: true
         time: "16:26"
@@ -118,9 +171,11 @@ roadmap:
       - feature: "**Compress photos and videos** before sending, on by default. Compressed files show a badge."
         completed: true
         time: "18:11"
+        issue: 21
       - feature: "**Code snippets** scroll sideways, can wrap lines and are highlighted."
         completed: true
         time: "18:10"
+        issue: 20
       - feature: "**Development setup** for Linux and cloud sessions."
         completed: true
         time: "18:10"
@@ -131,6 +186,7 @@ roadmap:
       - bug: "**Voice memos** are sent once, even when Send is tapped again during the upload. A failed upload keeps the recording."
         fixed: true
         time: "18:10"
+        issue: 19
       - bug: "**Search icon** in the sidebar stays visible while typing."
         fixed: true
         time: "18:10"

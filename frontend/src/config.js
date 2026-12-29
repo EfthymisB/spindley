@@ -65,3 +65,5 @@ export const iceServers = (import.meta.env.VITE_STUN_URLS || '').split(',')
   .map(url => url.trim())
   .filter(url => /^stun:[a-z0-9.-]+(:[0-9]{1,5})?$/i.test(url))
   .map(urls => ({ urls }))
+
+export const REPOSITORY = 'https://github.com/EfthymisB/spindley'

@@ -10,6 +10,6 @@ GRANT SELECT, INSERT, UPDATE, DELETE ON
     public.rooms, public.room_members, public.messages, public.message_receipts,
     public.message_reactions, public.message_stars, public.attachments, public.feedback
 TO chat_runtime;
-GRANT SELECT, DELETE ON public.invitations TO chat_runtime;
+GRANT SELECT, INSERT, DELETE ON public.invitations TO chat_runtime;
 GRANT USAGE ON ALL SEQUENCES IN SCHEMA public TO chat_runtime;
 COMMIT;

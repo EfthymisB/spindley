@@ -25,9 +25,6 @@ async def prepare_runtime():
     admin_db = await asyncpg.connect(admin_url.replace("postgresql+asyncpg", "postgresql"))
     try:
         await admin_db.execute(Path(__file__).with_name("runtime_permissions.sql").read_text())
-        assert not await admin_db.fetchval(
-            "SELECT has_table_privilege('chat_runtime', 'invitations', 'INSERT')"
-        )
         for name in ("alice", "bob", "carol"):
             code = secrets.token_urlsafe(32)
             os.environ["TEST_INVITE_" + name] = code

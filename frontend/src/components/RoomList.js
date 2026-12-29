@@ -33,6 +33,7 @@ const RoomList = forwardRef(
       onRoomChange,
       userId,
       onRoomsLoaded,
+      roomChanges,
       searching,
       rooms,
       users,
@@ -117,7 +118,12 @@ const RoomList = forwardRef(
 
       try {
         isLoadingRef.current = true
+        const changes = roomChanges.current
         const response = await getRooms()
+        if (roomChanges.current !== changes) {
+          reloadRef.current = true
+          return
+        }
         const roomsList = response.data.rooms
 
         // Notify parent to update its state

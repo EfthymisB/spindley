@@ -8,6 +8,8 @@ import json
 import re
 import mimetypes
 import os
+import secrets
+import shutil
 import unicodedata
 import uuid
 
@@ -21,6 +23,9 @@ import pyotp
 import invitations
 import link_preview
 
+from cryptography.hazmat.primitives.asymmetric import padding
+from cryptography.hazmat.primitives.hashes import SHA256
+from cryptography.hazmat.primitives.serialization import load_der_public_key
 from dotenv import load_dotenv
 
 environment = os.getenv("CHAT_ENV", "")
@@ -70,13 +75,14 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
 from database import init_db, get_session, async_session_maker
-from models import Attachment, Feedback, LoginSession, LoginChallenge, User, Message, MessageReceipt, Room, RoomMember, MessageReaction, MessageStar
+from models import Attachment, Feedback, Invitation, LoginSession, LoginChallenge, User, Message, MessageReceipt, Room, RoomMember, MessageReaction, MessageStar
 from auth import (
     decode_session, session_cookie, SESSION_COOKIE, SECURE_COOKIE,
     get_password_hash,
     verify_password,
     create_access_token,
     get_current_user,
+    SOFT_BANNED,
     ACCESS_TOKEN_EXPIRE_MINUTES,
 )
 
@@ -230,6 +236,8 @@ def authenticated_event(handler):
         if now - identity.get("window", -60) >= 60:
             identity.update(window=now, events=0, sends=0)
         identity["events"] += 1
+        if identity["soft_ban"] and handler.__name__ not in {"user_connected", "leave_call"}:
+            return False
         if handler.__name__ == "send_message":
             identity["sends"] += 1
             if identity["sends"] > 60:
@@ -588,6 +596,24 @@ class PasswordChange(KeyChange):
     new_password: str
 
 
+class PasswordResetStart(BaseModel):
+    code: str
+
+
+class PasswordReset(PasswordResetStart):
+    new_password: str
+    proof: str = ""  # Authenticator code, or the opened challenge
+
+
+class Invite(BaseModel):
+    email: str
+
+
+class AccountAction(KeyChange):
+    action: Literal["sign_out", "soft_ban", "ban", "lift_ban",
+                    "reset_password", "reset_account", "make_admin", "remove_admin"]
+
+
 class ProfileUpdate(BaseModel):
     display_name: str | None = None  # Empty goes back to the username
     status: Literal["available", "away", "dnd", "focus"] | None = None
@@ -654,6 +680,11 @@ async def register(
     return await login_response(response, session, new_user)
 
 
+def refuse_banned(user):
+    if user.ban == "full":
+        raise HTTPException(403, "This account is banned. Contact the administrator of this server.")
+
+
 @api.post("/token", response_model=Token)
 @limiter.limit(RATE_LIMITS["auth"])
 @handle_errors
@@ -674,6 +705,7 @@ async def login(
             detail="Incorrect username or password",
             headers={"WWW-Authenticate": "Bearer"},
         )
+    refuse_banned(user)
 
     if user.totp_enabled:
         nonce = uuid.uuid4().hex
@@ -686,9 +718,9 @@ async def login(
     return await login_response(response, session, user)
 
 
-async def sign_out_other_devices(session, user_id, token):
-    """Commits, then closes the connections of the other sessions"""
-    current = decode_session(token)["jti"]
+async def sign_out_devices(session, user_id, except_token=None):
+    """Commits, then closes the connections of the sessions"""
+    current = except_token and decode_session(except_token)["jti"]
     await session.execute(delete(LoginSession).where(
         LoginSession.user_id == user_id, LoginSession.id != current
     ))
@@ -708,7 +740,7 @@ async def logout(
     session: AsyncSession = Depends(get_session),
 ):
     if other_devices:
-        await sign_out_other_devices(session, current_user.id, token)
+        await sign_out_devices(session, current_user.id, token)
         return {"signed_out": True}
     session_id = decode_session(token)["jti"]
     await session.execute(delete(LoginSession).where(LoginSession.id == session_id))
@@ -729,6 +761,7 @@ async def read_users_me(current_user: User = Depends(get_current_user)):
         "email": current_user.email,
         "avatar_url": current_user.avatar_url,
         "is_admin": bool(current_user.is_admin),
+        "has_key": bool(current_user.public_key),
         "totp_enabled": bool(current_user.totp_enabled),
     }
 
@@ -773,8 +806,66 @@ async def change_password(
     new_hash = get_password_hash(data.new_password)
     await reauthenticate(session, current_user, data)
     current_user.hashed_password = new_hash
-    await sign_out_other_devices(session, current_user.id, token)
+    await sign_out_devices(session, current_user.id, token)
     return {"message": "Password changed"}
+
+
+async def find_reset(session, code):
+    user = await session.scalar(select(User).where(
+        User.reset_token == invitations.digest(code),
+        User.reset_token_expires > datetime.now(timezone.utc).replace(tzinfo=None),
+    ).with_for_update())
+    if not user:
+        raise HTTPException(403, "This code is wrong or has expired")
+    refuse_banned(user)
+    return user
+
+
+@api.post("/password-reset/start")
+@limiter.limit(RATE_LIMITS["auth"])
+@handle_errors
+async def start_password_reset(
+    request: Request, data: PasswordResetStart, session: AsyncSession = Depends(get_session),
+):
+    """The code comes from an administrator, so it is not enough to take over an account"""
+    user = await find_reset(session, data.code)
+    if user.totp_enabled:
+        return {"username": user.username, "proof": "otp"}
+    if not user.public_key:
+        return {"username": user.username, "proof": None}
+    # Only the private key opens this, and the recovery phrase opens the private key
+    nonce = uuid.uuid4().hex
+    challenge = load_der_public_key(base64.b64decode(user.public_key)).encrypt(
+        nonce.encode(), padding.OAEP(padding.MGF1(SHA256()), SHA256(), None))
+    await session.merge(LoginChallenge(user_id=user.id, nonce=nonce))
+    await session.commit()
+    return {
+        "username": user.username,
+        "proof": "phrase",
+        "encrypted_private_key": user.encrypted_private_key,
+        "challenge": base64.b64encode(challenge).decode(),
+    }
+
+
+@api.post("/password-reset", response_model=Token)
+@limiter.limit(RATE_LIMITS["auth"])
+@handle_errors
+async def finish_password_reset(
+    response: Response, request: Request, data: PasswordReset, session: AsyncSession = Depends(get_session),
+):
+    user = await find_reset(session, data.code)
+    new_hash = get_password_hash(data.new_password)
+    if user.totp_enabled:
+        await check_otp(session, user, data.proof)
+    elif user.public_key:
+        state = await session.get(LoginChallenge, user.id, with_for_update=True)
+        if not state or not state.nonce or state.nonce != data.proof:
+            raise HTTPException(403, "The recovery phrase could not be confirmed. Please start again.")
+    user.hashed_password = new_hash
+    user.reset_token = user.reset_token_expires = None
+    user.last_login = datetime.now(timezone.utc)
+    await sign_out_devices(session, user.id)
+    return await login_response(response, session, user)
 
 
 @api.get("/media-config")
@@ -835,13 +926,17 @@ async def reauthenticate(session, user, data):
     if not data.password or not verify_password(data.password, user.hashed_password):
         raise HTTPException(403, "Enter your current password")
     if user.totp_enabled:
-        state = await session.get(LoginChallenge, user.id, with_for_update=True)
-        now = datetime.now(timezone.utc)
-        step = int(now.timestamp()) // 30
-        if (not state or (state.last_step or 0) >= step or not data.otp
-                or not pyotp.TOTP(unseal(user.id, user.totp_secret)).verify(data.otp, for_time=now)):
-            raise HTTPException(403, "Confirm with a fresh authenticator code")
-        state.last_step = step
+        await check_otp(session, user, data.otp)
+
+
+async def check_otp(session, user, otp):
+    state = await session.get(LoginChallenge, user.id, with_for_update=True)
+    now = datetime.now(timezone.utc)
+    step = int(now.timestamp()) // 30
+    if (not state or (state.last_step or 0) >= step or not otp
+            or not pyotp.TOTP(unseal(user.id, user.totp_secret)).verify(otp, for_time=now)):
+        raise HTTPException(403, "Confirm with a fresh authenticator code")
+    state.last_step = step
 
 
 @api.post("/users/me/public-key")
@@ -931,10 +1026,11 @@ async def get_encrypted_private_key(
 ):
     """Get encrypted private key for recovery on new device"""
     if not current_user.encrypted_private_key:
-        return {"has_backup": False, "has_public_key": bool(current_user.public_key)}
+        return {"has_backup": False, "public_key": current_user.public_key}
 
     return {
         "has_backup": True,
+        "public_key": current_user.public_key,
         "encrypted_private_key": current_user.encrypted_private_key,
         "key_version": current_user.key_version,
         "key_created_at": (
@@ -1048,6 +1144,7 @@ async def verify_totp(
     user = await session.scalar(select(User).where(User.username == claims["sub"]))
     if not user or not user.totp_enabled or not user.totp_secret:
         raise HTTPException(401, "Invalid challenge")
+    refuse_banned(user)
     challenge = await session.get(LoginChallenge, user.id, with_for_update=True)
     now = datetime.now(timezone.utc)
     step = int(now.timestamp()) // 30
@@ -2198,6 +2295,9 @@ async def create_dm(
             "display_name": target_user.username,
             "room_type": "dm",
         }
+
+    if current_user.ban == "soft":
+        raise HTTPException(403, SOFT_BANNED)
 
     # Create new DM room
     dm_name = f"dm_{min(current_user.id, target_user.id)}_{max(current_user.id, target_user.id)}"
@@ -3398,6 +3498,188 @@ async def read_feedback_picture(
     return Response(images[number], media_type="image/jpeg")
 
 
+##########################################
+############ USER MANAGEMENT #############
+##########################################
+
+# Hard to undo, or gives power over others
+CONFIRMED_ACTIONS = {"reset_password", "reset_account", "make_admin", "remove_admin"}
+
+
+@api.get("/admin/users")
+@handle_errors
+async def list_accounts(admin: User = Depends(get_admin), session: AsyncSession = Depends(get_session)):
+    now = datetime.now(timezone.utc)
+    devices = dict((await session.execute(
+        select(LoginSession.user_id, func.count()).where(LoginSession.expires > now).group_by(LoginSession.user_id)
+    )).all())
+    users = await session.scalars(select(User).order_by(func.lower(User.username)))
+    invited = await session.scalars(
+        select(Invitation).where(Invitation.expires > now).order_by(Invitation.expires))
+    return {
+        "users": [{
+            "id": user.id,
+            "username": user.username,
+            "display_name": user.shown_name,
+            "email": user.email,
+            "created_at": user.created_at.isoformat(),
+            "last_login": user.last_login and user.last_login.isoformat(),
+            "is_admin": bool(user.is_admin),
+            "ban": user.ban,
+            "totp_enabled": bool(user.totp_enabled),
+            "has_key": bool(user.public_key),
+            "devices": devices.get(user.id, 0),
+            "reset_pending": bool(user.reset_token and user.reset_token_expires > now.replace(tzinfo=None)),
+        } for user in users],
+        "invitations": [{"id": entry.digest, "email": entry.email, "expires": entry.expires.isoformat()}
+                        for entry in invited],
+    }
+
+
+def folder_size(folder):
+    size = 0
+    for file in folder.iterdir():
+        try:
+            size += file.stat().st_size
+        except FileNotFoundError:
+            pass  # Deleted in the meantime
+    return size
+
+
+@api.get("/admin/stats")
+@handle_errors
+async def get_app_stats(admin: User = Depends(get_admin), session: AsyncSession = Depends(get_session)):
+    week_ago = datetime.now(timezone.utc) - timedelta(days=7)
+    online = {identity["user_id"] for identity in active_users.values()}
+
+    def count(*conditions):
+        return func.count().filter(*conditions)
+
+    users = (await session.execute(select(
+        func.count().label("total"),
+        count(or_(User.last_login > week_ago, User.id.in_(online))).label("active"),
+        count(User.totp_enabled).label("with_2fa"),
+    ).select_from(User))).one()
+    rooms = dict((await session.execute(select(Room.room_type, func.count()).group_by(Room.room_type))).all())
+    # Notices of the app and deleted messages do not count
+    messages = (await session.execute(
+        select(Message.message_type, func.count(), count(Message.timestamp > week_ago))
+        .where(Message.message_type != "deleted", ~Message.message_type.startswith("system"))
+        .group_by(Message.message_type)
+    )).all()
+    media, voice_memos, avatars, disk = await asyncio.gather(
+        *(asyncio.to_thread(folder_size, folder) for folder in (MEDIA_DIR, VOICE_MEMOS_DIR, AVATARS_DIR)),
+        asyncio.to_thread(shutil.disk_usage, MEDIA_DIR))
+    return {
+        "users": {"total": users.total, "online": len(online), "active": users.active, "with_2fa": users.with_2fa},
+        "rooms": {"groups": rooms.get("group", 0), "direct": rooms.get("dm", 0)},
+        "messages": {
+            "total": sum(total for _, total, _ in messages),
+            "week": sum(week for _, _, week in messages),
+            "types": {kind: total for kind, total, _ in messages},
+        },
+        "storage": {
+            "media": media, "voice_memos": voice_memos, "avatars": avatars,
+            "database": await session.scalar(select(func.pg_database_size(func.current_database()))),
+            "free": disk.free,
+        },
+    }
+
+
+@api.post("/admin/invitations")
+@limiter.limit(RATE_LIMITS["create_room"])
+@handle_errors
+async def invite(
+    request: Request, data: Invite, admin: User = Depends(get_admin), session: AsyncSession = Depends(get_session),
+):
+    if os.getenv("ALLOW_REGISTRATION", "false").lower() != "true":
+        raise ValueError("Registration is closed on this server. Set ALLOW_REGISTRATION=true first.")
+    email = invitations.normalize(data.email)
+    if await session.scalar(select(User.id).where(func.lower(User.email) == email)):
+        raise ValueError("Someone already has an account with this email")
+    code = await invitations.issue(session, email)
+    logger.info(f"👤 {admin.username} created an invitation")
+    return {"email": email, "code": code}
+
+
+@api.delete("/admin/invitations/{digest}")
+@handle_errors
+async def cancel_invitation(
+    digest: str, admin: User = Depends(get_admin), session: AsyncSession = Depends(get_session),
+):
+    await session.execute(delete(Invitation).where(Invitation.digest == digest))
+    await session.commit()
+    return {"message": "Invitation cancelled"}
+
+
+async def set_soft_ban(user_id, banned):
+    """Takes effect on connected devices, which also leave their calls"""
+    for sid, identity in list(active_users.items()):
+        if identity["user_id"] != user_id or identity["soft_ban"] == banned:
+            continue
+        identity["soft_ban"] = banned
+        await sio.emit("soft_ban", banned, to=sid)
+        if not banned:
+            continue
+        for caller, recipients in list(direct_calls.items()):
+            if sid == caller or sid in recipients:
+                await stop_direct_call(caller, None)
+        for name, participants in list(active_calls.items()):
+            if participants.get(user_id, {}).get("sid") == sid:
+                await sio.emit("call_revoked", to=sid)
+                await leave_call.__wrapped__(sid, {"roomName": name})
+
+
+@api.post("/admin/users/{user_id}")
+@limiter.limit(RATE_LIMITS["create_room"])
+@handle_errors
+async def manage_account(
+    request: Request, user_id: int, data: AccountAction,
+    admin: User = Depends(get_admin), session: AsyncSession = Depends(get_session),
+):
+    # Locked, so two administrators cannot remove each other at the same time
+    admins = list(await session.scalars(select(User.id).where(User.is_admin).order_by(User.id).with_for_update()))
+    if admin.id not in admins:
+        raise HTTPException(403, "Only for the administrator")
+    user = await session.get(User, user_id, with_for_update=True)
+    if not user:
+        raise HTTPException(404, "User not found")
+    if user.id == admin.id:
+        raise ValueError("You cannot do this to your own account")
+    if user.is_admin and data.action != "remove_admin":
+        raise ValueError("Remove their administrator rights first")
+    if data.action in CONFIRMED_ACTIONS:
+        await reauthenticate(session, admin, data)
+
+    code = None
+    if data.action in ("make_admin", "remove_admin"):
+        if user.ban:
+            raise ValueError("Lift the ban first")
+        user.is_admin = data.action == "make_admin"
+    elif data.action in ("soft_ban", "ban", "lift_ban"):
+        user.ban = {"soft_ban": "soft", "ban": "full", "lift_ban": None}[data.action]
+    elif data.action in ("reset_password", "reset_account"):
+        if data.action == "reset_account":
+            user.totp_enabled = False
+            user.totp_secret = None
+            # Their rooms get new keys once they set up encryption again
+            user.public_key = user.encrypted_private_key = None
+        elif user.public_key and not user.encrypted_private_key and not user.totp_enabled:
+            raise ValueError("They have no authenticator or recovery phrase to confirm a new password with. "
+                             "Reset the whole account instead.")
+        code = secrets.token_urlsafe(24)
+        user.hashed_password = get_password_hash(secrets.token_urlsafe(32))
+        user.reset_token = invitations.digest(code)
+        user.reset_token_expires = datetime.now(timezone.utc).replace(tzinfo=None) + timedelta(hours=24)
+    if data.action in ("sign_out", "ban", "reset_password", "reset_account"):
+        await sign_out_devices(session, user.id)
+    else:
+        await session.commit()
+        await set_soft_ban(user.id, user.ban == "soft")
+    logger.info(f"👤 {admin.username}: {data.action} for {user.username}")
+    return {"code": code}
+
+
 async def expire_socket(sid, expires):
     await asyncio.sleep(max(0, expires - time.time()))
     if sid in active_users:
@@ -3426,7 +3708,7 @@ async def connect(sid, environ, auth):
         return False
     active_users[sid] = {
         "username": user.username, "user_id": user.id, "expires": expires,
-        "session": claims["jti"],
+        "session": claims["jti"], "soft_ban": user.ban == "soft",
         "timer": asyncio.create_task(expire_socket(sid, expires)),
     }
     return True
@@ -3475,6 +3757,7 @@ async def disconnect(sid):
 @authenticated_event
 async def user_connected(sid, data):
     username = active_users[sid]["username"]
+    await sio.emit("soft_ban", active_users[sid]["soft_ban"], to=sid)
 
     # Get all users from database
     from database import async_session_maker
@@ -4238,7 +4521,8 @@ def is_called(caller, sid):
 @authenticated_event
 async def call_user(sid, data):
     target_username = data.get("target_username")
-    target_sids = {s for s, u in active_users.items() if u["username"] == target_username} - {sid}
+    target_sids = {s for s, u in active_users.items()
+                   if u["username"] == target_username and not u["soft_ban"]} - {sid}
 
     if target_sids:
         if ({sid} | target_sids) & set(direct_calls).union(*direct_calls.values()):

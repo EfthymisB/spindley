@@ -155,6 +155,8 @@ function RoomSettings ({
     onRoomUpdate(roomData.name, { background: chosen })
     try {
       await setRoomBackground(roomData.name, chosen)
+      // Again, for a room list asked for while this was being saved
+      onRoomUpdate(roomData.name, { background: chosen })
     } catch (err) {
       console.error('Failed to save background:', err)
       onRoomUpdate(roomData.name, { background })

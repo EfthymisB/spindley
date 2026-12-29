@@ -10,6 +10,7 @@ import {
   updatePublicKey
 } from '../services/api'
 import cryptoService from '../services/crypto'
+import PasswordReset from './PasswordReset'
 import RecoveryPhraseSetup from './RecoveryPhraseSetup'
 import TOTPSetup from './TOTPSetup'
 import TOTPVerify from './TOTPVerify'
@@ -24,6 +25,7 @@ function Login ({ onLogin }) {
   const [visible, setVisible] = useState(false)
   const [busy, setBusy] = useState(false)
   const [isRegister, setIsRegister] = useState(false)
+  const [resetting, setResetting] = useState(false)
   const [username, setUsername] = useState('')
   const [invitation, setInvitation] = useState('')
   const [email, setEmail] = useState('')
@@ -101,24 +103,25 @@ function Login ({ onLogin }) {
 
   const finishSignIn = async authData => {
     const localKey = await cryptoService.loadPrivateKey(authData.user_id)
-    if (!localKey) {
-      const backup = await getEncryptedPrivateKey()
-      if (!backup.data.has_backup && backup.data.has_public_key) {
-        setError('No recovery backup found. Restore your key from your original device.')
-        return
-      }
-      if (!backup.data.has_backup) {
-        // Resume an interrupted first-time setup only when no key exists.
-        setPendingAuth(authData)
-        setRecoveryPhrase(cryptoService.generateRecoveryPhrase())
-        setShowRecoverySetup(true)
-        return
-      }
-      setPendingAuth(authData)
-      setShowRecoveryInput(true)
+    const { data: { has_backup: hasBackup, public_key: publicKey } } = await getEncryptedPrivateKey()
+    if (localKey && publicKey && await cryptoService.isOwnKey(publicKey)) return completeLogin(authData)
+    if (localKey) {
+      // The account was reset, so the key on this device is an old one
+      cryptoService.keyPair = null
+      localStorage.removeItem(`chat.peer.${authData.user_id}.${authData.user_id}`)
+    }
+    if (!hasBackup && publicKey) {
+      setError('No recovery backup found. Restore your key from your original device.')
       return
     }
-    completeLogin(authData)
+    setPendingAuth(authData)
+    if (hasBackup) {
+      setShowRecoveryInput(true)
+    } else {
+      // Resume an interrupted first-time setup only when no key exists.
+      setRecoveryPhrase(cryptoService.generateRecoveryPhrase())
+      setShowRecoverySetup(true)
+    }
   }
 
   const completeLogin = authData => {
@@ -253,6 +256,7 @@ function Login ({ onLogin }) {
     <div className='login-container'>
       <div className='login-box'>
         <div className='brand'><SpindleMark /> Spindley</div>
+        {resetting ? <PasswordReset onSignedIn={finishSignIn} onCancel={() => setResetting(false)} /> : <>
         <h1>{isRegister ? 'Create your account' : 'Welcome back'}</h1>
         <p>{isRegister ? 'Use the email address from your invitation.' : 'Sign in to continue your conversations.'}</p>
         <form onSubmit={handleSubmit} aria-busy={busy}>
@@ -294,6 +298,15 @@ function Login ({ onLogin }) {
             setError('')
           }} className='link-button'>{isRegister ? 'Sign in' : 'Create account'}</button>
         </p>}
+        {!isRegister && <p className='login-switch'>
+          Got a reset code?{' '}
+          <button disabled={busy} onClick={() => {
+            setPassword('')
+            setError('')
+            setResetting(true)
+          }}>Choose a new password</button>
+        </p>}
+        </>}
         <small><LockKeyhole size={14} /> End-to-end encrypted messages</small>
       </div>
 

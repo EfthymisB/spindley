@@ -15,7 +15,7 @@ function App () {
     let cancelled = false
     for (const key of ['token', 'userId', 'username', 'e2ee_verified']) localStorage.removeItem(key)
     getCurrentUser().then(async ({ data }) => {
-      if (cancelled || !(await cryptoService.hasKeys(data.id))) return
+      if (cancelled || !data.has_key || !(await cryptoService.hasKeys(data.id))) return
       if (!cancelled) setUser({ userId: data.id, username: data.username })
     }).catch(() => {
       if (!cancelled) setUser(null)

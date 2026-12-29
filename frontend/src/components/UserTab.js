@@ -1,10 +1,12 @@
 import { useEffect, useState } from 'react'
 import { createPortal } from 'react-dom'
-import { Bell, BellOff, Inbox, KeyRound, LogOut, MessageSquareWarning, MonitorX, Shield, Smartphone } from 'lucide-react'
+import { Bell, BellOff, ChartColumn, Inbox, KeyRound, LogOut, MessageSquareWarning, MonitorX, Shield, Smartphone, Users } from 'lucide-react'
+import AppStats from './AppStats'
 import AvatarUpload from './AvatarUpload'
 import { FeedbackForm, FeedbackInbox } from './Feedback'
 import StatusDot from './StatusDot'
 import TOTPSetup from './TOTPSetup'
+import UserAdmin from './UserAdmin'
 import { changePassword, disableTOTP, getCurrentUser, signOutOtherDevices, updateProfile } from '../services/api'
 import { STATUSES } from '../utils/people'
 import './UserTab.css'
@@ -14,7 +16,7 @@ function UserTab ({
 }) {
   const [account, setAccount] = useState(null)
   const [busy, setBusy] = useState(false)
-  const [dialog, setDialog] = useState(null) // 'feedback', 'inbox' or 'totp'
+  const [dialog, setDialog] = useState(null) // 'feedback', 'inbox', 'users', 'stats' or 'totp'
 
   useEffect(() => {
     getCurrentUser().then(({ data }) => setAccount(data)).catch(() => {
@@ -121,11 +123,16 @@ function UserTab ({
         </section>
 
         <section>
-          <label>Status
-            <select value={person.status} disabled={busy} onChange={event => saveProfile({ status: event.target.value })}>
-              {STATUSES.map(({ id, label }) => <option key={id} value={id}>{label}</option>)}
-            </select>
-          </label>
+          <fieldset className='user-tab-status'>
+            <legend>Status</legend>
+            {STATUSES.map(({ id, label }) => (
+              <label key={id}>
+                <input type='radio' name='status' checked={person.status === id} onChange={() => saveProfile({ status: id })} />
+                {label}
+                <StatusDot person={{ is_online: true, status: id }} />
+              </label>
+            ))}
+          </fieldset>
           <small>{STATUSES.find(({ id }) => id === person.status)?.hint}</small>
           <label className='user-tab-check'>
             <input type='checkbox' checked={soundEnabled} onChange={event => onSoundChange(event.target.checked)} />
@@ -179,12 +186,22 @@ function UserTab ({
           <button className='settings-button' onClick={() => setDialog('feedback')}>
             <MessageSquareWarning size={18} /> Send feedback
           </button>
-          {account?.is_admin && (
+        </section>
+
+        {account?.is_admin && (
+          <section>
+            <h3>Administration</h3>
+            <button className='settings-button' onClick={() => setDialog('users')}>
+              <Users size={18} /> Manage users
+            </button>
             <button className='settings-button' onClick={() => setDialog('inbox')}>
               <Inbox size={18} /> Received feedback
             </button>
-          )}
-        </section>
+            <button className='settings-button' onClick={() => setDialog('stats')}>
+              <ChartColumn size={18} /> App statistics
+            </button>
+          </section>
+        )}
 
         <section>
           <button className='settings-button' disabled={busy} onClick={signOutOthers}>
@@ -204,6 +221,8 @@ function UserTab ({
         }} />
       )}
       {dialog === 'inbox' && <FeedbackInbox onClose={() => setDialog(null)} />}
+      {dialog === 'stats' && <AppStats onClose={() => setDialog(null)} />}
+      {dialog === 'users' && <UserAdmin account={account} onClose={() => setDialog(null)} />}
       {/* Turning it on replaces the session, so the app starts again with the new one */}
       {dialog === 'totp' && createPortal(
         <TOTPSetup onCompleted={() => window.location.reload()} onSkip={() => setDialog(null)} />,

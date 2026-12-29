@@ -1,0 +1,6 @@
+.app-stats section { padding: 12px 0; border-top: 1px solid var(--border-subtle); }
+.app-stats h3 { margin: 0 0 6px; text-align: left; font-size: 13px; font-weight: 600; color: var(--text-muted); }
+.app-stats dl { margin: 0; }
+.app-stats dl div { display: flex; justify-content: space-between; gap: 16px; padding: 4px 0; font-size: 15px; }
+.app-stats dt { color: var(--text-secondary); }
+.app-stats dd { margin: 0; font-variant-numeric: tabular-nums; white-space: nowrap; }

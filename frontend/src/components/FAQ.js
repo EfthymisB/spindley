@@ -99,12 +99,12 @@ function FAQ () {
         {
           question: 'Can admins reset my password if I forget it?',
           answer:
-            'While admins can reset your login password, this will NOT give you access to your encrypted messages. You still need your recovery phrase to decrypt your encryption keys and read your messages.'
+            'Not alone. An admin gives you a code to choose a new password. To use it, you also need your authenticator app or, if you do not use one, your recovery phrase.'
         },
         {
           question: 'What if I lose both my password and recovery phrase?',
           answer:
-            'Unfortunately, your encrypted messages will be permanently inaccessible. This is the security tradeoff of true E2EE - even admins cannot bypass it. You would need to create a new account and start fresh.'
+            'Unfortunately, your encrypted messages will be permanently inaccessible. This is the security tradeoff of true E2EE - even admins cannot bypass it. An admin can reset your account, so you keep your name and rooms and start with new keys. Others then see a warning that your key changed.'
         }
       ]
     },

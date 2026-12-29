@@ -171,6 +171,179 @@ async def settings(main, request, register, password, ta, tb):
     return tb
 
 
+async def management(main, request, register, connect, password, ta, tb):
+    """Alice, the administrator, manages carol"""
+    from cryptography.hazmat.primitives import hashes, serialization
+    from cryptography.hazmat.primitives.asymmetric import padding, rsa
+    main.limiter.enabled = False
+    try:
+        carol = await register("carol")
+        tc, uid = carol["_cookie"], carol["user_id"]
+        path = f"admin/users/{uid}"
+
+        async def act(action, expected=200, token=ta, target=path, secret=password):
+            return await request("POST", target, token, expected, json={"action": action, "password": secret})
+
+        async def sign_in(expected=200, secret=password):
+            return await request("POST", "token", expected=expected, data={"username": "carol", "password": secret})
+
+        async def account():
+            return next(u for u in (await request("GET", "admin/users", ta))["users"] if u["id"] == uid)
+
+        async def next_code(user_id):
+            async with main.async_session_maker() as db:
+                (await db.get(main.LoginChallenge, user_id)).last_step -= 1
+                await db.commit()
+
+        # Only for administrators
+        await request("GET", "admin/users", expected=401)
+        await request("GET", "admin/users", tb, 403)
+        await request("GET", "admin/stats", tb, 403)
+        await request("POST", "admin/invitations", tb, 403, json={"email": "x@test.invalid"})
+        await request("DELETE", "admin/invitations/x", tb, 403)
+        for action in ("sign_out", "ban", "reset_account", "make_admin"):
+            await act(action, 403, tc)
+        assert not (await account())["is_admin"]
+
+        # Invitations
+        await request("POST", "admin/invitations", ta, 400, json={"email": "Carol@test.invalid"})
+        await request("POST", "admin/invitations", ta, 400, json={"email": "nobody"})
+        code = (await request("POST", "admin/invitations", ta, json={"email": "Dave@test.invalid"}))["code"]
+        [invited] = [i for i in (await request("GET", "admin/users", ta))["invitations"] if i["email"] == "dave@test.invalid"]
+        assert code not in str(invited)
+        await request("DELETE", "admin/invitations/" + invited["id"], ta)
+        await request("POST", "register", expected=403, json=dict(
+            username="dave", email="dave@test.invalid", password=password, invitation=code))
+
+        # Rights over others need the password, and nobody can act on themselves or on an administrator
+        await act("make_admin", 403, secret="wrong password")
+        await act("ban", 400, target="admin/users/1")
+        await act("remove_admin", 400, target="admin/users/1")
+        await act("ban", 404, target="admin/users/999")
+        await act("make_admin")
+        await act("remove_admin", token=tc, target="admin/users/1")
+        await act("ban", 403)
+        await act("make_admin", token=tc, target="admin/users/1")
+        for action in ("ban", "soft_ban", "sign_out", "reset_password", "reset_account"):
+            await act(action, 400)
+        await act("remove_admin")
+        await request("GET", "admin/users", tc, 403)
+
+        with patch.object(main.sio, "emit", new_callable=AsyncMock) as emit, \
+             patch.multiple(main.sio, enter_room=AsyncMock(), leave_room=AsyncMock()), \
+             patch.object(main.sio, "disconnect", new_callable=AsyncMock) as disconnect:
+            assert await connect("c", tc, uid) and await connect("a1", ta) and await connect("b1", tb, 2)
+            # A soft ban leaves only reading, also on devices that are already connected
+            await request("POST", "rooms", ta, json=dict(name="banned", room_type="group", member_ids=[uid]))
+            await main.join_call("c", {"roomName": "banned"})
+            await main.call_user("b1", {"target_username": "carol"})
+            assert main.active_calls["banned"] and main.direct_calls == {"b1": {"c"}}
+            await act("soft_ban")
+            assert not main.active_calls and not main.direct_calls
+            assert {"soft_ban", "call_revoked", "call_ended"} <= {
+                c.args[0] for c in emit.await_args_list if c.kwargs.get("to") == "c"}
+            with patch.object(main, "require_member", side_effect=AssertionError("Not refused")):
+                for event in (main.send_message, main.typing, main.poll_vote, main.join_call, main.call_user):
+                    assert await event("c", {"room": "banned", "roomName": "banned", "target_username": "bob"}) is False
+            await main.call_user("b1", {"target_username": "carol"})
+            assert not main.direct_calls
+            await request("GET", "messages?room=banned", tc)
+            await request("PUT", "rooms/banned/background", tc, json={"background": "sea"})
+            await request("POST", "rooms", tc, 403, json=dict(name="other", room_type="group", member_ids=[]))
+            await request("POST", "rooms/dm", tc, 403, json={"target_user_id": 1})
+            await request("PUT", "users/me", tc, 403, json={"display_name": "x"})
+            await request("PUT", "messages/1", tc, 403, json={"new_content": "x", "key_version": "x"})
+            await request("POST", "messages/1/reactions/x", tc, 403)
+            await request("DELETE", "messages/1", tc, 403)
+            files = {"file": ("a.webm", b"x", "audio/webm")}
+            await request("POST", "upload-voice-memo?room=banned", tc, 403, files=files)
+            await act("lift_ban")
+            assert await main.join_call("c", {"roomName": "banned"})
+            await main.leave_call("c", {"roomName": "banned"})
+
+            # A full ban ends every session, and only someone who knows the password learns about it
+            await act("ban")
+            disconnect.assert_awaited_once_with("c")
+            await request("GET", "users/me", tc, 401)
+            assert "banned" in (await sign_in(403))["detail"]
+            await sign_in(401, "wrong password")
+            await act("lift_ban")
+            tc = (await sign_in())["_cookie"]
+            await act("sign_out")
+            await request("GET", "users/me", tc, 401)
+            for sid in ("c", "a1", "b1"):
+                await main.disconnect(sid)
+
+        async def start(code, expected=200):
+            return await request("POST", "password-reset/start", expected=expected, json={"code": code})
+
+        async def finish(code, proof="", expected=200, new="a new password"):
+            return await request("POST", "password-reset", expected=expected,
+                                 json={"code": code, "new_password": new, "proof": proof})
+
+        # A new password needs the recovery phrase, which opens the private key
+        tc = (await sign_in())["_cookie"]
+        private = rsa.generate_private_key(65537, 2048)
+        public = base64.b64encode(private.public_key().public_bytes(
+            serialization.Encoding.DER, serialization.PublicFormat.SubjectPublicKeyInfo)).decode()
+        await request("POST", "users/me/public-key", tc, json={"public_key": public})
+        await act("reset_password", 400)  # Nothing to confirm it with
+        await request("POST", "users/me/encrypted-private-key", tc, json={"encrypted_private_key": "sealed"})
+        await act("reset_password", 403, secret="wrong password")
+        await request("GET", "users/me", tc)
+        stale = (await act("reset_password"))["code"]
+        code = (await act("reset_password"))["code"]
+        await request("GET", "users/me", tc, 401)
+        await sign_in(401)
+        assert (await account())["reset_pending"] and code not in str(await account())
+        await start(stale, 403)
+        await finish(code, expected=403)
+        started = await start(code)
+        assert started["username"] == "carol" and started["encrypted_private_key"] == "sealed"
+        await finish(code, "wrong", 403)
+        proof = private.decrypt(base64.b64decode(started["challenge"]), padding.OAEP(
+            padding.MGF1(hashes.SHA256()), hashes.SHA256(), None)).decode()
+        await finish(code, proof, 400, new="short")
+        await act("ban")
+        assert "banned" in (await finish(code, proof, 403))["detail"]
+        await act("lift_ban")
+        await finish(code, proof, 403)  # The ban also ended the reset that was under way
+        proof = private.decrypt(base64.b64decode((await start(code))["challenge"]), padding.OAEP(
+            padding.MGF1(hashes.SHA256()), hashes.SHA256(), None)).decode()
+        tc = (await finish(code, proof))["_cookie"]
+        await request("GET", "users/me", tc)
+        await start(code, 403)
+        password_now = "a new password"
+        await sign_in(secret=password_now)
+
+        # With two-factor authentication, it needs a code from the authenticator
+        seed = pyotp.TOTP((await request("POST", "users/me/totp/setup", tc))["secret"])
+        await request("POST", "users/me/totp/enable", tc, json={"token": seed.now()})
+        code = (await act("reset_password"))["code"]
+        assert await start(code) == {"username": "carol", "proof": "otp"}
+        await finish(code, "", 403)
+        await finish(code, seed.now(), 403)  # Used already
+        await next_code(uid)
+        await request("GET", "users/me", (await finish(code, seed.now()))["_cookie"])
+
+        # A full reset starts again without 2FA and keys. An old code does not work.
+        code = (await act("reset_account"))["code"]
+        async with main.async_session_maker() as db:
+            user = await db.get(main.User, uid)
+            assert not any((user.totp_enabled, user.totp_secret, user.public_key, user.encrypted_private_key))
+            user.reset_token_expires -= main.timedelta(hours=25)
+            await db.commit()
+        await start(code, 403)
+        code = (await act("reset_account"))["code"]
+        assert (await start(code))["proof"] is None
+        tc = (await finish(code))["_cookie"]
+        assert not (await request("GET", "users/me", tc))["has_key"]
+        await request("POST", "users/me/public-key", tc, json={"public_key": public})
+        await request("DELETE", "rooms/banned", ta)
+    finally:
+        main.limiter.enabled = True
+
+
 async def exercise():
     import main
     from database import init_db, engine
@@ -229,6 +402,7 @@ async def exercise():
         ta, tb = a["_cookie"], b["_cookie"]
         await previews(request, ta)
         tb = await settings(main, request, register, password, ta, tb)
+        await management(main, request, register, connect, password, ta, tb)
         await request("GET", "ice-servers", expected=401)
         assert await request("GET", "ice-servers", ta) == []
         with patch.dict(os.environ, TURN_SECRET="relay", TURN_URL="turn:relay.invalid:3478"):
@@ -395,6 +569,18 @@ async def exercise():
             await request("GET","messages?room=private",tb,403)
             await request("POST","rooms/private/keys",ta,json={"encrypted_keys":{"1":"new"}})
             assert await main.send_message("a", {"room":"private","content":"stale","key_version":key}) is False
+            stats = await request("GET", "admin/stats", ta)
+            async with main.async_session_maker() as db:
+                kinds = [m.message_type for m in await db.scalars(select(main.Message))]
+            assert "deleted" in kinds and "system.member_added" in kinds
+            texts, voices = kinds.count("text"), kinds.count("voice_memo")
+            assert stats["messages"] == {"total": texts + voices, "week": texts + voices,
+                                         "types": {"text": texts, "voice_memo": voices}}, stats
+            assert stats["users"] == {"total": 3, "online": 2, "active": 3, "with_2fa": 0}, stats
+            assert stats["rooms"]["groups"] == 1 and stats["storage"]["database"] > 0, stats
+            with tempfile.TemporaryDirectory() as folder, patch.object(main, "MEDIA_DIR", Path(folder)):
+                (Path(folder) / "photo").write_bytes(b"x" * 1500)
+                assert (await request("GET", "admin/stats", ta))["storage"]["media"] == 1500
             await main.disconnect("a")
             await main.disconnect("b")
 
