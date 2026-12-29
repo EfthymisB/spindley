@@ -20,8 +20,8 @@
 
 .faq-button:hover {
   background: var(--bg-hover);
-  border-color: var(--accent-primary);
-  color: var(--accent-primary);
+  border-color: var(--success);
+  color: var(--success);
   transform: translateY(-1px);
 }
 

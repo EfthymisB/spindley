@@ -21,9 +21,14 @@
 
 .roadmap-button:hover {
   background: var(--bg-hover);
-  border-color: var(--success);
+  border-color: var(--info);
   transform: translateY(-1px);
-  color: var(--success);
+  color: var(--info);
+}
+
+.roadmap-button.github-link:hover {
+  border-color: var(--accent-primary);
+  color: var(--accent-primary);
 }
 
 .roadmap-modal-overlay {

@@ -1885,7 +1885,7 @@ function Chat ({ username, userId, onLogout }) {
         <div className='sidebar-footer'>
           <Roadmap />
           <FAQ />
-          <a className='roadmap-button' href={REPOSITORY} target='_blank' rel='noreferrer' title='Spindley on GitHub'>
+          <a className='roadmap-button github-link' href={REPOSITORY} target='_blank' rel='noreferrer' title='Spindley on GitHub'>
             <Github size={24} />
           </a>
         </div>
