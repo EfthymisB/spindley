@@ -238,6 +238,13 @@ class CryptoService {
     return this.keyPair?.privateKey || null
   }
 
+  // Whether the private key on this device belongs to the public key of the account
+  async isOwnKey (publicKey) {
+    const [own, account] = await Promise.all([this.keyPair.privateKey, await this.importPublicKey(publicKey)]
+      .map(key => window.crypto.subtle.exportKey('jwk', key)))
+    return own.n === account.n
+  }
+
   // Encrypt message for 1-on-1 chat (using recipient's public key)
   async encryptForUser (message, recipientPublicKeyBase64) {
     const recipientPublicKey = await this.importPublicKey(

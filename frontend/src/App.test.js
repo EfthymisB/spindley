@@ -21,7 +21,7 @@ beforeEach(() => {
 })
 
 test('restores only the server-confirmed identity', async () => {
-  getCurrentUser.mockResolvedValue({ data: { id: 1, username: 'alice' } })
+  getCurrentUser.mockResolvedValue({ data: { id: 1, username: 'alice', has_key: true } })
   render(<App />)
   expect(await screen.findByText('Chat for alice')).toBeInTheDocument()
   expect(screen.queryByText('Chat for unverified')).toBeNull()
@@ -34,8 +34,15 @@ test('clears invalid credentials without entering chat', async () => {
   expect(await screen.findByText('Sign in')).toBeInTheDocument()
 })
 
+test('an account that was reset sets up new keys first, also on a device with the old ones', async () => {
+  getCurrentUser.mockResolvedValue({ data: { id: 1, username: 'alice', has_key: false } })
+  render(<App />)
+  expect(await screen.findByText('Sign in')).toBeInTheDocument()
+  expect(screen.queryByText('Chat for alice')).toBeNull()
+})
+
 test('a valid cookie alone cannot open chat on a device missing its keys', async () => {
-  getCurrentUser.mockResolvedValue({ data: { id: 1, username: 'alice' } })
+  getCurrentUser.mockResolvedValue({ data: { id: 1, username: 'alice', has_key: true } })
   cryptoService.hasKeys.mockResolvedValueOnce(false)
   render(<App />)
   expect(await screen.findByText('Sign in')).toBeInTheDocument()

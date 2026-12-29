@@ -1475,10 +1475,10 @@ try {
   await tab.getByLabel('Display name').fill('Bobby Tables')
   await tab.getByRole('button', { name: 'Save' }).click()
   await alice.locator('.person-name').getByText('Bobby Tables').waitFor()
-  await tab.getByLabel('Status').selectOption('dnd')
+  await tab.getByRole('radio', { name: 'Do not disturb' }).click()
   await alice.locator('.user-item .person-status').getByText('Do not disturb').waitFor()
   await alice.locator('.user-item .status-dot.dnd').waitFor()
-  assert.equal(await tab.locator('.status-dot.dnd').count(), 1)
+  assert.equal(await tab.locator('.user-tab-profile .status-dot.dnd').count(), 1)
   // Also in their chat
   await alice.locator('.person-name').getByText('Bobby Tables').click()
   await alice.locator('.chat-header .room-name').getByText('Bobby Tables').waitFor()
@@ -1544,7 +1544,7 @@ try {
   await alice.locator('.active-call').getByText('Calling Bobby Tables').waitFor()
   await alice.getByTitle('Hang up').click()
   await device.locator('.incoming-call').waitFor({ state: 'detached' })
-  await tab.getByLabel('Status').selectOption('available')
+  await tab.getByRole('radio', { name: 'Available' }).click()
   await alice.locator('.user-item .status-dot.available').first().waitFor()
   await alice.getByTitle('Call Bobby Tables').click()
   await device.locator('.incoming-call').waitFor()
@@ -1637,8 +1637,130 @@ try {
   await alice.getByText('Your other devices are signed out').waitFor()
   assert.equal(await second.evaluate(() => fetch('/api/users/me').then(r => r.status)), 401)
   assert.equal(await alice.evaluate(() => fetch('/api/users/me').then(r => r.status)), 200)
-  assert.equal(errors.length, 0, errors.join())
   console.log('Sign-out of this device and of the others verified')
+
+  // The administrator invites, restricts, resets and bans people
+  await alice.setViewportSize({ width: 1440, height: 960 })
+  await openTab(alice, 'You')
+  const people = alice.getByRole('dialog', { name: 'Manage users' })
+  const manage = async () => {
+    await alice.getByRole('button', { name: 'Manage users' }).click()
+    await people.getByText('Administrator', { exact: true }).waitFor()
+  }
+  await manage()
+  // A click outside closes it. Inside, on its edge, or when selecting text that ends outside, it stays.
+  const edges = await people.boundingBox()
+  await alice.mouse.click(edges.x + 6, edges.y + 6)
+  await alice.mouse.move(edges.x + 60, edges.y + 60)
+  await alice.mouse.down()
+  await alice.mouse.move(edges.x - 60, edges.y + 60)
+  await alice.mouse.up()
+  assert.ok(await people.isVisible())
+  await alice.mouse.click(edges.x - 60, edges.y + 60)
+  await people.waitFor({ state: 'detached' })
+  await manage()
+
+  await people.getByLabel('Invite someone').fill('dave@test.invalid')
+  await people.getByRole('button', { name: 'Invite', exact: true }).click()
+  process.env.TEST_INVITE_dave = await people.locator('.code-to-share code').textContent()
+  await people.locator('.user-admin-invitation').getByText('dave@test.invalid').waitFor()
+  await people.getByLabel('Close').click()
+  const { page: dave, words: daveWords } = await register('dave')
+  const say = async (from, to, text) => {
+    // The app asks to send again while the room changes its key
+    for (let tries = 0; ; tries++) {
+      await from.locator('.input-area textarea').first().fill(text)
+      await from.keyboard.press('Enter')
+      const arrived = to.locator('.message-content').getByText(text).first().waitFor({ timeout: 3000 })
+      if (await arrived.then(() => true, err => { if (tries === 3) throw err })) return
+    }
+  }
+  const openChat = async (page, name) => {
+    await openTab(page, 'People')
+    await page.getByLabel('Search people').fill('')
+    await page.getByTitle('Message ' + name, { exact: true }).click()
+    await page.getByPlaceholder(`Message ${name}...`).waitFor()
+  }
+  await openChat(alice, 'dave')
+  await openChat(dave, 'alice')
+  await say(alice, dave, 'Hello Dave')
+
+  const act = async (action, confirmed) => {
+    await openTab(alice, 'You')
+    await manage()
+    assert.equal(await people.locator('.user-admin-invitation').getByText('dave@test.invalid').count(), 0)
+    const row = people.locator('details').filter({ hasText: '@dave' })
+    await row.locator('summary').click()
+    await row.getByRole('button', { name: action, exact: true }).click()
+    if (confirmed) await row.getByLabel('Your password').fill(password)
+    assert.ok(await people.evaluate(node => node.scrollWidth <= node.clientWidth), 'Horizontal overflow in user management')
+    await row.getByRole('button', { name: action, exact: true }).click()
+    await row.getByLabel('Your password').waitFor({ state: 'detached' })
+    await row.getByRole('button', { name: 'Cancel' }).waitFor({ state: 'detached' })
+    const code = confirmed ? await row.locator('.code-to-share code').textContent() : null
+    await people.getByLabel('Close').click()
+    return code
+  }
+
+  await act('Soft ban')
+  await dave.getByText('An administrator has restricted your account. You can read').waitFor()
+  assert.equal(await dave.locator('.input-area textarea').count(), 0)
+  assert.ok(await dave.locator('.user-item', { hasText: 'alice' }).locator('.user-call-icon').isDisabled())
+  await dave.reload()
+  await openTab(dave, 'People')
+  await dave.getByTitle('Message alice', { exact: true }).click()
+  await dave.getByText('An administrator has restricted your account. You can read').waitFor()
+  await act('Lift ban')
+  await dave.locator('.input-area textarea').first().waitFor()
+  await openChat(alice, 'dave')
+  await say(dave, alice, 'Back again')
+  console.log('Soft ban leaves only reading')
+
+  const useCode = async code => {
+    await dave.getByRole('button', { name: 'Choose a new password' }).click()
+    await dave.getByLabel('Reset code').fill(code)
+    await dave.getByRole('button', { name: 'Continue' }).click()
+    await dave.getByLabel('New password', { exact: true }).fill('a password for Dave')
+    await dave.getByLabel('Repeat new password').fill('a password for Dave')
+  }
+  await useCode(await act('Reset password', true))
+  await dave.getByLabel('Recovery phrase').fill([...daveWords].reverse().join(' '))
+  await dave.getByRole('button', { name: 'Save and sign in' }).click()
+  await dave.locator('.error').waitFor()
+  await dave.getByLabel('Recovery phrase').fill(daveWords.join(' '))
+  await dave.getByRole('button', { name: 'Save and sign in' }).click()
+  await openChat(dave, 'alice')
+  await dave.locator('.message-content').getByText('Hello Dave').waitFor()
+  console.log('New password confirmed with the recovery phrase, messages still readable')
+
+  // Everything is reset, on a device that still has the old key. Alice is warned about the new one.
+  await useCode(await act('Reset everything', true))
+  await openChat(alice, 'dave')
+  const keyWarning = new Promise(resolve => alice.once('dialog', dialog => {
+    resolve(dialog.message())
+    dialog.accept()
+  }))
+  await dave.getByRole('button', { name: 'Save and sign in' }).click()
+  await dave.locator('.word-text').first().waitFor()
+  const newWords = await dave.locator('.word-text').allTextContents()
+  assert.notDeepEqual(newWords, daveWords)
+  await dave.locator('.continue-button').click()
+  await dave.locator('.verification-input').fill(newWords.join(' '))
+  await dave.locator('.verify-button').click()
+  await dave.locator('.skip-button').click()
+  await openChat(dave, 'alice')
+  assert.match(await keyWarning, /encryption key for dave changed/)
+  await say(alice, dave, 'Welcome back')
+  await say(dave, alice, 'With a new key')
+  console.log('Everything reset, new encryption key works')
+
+  await act('Ban')
+  await dave.getByPlaceholder('Username').fill('dave')
+  await dave.locator('input[type=password]').fill('a password for Dave')
+  await dave.locator('form button[type=submit]').click()
+  await dave.locator('.error').getByText('This account is banned').waitFor()
+  console.log('Banned from signing in')
+  assert.equal(errors.length, 0, errors.join())
 } finally {
   await browser.close()
 }

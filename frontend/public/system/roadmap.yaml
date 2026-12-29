@@ -1,4 +1,22 @@
 roadmap:
+  - date: "Dec 29 2026"
+    items:
+      - feature: "**Manage users in the app.** Administrators invite people, sign them out, ban them or make them administrator from the You tab."
+        completed: true
+        time: "23:10"
+      - feature: "**Forgot your password?** An administrator gives you a code to choose a new one. You confirm it with your authenticator app or recovery phrase, and keep your messages."
+        completed: true
+        time: "23:10"
+      - feature: "**Lost your authenticator or recovery phrase too?** An administrator can reset your account, so you start with new keys and stay in your rooms."
+        completed: true
+        time: "23:10"
+      - feature: "**Status** is now four buttons, so you see all choices at once."
+        completed: true
+        time: "23:10"
+    bugfixes:
+      - bug: "The feedback windows close when you click outside them."
+        fixed: true
+        time: "23:10"
   - date: "Dec 24 2026"
     items:
       - feature: "**Chat backgrounds.** Pick one of 8 patterns in the settings of each room. Only you see your choice, on all your devices."

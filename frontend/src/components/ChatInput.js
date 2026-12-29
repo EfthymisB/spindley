@@ -602,6 +602,14 @@ const ChatInput = React.memo(
     const currentRoomDisplay =
       currentRoomData?.display_name || currentRoom || 'room'
 
+    if (userInfo.softBan) {
+      return (
+        <p className='soft-ban-notice' role='status'>
+          An administrator has restricted your account. You can read, but not send messages or make calls.
+        </p>
+      )
+    }
+
     return (
       <div className='input-area-container'>
         {/* Edit preview */}

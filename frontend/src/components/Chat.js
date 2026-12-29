@@ -561,11 +561,12 @@ function Chat ({ username, userId, onLogout }) {
 
         console.debug('📥 Loading current user info...')
         const userResponse = await getCurrentUser()
-        setUserInfo({
+        setUserInfo(prev => ({
+          ...prev,
           username: userResponse.data.username,
           userId: userResponse.data.id,
           avatarUrl: userResponse.data.avatar_url
-        })
+        }))
         console.debug('✅ User info loaded')
 
         // Load all users inline
@@ -623,6 +624,9 @@ function Chat ({ username, userId, onLogout }) {
       console.debug('✅ Connected to server')
       newSocket.emit('user_connected', {})
     })
+
+    // Sent on every connection, and when an administrator changes it
+    newSocket.on('soft_ban', softBan => setUserInfo(prev => ({ ...prev, softBan })))
 
     newSocket.on('users_updated', data => {
       console.debug('👥 Users updated event')
@@ -723,6 +727,7 @@ function Chat ({ username, userId, onLogout }) {
       console.debug('🧹 Cleaning up socket connection')
       cryptoService.clearMessageCache()
       newSocket.off('connect')
+      newSocket.off('soft_ban')
       newSocket.off('users_updated')
       newSocket.off('avatar_updated')
       // newSocket.off('user_typing')
@@ -1384,6 +1389,10 @@ function Chat ({ username, userId, onLogout }) {
   const roomTitle = shownRoomData?.display_name || shownRoomData?.name
   const background = rooms.find(room => room.name === currentRoom)?.background ?? null
   const inRoomCall = rooms.some(room => room.call?.user_ids.includes(userId))
+  // Why calls cannot be started now
+  const callsBlocked = userInfo.softBan
+    ? 'An administrator has restricted your account'
+    : directCallWith || inRoomCall ? 'You are already in a call' : ''
 
   // Filter rooms based on search
   const filteredRooms = rooms.filter(room => {
@@ -1829,13 +1838,11 @@ function Chat ({ username, userId, onLogout }) {
                             e.stopPropagation()
                             handleCallUser(user.username)
                           }}
-                          disabled={Boolean(directCallWith) || inRoomCall}
+                          disabled={Boolean(callsBlocked)}
                           title={
                             directCallWith === user.username
                               ? `In a call with ${user.display_name}`
-                              : directCallWith || inRoomCall
-                              ? 'You are already in a call'
-                              : `Call ${user.display_name}`
+                              : callsBlocked || `Call ${user.display_name}`
                           }
                         >
                           {directCallWith === user.username ? (
@@ -2037,15 +2044,15 @@ function Chat ({ username, userId, onLogout }) {
                 </p>
                 <button
                   onClick={() => groupCallRef.current.startCall(false)}
-                  disabled={Boolean(directCallWith) || inRoomCall}
-                  title={directCallWith || inRoomCall ? 'You are already in a call' : 'Join by voice'}
+                  disabled={Boolean(callsBlocked)}
+                  title={callsBlocked || 'Join by voice'}
                 >
                   <Headset size={18} /> Join
                 </button>
                 <button
                   onClick={() => groupCallRef.current.startCall(true)}
-                  disabled={Boolean(directCallWith) || inRoomCall}
-                  title={directCallWith || inRoomCall ? 'You are already in a call' : 'Join with video'}
+                  disabled={Boolean(callsBlocked)}
+                  title={callsBlocked || 'Join with video'}
                 >
                   <Video size={18} /> Join
                 </button>
@@ -2101,7 +2108,7 @@ function Chat ({ username, userId, onLogout }) {
             rooms={rooms}
             buttonSlot={callButtonSlot}
             onStart={() => setShowRoomActions(false)}
-            busy={Boolean(directCallWith) || inRoomCall}
+            busy={callsBlocked}
             output={callOutput}
             ref={groupCallRef}
           />

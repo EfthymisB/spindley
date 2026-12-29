@@ -62,7 +62,8 @@ class User(Base):
     last_login = Column(DateTime(timezone=True), nullable=True)
     avatar_url = Column(String(255), nullable=True)
     is_admin = Column(Boolean, default=False)
-    reset_token = Column(String(100), nullable=True)
+    ban = Column(String(10), nullable=True)  # 'soft' can only read, 'full' cannot sign in
+    reset_token = Column(String(100), nullable=True)  # Digest of the code for a new password
     reset_token_expires = Column(DateTime, nullable=True)
     messages = relationship("Message", back_populates="sender")
     public_key = Column(Text, nullable=True)

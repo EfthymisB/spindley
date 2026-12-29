@@ -105,10 +105,10 @@ function RecoveryPhraseInput ({ onPhraseSubmit, onCancel }) {
 
         <div className='recovery-help'>
           <p>
-            <strong>Lost your recovery phrase?</strong> You'll need to create a
-            new account.
+            <strong>Lost your recovery phrase?</strong> The administrator
+            of this server can reset your account.
             <br />
-            Encrypted messages cannot be recovered without the phrase.
+            Earlier messages cannot be recovered without the phrase.
           </p>
         </div>
       </div>

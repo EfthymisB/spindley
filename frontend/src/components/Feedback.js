@@ -8,13 +8,23 @@ import './Feedback.css'
 const MAX_PICTURES = 3
 const KINDS = { bug: 'Bug report', feature: 'Suggestion' }
 
-function Dialog ({ title, onClose, children }) {
+// A click on the space around the dialog, not on its own padding
+const isOutside = ({ target, currentTarget, clientX: x, clientY: y }) => {
+  const { left, right, top, bottom } = currentTarget.getBoundingClientRect()
+  return target === currentTarget && (x < left || x > right || y < top || y > bottom)
+}
+
+export function Dialog ({ title, onClose, children }) {
   const dialogRef = useRef(null)
+  // Selecting text may end outside without closing the dialog
+  const pressedOutside = useRef(false)
   useEffect(() => {
     dialogRef.current.showModal()
   }, [])
   return (
-    <dialog ref={dialogRef} className='feedback-dialog' aria-label={title} onClose={onClose}>
+    <dialog ref={dialogRef} className='feedback-dialog' aria-label={title} onClose={onClose}
+      onPointerDown={event => { pressedOutside.current = isOutside(event) }}
+      onClick={event => { if (pressedOutside.current && isOutside(event)) dialogRef.current.close() }}>
       <header>
         <h2>{title}</h2>
         <button type='button' aria-label='Close' onClick={() => dialogRef.current.close()}><X size={22} /></button>

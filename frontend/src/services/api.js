@@ -104,6 +104,20 @@ export const sendFeedback = form =>
 
 export const getFeedback = () => api.get('/feedback')
 
+export const getAccounts = () => api.get('/admin/users')
+
+export const manageAccount = (userId, action, confirmation) =>
+  api.post(`/admin/users/${userId}`, { action, ...confirmation })
+
+export const inviteUser = email => api.post('/admin/invitations', { email })
+
+export const cancelInvitation = id => api.delete(`/admin/invitations/${id}`)
+
+export const startPasswordReset = code => api.post('/password-reset/start', { code })
+
+export const finishPasswordReset = (code, newPassword, proof) =>
+  api.post('/password-reset', { code, new_password: newPassword, proof })
+
 export const createRoom = (name, room_type, member_ids) =>
   api.post('/rooms', { name, room_type, member_ids })
 

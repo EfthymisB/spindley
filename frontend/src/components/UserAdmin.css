@@ -1,0 +1,41 @@
+.user-admin, .user-admin form { display: flex; flex-direction: column; gap: 10px; }
+.user-admin label { display: grid; gap: 5px; font-size: 14px; color: var(--text-secondary); }
+.user-admin input {
+  box-sizing: border-box;
+  width: 100%;
+  min-width: 0;
+  min-height: 42px;
+  padding: 8px 12px;
+  border: 1px solid var(--border-strong);
+  border-radius: 12px;
+  background: var(--bg-surface);
+  color: var(--text-primary);
+  font: inherit;
+  font-size: 16px;
+}
+.user-admin small { line-height: 1.5; overflow-wrap: anywhere; }
+.user-admin-invitation, .user-admin details { border: 1px solid var(--border-strong); border-radius: 12px; }
+.user-admin-invitation { display: flex; align-items: center; justify-content: space-between; padding: 8px 6px 8px 12px; }
+.user-admin-invitation span { min-width: 0; overflow-wrap: anywhere; }
+.user-admin-invitation small { display: block; }
+.user-admin-invitation button { padding: 10px; border: none; background: none; color: var(--text-muted); cursor: pointer; }
+.user-admin summary { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding: 11px 12px; cursor: pointer; }
+.user-admin summary::-webkit-details-marker { display: none; }
+.user-admin summary strong { margin-right: auto; overflow-wrap: anywhere; font-weight: 600; }
+.user-admin summary em {
+  padding: 2px 8px;
+  border-radius: 8px;
+  background: var(--bg-hover);
+  color: var(--text-secondary);
+  font-size: 12px;
+  font-style: normal;
+}
+.user-admin summary .banned { background: var(--error-bg); color: var(--text-danger); }
+.user-admin details > :not(summary) { display: block; margin: 0 12px 12px; }
+.user-admin details > form, .user-admin details > .user-admin-actions { display: flex; }
+.user-admin-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.user-admin-actions .settings-button { flex: 1 1 150px; justify-content: center; }
+.user-admin form p { color: var(--text-primary); font-size: 14px; line-height: 1.5; }
+.code-to-share { display: grid; gap: 8px; padding: 12px; border-radius: 12px; background: var(--bg-surface); }
+.user-admin details > .code-to-share { display: grid; }
+.code-to-share code { font-size: 15px; overflow-wrap: anywhere; user-select: all; }

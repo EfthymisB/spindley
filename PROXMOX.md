@@ -88,7 +88,7 @@ sudo sed -i 's/^ALLOW_REGISTRATION=true$/ALLOW_REGISTRATION=false/' /opt/chatapp
 sudo systemctl restart chatapp
 ```
 
-To read the feedback that people send, make your account the administrator. Feedback then appears in the You tab under Received feedback. Use your username:
+Make your own account the administrator. The You tab then has Manage users (invite, ban, reset, add other administrators) and Received feedback. From then on you can invite people in the app, while registration is open. Use your username:
 
 ```bash
 echo "UPDATE users SET is_admin = true WHERE username = 'YOUR_USERNAME'" | sudo -u postgres psql chat_app

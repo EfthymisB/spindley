@@ -25,6 +25,16 @@ pwd_context = CryptContext(schemes=["bcrypt"], deprecated="auto")
 SECURE_COOKIE = os.getenv("DEV_MODE") != "true"
 SESSION_COOKIE = "__Host-chat" if SECURE_COOKIE else "chat_dev"
 
+SOFT_BANNED = "An administrator has restricted your account. You can only read."
+# Someone with a soft ban can still read, leave rooms, look after their account and send feedback
+SOFT_BAN_ALLOWS = {"/api" + path for path in (
+    "/logout", "/feedback", "/link-preview", "/messages/mark-read", "/messages/{message_id}/star",
+    "/rooms/dm", "/rooms/{room_name}/keys", "/rooms/{room_name}/leave", "/rooms/{room_name}/toggle-mute",
+    "/rooms/{room_name}/background", "/messages/{room_name}/mark_read",
+    "/users/me/password", "/users/me/public-key", "/users/me/encrypted-private-key",
+    "/users/me/totp/setup", "/users/me/totp/enable", "/users/me/totp/disable",
+)}
+
 
 def session_cookie(request: Request):
     return request.cookies.get(SESSION_COOKIE)
@@ -79,7 +89,8 @@ def decode_session(token, purpose="access"):
 
 
 async def get_current_user(
-    token: str = Depends(session_cookie), session: AsyncSession = Depends(get_session)
+    token: str = Depends(session_cookie), session: AsyncSession = Depends(get_session),
+    request: Request = None,
 ):
     claims = decode_session(token)
     user = await session.scalar(
@@ -89,6 +100,9 @@ async def get_current_user(
             LoginSession.expires > func.now(),
         )
     )
-    if not user or (user.totp_enabled and claims.get("mfa") is not True):
+    if not user or user.ban == "full" or (user.totp_enabled and claims.get("mfa") is not True):
         raise HTTPException(401, "Sign in again")
+    if (user.ban == "soft" and request and request.method not in {"GET", "HEAD"}
+            and request.scope["route"].path not in SOFT_BAN_ALLOWS):
+        raise HTTPException(403, SOFT_BANNED)
     return user
