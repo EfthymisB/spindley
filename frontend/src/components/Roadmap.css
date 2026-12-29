@@ -101,6 +101,7 @@
 
 .roadmap-filters .search-bar {
   flex: 1 1 220px;
+  min-width: 0; /* The text field may be narrower than its natural width */
   margin: 0;
   background: var(--bg-surface);
 }
