@@ -95,7 +95,9 @@ function Login ({ onLogin }) {
         await finishSignIn(authData)
       }
     } catch (err) {
-      setError(err.response?.data?.detail || 'Authentication failed')
+      setError(err.response?.data?.detail || (err.code === 'ERR_NETWORK'
+        ? 'Cannot reach the chat server. Check your connection and Tailscale.'
+        : 'Authentication failed'))
     } finally {
       setBusy(false)
     }

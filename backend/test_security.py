@@ -422,6 +422,27 @@ async def exercise():
         await request("POST", "users/me/encrypted-private-key", tb, json={"encrypted_private_key":"original"})
         await request("POST", "users/me/encrypted-private-key", tb, 403, json={"encrypted_private_key":"other"})
         await request("POST", "rooms", ta, json=dict(name="private", room_type="group", member_ids=[]))
+        device = {"token": "test-registration-token-001", "sound": False}
+        await request("PUT", "push/device", expected=401, json=device)
+        await request("PUT", "push/device", ta, 503, json=device)
+        with patch.dict(os.environ, SPINDLEY_FCM_CREDENTIALS="fixture-only"):
+            await request("PUT", "push/device", ta, json=device)
+            await request("PUT", "push/device", tb, json={**device, "token": "test-registration-token-002"})
+            room = next(r for r in (await request("GET", "rooms", ta))["rooms"] if r["name"] == "private")
+            async with main.async_session_maker() as db:
+                assert not (await db.scalars(main.push.recipients(room["id"], 1))).all()
+                [target] = (await db.scalars(main.push.recipients(room["id"], 2))).all()
+                alert = main.push.payload(target, room["id"])["message"]
+                assert alert["token"] == device["token"]
+                assert alert["data"] == {"route": room["push_route"]}
+                assert alert["notification"] == {"title": "Spindley", "body": "New message"}
+                assert alert["android"]["notification"]["channel_id"] == "messages_quiet"
+            await request("POST", "rooms/private/toggle-mute", ta)
+            async with main.async_session_maker() as db:
+                assert not (await db.scalars(main.push.recipients(room["id"], 2))).all()
+            await request("POST", "rooms/private/toggle-mute", ta)
+            await request("DELETE", "push/device", ta)
+            await request("DELETE", "push/device", tb)
         await request("GET", "messages?room=private", tb, 403)
         await request("GET", "rooms/private/members", tb, 403)
         await request("POST", "rooms/private/keys", tb, 403, json={"encrypted_keys":{}})

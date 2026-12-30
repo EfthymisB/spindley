@@ -270,6 +270,13 @@ class LoginSession(Base):
     expires = Column(DateTime(timezone=True), nullable=False, index=True)
 
 
+class PushDevice(Base):
+    __tablename__ = "push_devices"
+    session_id = Column(String(32), ForeignKey("login_sessions.id", ondelete="CASCADE"), primary_key=True)
+    token = Column(String(2048), nullable=False, unique=True)
+    sound = Column(Boolean, nullable=False)
+
+
 class Invitation(Base):
     __tablename__ = "invitations"
     digest = Column(String(64), primary_key=True)

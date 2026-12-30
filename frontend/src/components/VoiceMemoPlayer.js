@@ -3,6 +3,10 @@ import { Play, Pause } from 'lucide-react'
 import './VoiceMemo.css'
 import { useDecryptedFile } from '../utils/decryptedFile'
 import { NO_WAVEFORM, readWaveform } from '../utils/waveform'
+import { Capacitor } from '@capacitor/core'
+import { nativeMemo } from '../utils/nativeMemo'
+
+const android = Capacitor.getPlatform() === 'android'
 
 const SPEEDS = [1, 1.5, 2]
 
@@ -25,6 +29,18 @@ export function VoiceMemoPlayback ({ file, duration, autoFocus }) {
   const [speed, setSpeed] = useState(1)
   const [waveform, setWaveform] = useState(NO_WAVEFORM)
   const audioRef = useRef(null)
+  const [failed, setFailed] = useState(false)
+  useEffect(() => {
+    if (!android) return
+    const audio = nativeMemo(file?.blob, setIsPlaying, setCurrentTime, () => setFailed(true))
+    audioRef.current = audio
+    setCurrentTime(0)
+    setFailed(false)
+    return () => {
+      audio.pause()
+      if (playing === audio) playing = null
+    }
+  }, [file])
   const length = waveform.duration || duration || 0
 
   useEffect(() => {
@@ -46,7 +62,7 @@ export function VoiceMemoPlayback ({ file, duration, autoFocus }) {
 
   // Smoother than the audio's own updates, which come 4 times a second
   useEffect(() => {
-    if (!isPlaying) return
+    if (!isPlaying || android) return
     let frame
     const follow = () => {
       setCurrentTime(audioRef.current.currentTime)
@@ -58,6 +74,11 @@ export function VoiceMemoPlayback ({ file, duration, autoFocus }) {
 
   const togglePlayback = () => {
     const audio = audioRef.current
+    if (android) {
+      setFailed(false)
+      if (playing !== audio) pauseVoiceMemos()
+      playing = audio
+    }
     if (audio.paused) audio.play().catch(err => console.error('Failed to play voice memo:', err))
     else audio.pause()
   }
@@ -69,7 +90,8 @@ export function VoiceMemoPlayback ({ file, duration, autoFocus }) {
 
   return (
     <>
-      <audio
+      {failed && <span role="alert">Unable to play memo</span>}
+      {!android && <audio
         ref={audioRef}
         src={file?.url}
         onPlay={e => {
@@ -79,7 +101,7 @@ export function VoiceMemoPlayback ({ file, duration, autoFocus }) {
         }}
         onPause={() => setIsPlaying(false)}
         onEnded={() => setCurrentTime(0)}
-      />
+      />}
       <button
         onClick={togglePlayback}
         disabled={!file}

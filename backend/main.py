@@ -75,6 +75,8 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
 from database import init_db, get_session, async_session_maker
+import push
+from models import PushDevice
 from models import Attachment, Feedback, Invitation, LoginSession, LoginChallenge, User, Message, MessageReceipt, Room, RoomMember, MessageReaction, MessageStar
 from auth import (
     decode_session, session_cookie, SESSION_COOKIE, SECURE_COOKIE,
@@ -752,6 +754,33 @@ async def logout(
     return {"signed_out": True}
 
 
+class AndroidDevice(BaseModel):
+    token: str = Field(min_length=20, max_length=2048, pattern=r"^[a-zA-Z0-9_:-]+$")
+    sound: bool
+
+
+@api.put("/push/device")
+async def register_device(data: AndroidDevice, current_user: User = Depends(get_current_user),
+                          token: str = Depends(session_cookie), session: AsyncSession = Depends(get_session)):
+    if not push.enabled():
+        raise HTTPException(503, "Push delivery is not configured")
+    sid = decode_session(token)["jti"]
+    await session.execute(delete(PushDevice).where(PushDevice.token == data.token, PushDevice.session_id != sid))
+    await session.execute(insert(PushDevice).values(session_id=sid, token=data.token, sound=data.sound)
+                          .on_conflict_do_update(index_elements=[PushDevice.session_id],
+                                                 set_={"token": data.token, "sound": data.sound}))
+    await session.commit()
+    return {"registered": True}
+
+
+@api.delete("/push/device")
+async def unregister_device(current_user: User = Depends(get_current_user),
+                            token: str = Depends(session_cookie), session: AsyncSession = Depends(get_session)):
+    await session.execute(delete(PushDevice).where(PushDevice.session_id == decode_session(token)["jti"]))
+    await session.commit()
+    return {"registered": False}
+
+
 @api.get("/users/me")
 @handle_errors
 async def read_users_me(current_user: User = Depends(get_current_user)):
@@ -1318,10 +1347,12 @@ async def get_room_keys(
 @handle_errors
 async def get_rooms(
     request: Request,
+    token: str = Depends(session_cookie),
     current_user: User = Depends(get_current_user),
     session: AsyncSession = Depends(get_session),
 ):
     """Get all rooms the current user is a member of"""
+    push_session = decode_session(token)["jti"] if push.enabled() else None
     result = await session.execute(
         select(Room, RoomMember)
         .join(RoomMember, RoomMember.room_id == Room.id)
@@ -1438,6 +1469,7 @@ async def get_rooms(
                     ),
                 },
                 "notifications_muted": room_member.notifications_muted,
+                **({"push_route": push.route(push_session, room.id)} if push_session else {}),
                 "background": room_member.background,
                 "avatar_url": avatar_url,
                 "has_online_members": has_online_members,
@@ -4036,6 +4068,8 @@ async def send_message(sid, data):
                 "poll_data": msg.poll_data if message_type == "poll" else None,
             },
         )
+
+        push.dispatch(async_session_maker, room_id, user_data["user_id"])
 
         # Notify sender about delivery receipts
         if delivered_to_users:

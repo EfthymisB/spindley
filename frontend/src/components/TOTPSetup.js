@@ -16,6 +16,8 @@ function TOTPSetup({ onCompleted, onSkip }) {
   }, [])
 
   const initTOTP = async () => {
+    setLoading(true)
+    setError('')
     try {
       const response = await setupTOTP()
       const { qr_uri, secret } = response.data
@@ -73,7 +75,13 @@ function TOTPSetup({ onCompleted, onSkip }) {
           <p>Add an extra layer of security to your account</p>
         </div>
 
-        {step === 1 ? (
+        {step === 1 && !qrCodeUrl ? (
+          <>
+            <div className="totp-error" role="alert">{error}</div>
+            <button onClick={onSkip} className="skip-button">Skip for Now</button>
+            <button onClick={initTOTP} className="next-button">Retry</button>
+          </>
+        ) : step === 1 ? (
           <>
             <div className="totp-instructions">
               <h3>Step 1: Scan QR Code</h3>

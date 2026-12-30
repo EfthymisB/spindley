@@ -9,6 +9,13 @@ import React, {
   useMemo
 } from 'react'
 import io from 'socket.io-client'
+import { Capacitor } from '@capacitor/core'
+import { App as NativeApp } from '@capacitor/app'
+import { LocalNotifications } from '@capacitor/local-notifications'
+import { android, enableAlerts, firebase, notifyMessage, preference } from '../utils/notifications'
+import { PushNotifications } from '@capacitor/push-notifications'
+import api from '../services/api'
+import { alertAudio } from '../utils/alertAudio'
 
 import {
   Bell,
@@ -16,6 +23,7 @@ import {
   Github,
   Hash,
   Menu,
+  ArrowLeft,
   Headset,
   Phone,
   PhoneCall,
@@ -89,6 +97,8 @@ function Chat ({ username, userId, onLogout }) {
     avatarUrl: null
   })
   const [socket, setSocket] = useState(null)
+  const paused = useRef(false)
+  const inBackground = () => Capacitor.getPlatform() === 'android' && (paused.current || document.hidden)
   const [mediaTypes, setMediaTypes] = useState([])
   const [hasMoreMessages, setHasMoreMessages] = useState(true)
   const [currentRoom, setCurrentRoom] = useState(null)
@@ -97,6 +107,8 @@ function Chat ({ username, userId, onLogout }) {
   const [activityStats, setActivityStats] = useState(null)
   const [lastReadMessageId, setLastReadMessageId] = useState(null)
   const [soundEnabled, setSoundEnabled] = useState(() => localStorage.getItem('messageSounds') !== 'off')
+  const [alerts, setAlerts] = useState(() => android && localStorage.getItem(preference(userId)) === 'on')
+  const [notificationRoom, setNotificationRoom] = useState(null)
   const [currentRoomMuted, setCurrentRoomMuted] = useState(false)
   const [showRoomSettings, setShowRoomSettings] = useState(false)
   const [showRoomActions, setShowRoomActions] = useState(false)
@@ -393,14 +405,12 @@ function Chat ({ username, userId, onLogout }) {
 
   // Initialize notification sound
   useEffect(() => {
-    notificationSoundRef.current = new Audio('/audio/message_received.mp3')
-    notificationSoundRef.current.volume = 0.5
+    notificationSoundRef.current = alertAudio('message_received')
   }, [])
 
   // Play notification sound - wrapped in useCallback
   const playNotificationSound = useCallback(() => {
     if (soundEnabled && !messagesAreSilent(me.status) && notificationSoundRef.current) {
-      notificationSoundRef.current.currentTime = 0
       notificationSoundRef.current.play().catch(err => {
         console.debug('Could not play notification sound:', err)
       })
@@ -758,6 +768,10 @@ function Chat ({ username, userId, onLogout }) {
       console.debug('📨 New message')
       // No message sound for hanging up
       const silent = data.sender_id === userId || data.message_type === 'system.call_ended'
+      if (inBackground() && alerts && !firebase) {
+        notifyMessage(data, rooms.find(room => room.name === data.room.name), userId, me.status, soundEnabled)
+          .catch(() => console.warn('Could not display message notification'))
+      }
       if (data.room.name === currentRoom) {
         // Skip thread messages from main chat - they should only appear in ThreadView
         // But don't return early, we still need to handle other side effects
@@ -804,13 +818,15 @@ function Chat ({ username, userId, onLogout }) {
           })
 
           // Mark as read if we're viewing this room and it's focused
-          if (data.sender_id !== userId && document.hasFocus()) {
+          const background = inBackground()
+          if (!background && data.sender_id !== userId && document.hasFocus()) {
             setTimeout(() => {
+              if (inBackground()) return
               markMessagesAsRead([data.id]).catch(err =>
                 console.error('Failed to mark as read:', err)
               )
             }, 1000) // Mark as read after 1 second
-          } else {
+          } else if (!background) {
             // Just mark room as read (updates unread count)
             markRoomAsRead(currentRoom).catch(err =>
               console.error('Failed to mark as read:', err)
@@ -819,7 +835,7 @@ function Chat ({ username, userId, onLogout }) {
 
           const isMentioned = data.mentioned_user_ids?.includes(userId)
 
-          if (!silent && !document.hasFocus()) {
+          if (!silent && !document.hasFocus() && !inBackground()) {
             if (isMentioned || !currentRoomMuted) {
               playNotificationSound()
             }
@@ -827,7 +843,7 @@ function Chat ({ username, userId, onLogout }) {
         } // End of !data.thread_id check
       } else {
         // Message in a different room
-        if (!silent) {
+        if (!silent && !inBackground()) {
           const isMentioned = data.mentioned_user_ids?.includes(userId)
 
           // Get the mute status of the room where the message was sent
@@ -875,7 +891,7 @@ function Chat ({ username, userId, onLogout }) {
     return () => {
       socket.off('new_message', handleNewMessage)
     }
-  }, [socket, currentRoom, userId, playNotificationSound, currentRoomMuted])
+  }, [socket, currentRoom, userId, playNotificationSound, currentRoomMuted, alerts, rooms, me.status, soundEnabled])
 
   useEffect(() => {
     if (!socket) return
@@ -977,7 +993,7 @@ function Chat ({ username, userId, onLogout }) {
 
   // Mark messages as read on initial load AND when new messages arrive
   useEffect(() => {
-    if (!currentRoom || !messages.length || !document.hasFocus()) return
+    if (!currentRoom || !messages.length || !document.hasFocus() || inBackground()) return
 
     const unreadMessages = messages
       .filter(
@@ -992,6 +1008,7 @@ function Chat ({ username, userId, onLogout }) {
     if (unreadMessages.length > 0) {
       // Mark as read after a short delay
       const timer = setTimeout(() => {
+        if (inBackground()) return
         console.debug(
           '📖 Marking',
           unreadMessages.length,
@@ -1432,6 +1449,8 @@ function Chat ({ username, userId, onLogout }) {
     try {
       const response = await toggleRoomMute(currentRoom)
       setCurrentRoomMuted(response.data.muted)
+      setRooms(prev => prev.map(room => room.name === currentRoom
+        ? { ...room, notifications_muted: response.data.muted } : room))
 
       // Refresh room list
       if (roomListRef.current) {
@@ -1467,7 +1486,7 @@ function Chat ({ username, userId, onLogout }) {
           setMessages(prev => [...page, ...prev])
         }
         setHasMoreMessages(Boolean(data.has_more && page.length && page[0].id !== beforeMessageId))
-        if (isInitial) {
+        if (isInitial && !inBackground()) {
           markRoomAsRead(currentRoom).then(() => {
             roomListRef.current?.refreshRooms()
           }).catch(() => console.warn('Could not update read status'))
@@ -1499,6 +1518,40 @@ function Chat ({ username, userId, onLogout }) {
     [currentRoom, hasMoreMessages]
   )
 
+  useEffect(() => {
+    if (!socket || Capacitor.getPlatform() !== 'android') return
+    let disposed = false
+    const resume = async () => {
+      if (disposed || inBackground()) return
+      if (!socket.connected) {
+        socket.connect()
+        return
+      }
+      roomListRef.current?.refreshRooms()
+      if (!currentRoom || !e2eeReady || historyRequest.current) return
+      try {
+        await loadRoomKeys()
+        if (!disposed && !inBackground()) await loadMessages(null, true)
+      } catch {
+        if (!disposed) setToast({ type: 'error', message: 'Could not refresh the conversation.' })
+      }
+    }
+    const pauseListener = NativeApp.addListener('pause', () => { paused.current = true })
+    const resumeListener = NativeApp.addListener('resume', () => {
+      paused.current = false
+      requestAnimationFrame(resume)
+    })
+    window.addEventListener('online', resume)
+    socket.on('connect', resume)
+    return () => {
+      disposed = true
+      pauseListener.then(listener => listener.remove())
+      resumeListener.then(listener => listener.remove())
+      window.removeEventListener('online', resume)
+      socket.off('connect', resume)
+    }
+  }, [socket, currentRoom, e2eeReady, loadMessages, loadRoomKeys])
+
   const handleScrollEvent = useCallback(() => {
     const container = messagesContainerRef.current
     if (!container) return
@@ -1520,7 +1573,7 @@ function Chat ({ username, userId, onLogout }) {
     }
 
     scrollTimeoutRef.current = setTimeout(() => {
-      if (currentRoom && messages.length > 0 && document.hasFocus()) {
+      if (currentRoom && messages.length > 0 && document.hasFocus() && !inBackground()) {
         const unreadMessages = messages
           .filter(
             msg =>
@@ -1579,14 +1632,100 @@ function Chat ({ username, userId, onLogout }) {
     }
   }, [handleScrollEvent])
 
-  const handleRoomChange = async room => {
+  const handleRoomChange = useCallback(room => {
     setActiveThread(null)
     setShowRoomSettings(false)
     setRoomSidebarOpen(false)
     setCurrentRoomData(room)
     setCurrentRoom(room?.name ?? null)
     if (!room) setMessages([])
-  }
+  }, [])
+
+  useEffect(() => {
+    if (!android) return
+    const listener = LocalNotifications.addListener('localNotificationActionPerformed', ({ notification }) => {
+      const extra = notification?.extra
+      if (extra?.userId === userId) {
+        setSidebarTab('rooms')
+        setNotificationRoom(extra.roomId)
+        roomListRef.current?.refreshRooms()
+      }
+    })
+    const pushListener = PushNotifications.addListener('pushNotificationActionPerformed', ({ notification }) => {
+      const route = notification?.data?.route
+      if (typeof route !== 'string' || !/^[a-f0-9]{64}$/.test(route)) return
+      setSidebarTab('rooms')
+      setNotificationRoom(route)
+      roomListRef.current?.refreshRooms()
+    })
+    return () => {
+      listener.then(handle => handle.remove())
+      pushListener.then(handle => handle.remove())
+    }
+  }, [userId])
+
+  useEffect(() => {
+    if (!firebase || !alerts) return
+    let active = true
+    const failed = () => {
+      if (active) setToast({ type: 'error', message: 'Push registration failed. Check the server and Firebase setup.' })
+    }
+    const listeners = [
+      PushNotifications.addListener('registrationError', failed),
+      PushNotifications.addListener('registration', async ({ value }) => {
+        if (!active) return
+        try {
+          const { data } = await api.put('/push/device', { token: value, sound: soundEnabled })
+          if (!data?.registered) failed()
+        } catch { failed() }
+      })
+    ]
+    const register = async () => {
+      const { receive } = await PushNotifications.checkPermissions()
+      if (receive !== 'granted') throw new Error('Notifications disabled')
+      if (active) await PushNotifications.register()
+    }
+    Promise.all(listeners).then(register).catch(failed)
+    const retry = () => register().catch(failed)
+    window.addEventListener('online', retry)
+    return () => {
+      active = false
+      window.removeEventListener('online', retry)
+      listeners.forEach(listener => listener.then(handle => handle.remove()))
+    }
+  }, [alerts, soundEnabled, userId])
+
+  useEffect(() => {
+    if (!notificationRoom) return
+    const room = rooms.find(item => item.id === notificationRoom || item.push_route === notificationRoom)
+    if (!room) return
+    setNotificationRoom(null)
+    setSidebarOpen(false)
+    handleRoomChange(room)
+  }, [rooms, notificationRoom, handleRoomChange])
+
+  useEffect(() => {
+    if (!document.documentElement.classList.contains('android')) return
+    const back = event => {
+      const options = document.querySelector('.expand-input-actions-btn.expanded')
+      if (showKeyBackup) setShowKeyBackup(false)
+      else if (showRoomActions) setShowRoomActions(false)
+      else if (options) options.click()
+      else if (sidebarOpen) setSidebarOpen(false)
+      else if (activeThread) setActiveThread(null)
+      else if (roomSidebarOpen) setRoomSidebarOpen(false)
+      else if (showRoomSettings) setShowRoomSettings(false)
+      else if (currentRoom) {
+        handleRoomChange(null)
+        setSidebarTab('rooms')
+        setSidebarOpen(window.innerWidth <= 768)
+      } else return
+      event.preventDefault()
+    }
+    window.addEventListener('spindley-back', back)
+    return () => window.removeEventListener('spindley-back', back)
+  }, [activeThread, currentRoom, handleRoomChange, roomSidebarOpen, showKeyBackup,
+    showRoomActions, showRoomSettings, sidebarOpen])
 
   const handleMessageSent = (optimisticMessage, clientMessageIdToRemove) => {
     if (clientMessageIdToRemove) {
@@ -1869,6 +2008,23 @@ function Chat ({ username, userId, onLogout }) {
 
         {sidebarTab === 'you' && (
           <UserTab
+            alerts={alerts}
+            onAlertsChange={async enabled => {
+              try {
+                if (enabled) await enableAlerts()
+                else {
+                  if (firebase) {
+                    await api.delete('/push/device')
+                    await PushNotifications.unregister()
+                  }
+                  await LocalNotifications.removeAllDeliveredNotifications()
+                }
+                localStorage.setItem(preference(userId), enabled ? 'on' : 'off')
+                setAlerts(enabled)
+              } catch (error) {
+                setToast({ type: 'error', message: error.message })
+              }
+            }}
             person={{ ...me, avatar_url: userInfo.avatarUrl }}
             onAvatarUpload={handleAvatarUpload}
             onProfileChange={change => setAllUsers(prev =>
@@ -1920,7 +2076,7 @@ function Chat ({ username, userId, onLogout }) {
                 className='mobile-menu-btn mobile-only' aria-label='Open navigation'
                 onClick={() => setSidebarOpen(true)}
               >
-                <Menu size={24} />
+                {document.documentElement.classList.contains('android') ? <ArrowLeft size={24} /> : <Menu size={24} />}
               </button>
               <div className='chat-header-container'>
                 <div className='chat-header-buttons'>
