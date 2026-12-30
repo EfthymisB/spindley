@@ -16,6 +16,10 @@ roadmap:
         fixed: true
         time: "19:09"
         issue: 80
+      - bug: "**Unread counts** in the Rooms tab go up as soon as a message arrives in another chat."
+        fixed: true
+        time: "18:54"
+        issue: 79
       - bug: "**Android app:** calls and voice memos can use the camera and microphone. Android asks you the first time."
         fixed: true
         time: "18:46"
