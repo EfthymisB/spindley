@@ -1667,8 +1667,8 @@ function Chat ({ username, userId, onLogout }) {
   useEffect(() => {
     if (!firebase || !alerts) return
     let active = true
-    const failed = () => {
-      if (active) setToast({ type: 'error', message: 'Push registration failed. Check the server and Firebase setup.' })
+    const failed = error => {
+      if (active) setToast({ type: 'error', message: error?.message || 'Push registration failed. Check the server and Firebase setup.' })
     }
     const listeners = [
       PushNotifications.addListener('registrationError', failed),
@@ -1681,8 +1681,7 @@ function Chat ({ username, userId, onLogout }) {
       })
     ]
     const register = async () => {
-      const { receive } = await PushNotifications.checkPermissions()
-      if (receive !== 'granted') throw new Error('Notifications disabled')
+      await enableAlerts()
       if (active) await PushNotifications.register()
     }
     Promise.all(listeners).then(register).catch(failed)
