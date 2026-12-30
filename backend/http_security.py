@@ -59,6 +59,8 @@ class HttpSecurity:
                 headers["Content-Security-Policy"] = POLICY
                 if path.startswith("/api/") or path == "/socket.io":
                     headers["Cache-Control"] = "private, no-store"
+                elif not path.startswith("/assets/"):  # Those get a new name when they change
+                    headers["Cache-Control"] = "no-cache"  # Kept, but checked before each use
                 if scope["scheme"] == "https":
                     headers["Strict-Transport-Security"] = "max-age=31536000"
             await send(message)

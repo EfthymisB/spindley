@@ -1,4 +1,9 @@
 roadmap:
+  - date: "Dec 30 2026"
+    bugfixes:
+      - bug: "**Updates show right away.** After a release, browsers could keep showing the old App Roadmap for hours."
+        fixed: true
+        time: "00:10"
   - date: "Dec 29 2026"
     items:
       - feature: "**Manage users in the app.** Administrators invite people, sign them out, ban them or make them administrator from the You tab."

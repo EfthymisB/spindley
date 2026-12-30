@@ -374,6 +374,13 @@ async def exercise():
         assert health.headers["X-Content-Type-Options"] == "nosniff"
         assert "frame-ancestors 'none'" in health.headers["Content-Security-Policy"]
         assert "no-store" in health.headers["Cache-Control"]
+        page = str(health.url.copy_with(path="/"))
+        roadmap = await api.get(page + "system/roadmap.yaml")
+        assert roadmap.headers["Cache-Control"] == "no-cache"
+        if roadmap.status_code == 200:  # Only when the frontend is built
+            again = await api.get(page + "system/roadmap.yaml", headers={"If-None-Match": roadmap.headers["ETag"]})
+            assert again.status_code == 304 and again.headers["Cache-Control"] == "no-cache"
+        assert "Cache-Control" not in (await api.get(page + "assets/index.js")).headers
         assert (await api.post("token", content=b"x" * 1048577)).status_code == 413
         async def chunks():
             yield b"x" * 1048576
