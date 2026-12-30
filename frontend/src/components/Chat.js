@@ -16,6 +16,7 @@ import { android, enableAlerts, firebase, notifyMessage, preference } from '../u
 import { PushNotifications } from '@capacitor/push-notifications'
 import api from '../services/api'
 import { alertAudio } from '../utils/alertAudio'
+import { countsAsUnread } from '../utils/unread'
 
 import {
   Bell,
@@ -868,11 +869,16 @@ function Chat ({ username, userId, onLogout }) {
       // })
 
       // Update room's last message in state (more efficient than full refresh)
+      const unread = data.room.name !== currentRoom && countsAsUnread(data, userId)
+      if (unread) roomChanges.current++
       setRooms(prev => {
         return prev.map(room => {
           if (room.name === data.room.name) {
+            // A list loaded just before this event may already count the message
+            const counted = room.last_message?.id >= data.id
             return {
               ...room,
+              unread_count: (room.unread_count || 0) + (unread && !counted ? 1 : 0),
               last_message: {
                 ...data,
                 type: data.message_type,
