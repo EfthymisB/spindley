@@ -6,6 +6,7 @@ import React, {
   useImperativeHandle,
   forwardRef
 } from 'react'
+import { flushSync } from 'react-dom'
 
 import {
   Clock,
@@ -24,9 +25,13 @@ import { deleteMessage, starMessage } from '../services/api'
 import './MessageActions.css'
 
 import ConfirmModal from './ConfirmModal'
+import { Dialog } from './Feedback'
 import Utils from './Utils'
 
 import { addMessageReaction, getMessageReactions } from '../services/api'
+
+// The same condition as in MessageActions.css, where these screens only keep the menu button
+const onPhone = () => window.matchMedia('(max-width: 768px), (hover: none)').matches
 
 const MessageActions = forwardRef(
   (
@@ -203,6 +208,71 @@ const MessageActions = forwardRef(
       message.message_type !== 'deleted' &&
       message.message_type !== 'system'
 
+    // Closes the menu first. The panel on phones keeps the focus away from the text field while it is open
+    const choose = action => {
+      flushSync(() => setShowActionsMenu(false))
+      action()
+    }
+
+    const canStar = typeof message.id === 'number' && message.message_type !== 'deleted'
+
+    const reactions = Object.entries(Utils.reactions).map(([emoji_name, emoji]) => (
+      <button
+        key={emoji_name}
+        aria-label={emoji_name.replaceAll('_', ' ')}
+        onClick={() => {
+          handleReactToMessage(emoji_name)
+          setShowReactionsMenu(false)
+          setShowActionsMenu(false)
+        }}
+      >
+        {emoji}
+      </button>
+    ))
+
+    const actions = (
+      <>
+        {onReply && (
+          <button onClick={() => choose(() => onReply(message))}>
+            <Reply size={14} /> Reply
+          </button>
+        )}
+        {!message.is_thread_parent && !message.thread_id && onStartThread && (
+          <button onClick={() => choose(() => onStartThread(message))}>
+            <MessageSquare size={14} /> Start Thread
+          </button>
+        )}
+        {canEdit && (
+          <button onClick={() => choose(() => onEdit(message))}>
+            <Pencil size={14} /> Edit
+            {timeRemaining && (
+              <span className='edit-timer'>
+                <Clock size={12} /> {timeRemaining}
+              </span>
+            )}
+          </button>
+        )}
+        {!canEdit && isOwnMessage && message.message_type === 'text' && (
+          <button disabled className='edit-expired'>
+            <PencilOff size={14} /> Edit expired
+          </button>
+        )}
+
+        {canDelete && (
+          <button
+            onClick={e => {
+              e.stopPropagation()
+              setShowDeleteConfirm(true)
+              setShowActionsMenu(false)
+            }}
+            className='delete-button'
+          >
+            <Trash2 size={14} /> Delete
+          </button>
+        )}
+      </>
+    )
+
     return (
       <div
         ref={wrapperRef}
@@ -235,7 +305,7 @@ const MessageActions = forwardRef(
             <SmilePlus size={18} />
           </button>
 
-          {typeof message.id === 'number' && message.message_type !== 'deleted' && (
+          {canStar && (
             <button
               className={`message-star-toggle ${message.is_starred ? 'starred' : ''}`}
               onClick={e => {
@@ -250,67 +320,27 @@ const MessageActions = forwardRef(
           )}
         </div>
 
-        {showActionsMenu && (
+        {showActionsMenu && (onPhone() ? (
+          <Dialog title='Message actions' onClose={() => setShowActionsMenu(false)}>
+            <div className='message-sheet'>
+              <div className='message-reactions-container'>{reactions}</div>
+              {canStar && (
+                <button onClick={() => choose(handleStar)}>
+                  <Star size={14} /> {message.is_starred ? 'Unstar' : 'Star'}
+                </button>
+              )}
+              {actions}
+            </div>
+          </Dialog>
+        ) : (
           <div
             className={`message-actions-menu ${
               isOwnMessage ? 'own-message' : ''
             }`}
           >
-            {onReply && (
-              <button
-                onClick={() => {
-                  onReply(message)
-                  setShowActionsMenu(false)
-                }}
-              >
-                <Reply size={14} /> Reply
-              </button>
-            )}
-            {!message.is_thread_parent && !message.thread_id && onStartThread && (
-              <button
-                onClick={() => {
-                  onStartThread(message)
-                  setShowActionsMenu(false)
-                }}
-              >
-                <MessageSquare size={14} /> Start Thread
-              </button>
-            )}
-            {canEdit && (
-              <button
-                onClick={() => {
-                  onEdit(message)
-                  setShowActionsMenu(false)
-                }}
-              >
-                <Pencil size={14} /> Edit
-                {timeRemaining && (
-                  <span className='edit-timer'>
-                    <Clock size={12} /> {timeRemaining}
-                  </span>
-                )}
-              </button>
-            )}
-            {!canEdit && isOwnMessage && message.message_type === 'text' && (
-              <button disabled className='edit-expired'>
-                <PencilOff size={14} /> Edit expired
-              </button>
-            )}
-
-            {canDelete && (
-              <button
-                onClick={e => {
-                  e.stopPropagation()
-                  setShowDeleteConfirm(true)
-                  setShowActionsMenu(false)
-                }}
-                className='delete-button'
-              >
-                <Trash2 size={14} /> Delete
-              </button>
-            )}
+            {actions}
           </div>
-        )}
+        ))}
 
         {showReactionsMenu && (
           <div
@@ -321,17 +351,7 @@ const MessageActions = forwardRef(
             onMouseLeave={handleReactionsMouseLeave}
           >
             <div className='message-reactions-container'>
-              {Object.entries(Utils.reactions).map(([emoji_name, emoji]) => (
-                <button
-                  key={emoji_name}
-                  onClick={() => {
-                    handleReactToMessage(emoji_name)
-                    setShowReactionsMenu(false)
-                  }}
-                >
-                  {emoji}
-                </button>
-              ))}
+              {reactions}
             </div>
           </div>
         )}

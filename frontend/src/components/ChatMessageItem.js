@@ -103,7 +103,7 @@ const ChatMessageItem = React.memo(
       const { clientX, clientY } = e.touches[0]
       // Swipes from the edge of the screen open the side menu
       swipeRef.current =
-        canReply && e.touches.length === 1 && clientX > 30
+        canReply && e.touches.length === 1 && clientX > 30 && !e.target.closest('dialog')
           ? { x: clientX, y: clientY, distance: 0, active: false }
           : null
     }

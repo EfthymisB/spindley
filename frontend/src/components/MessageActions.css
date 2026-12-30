@@ -223,23 +223,78 @@
   background: none;
 }
 
-/* Mobile responsiveness */
-@media (max-width: 480px) {
+/* On phones and without a mouse to hover with, one button opens a panel with everything */
+@media (max-width: 768px), (hover: none) {
   .message-actions {
     opacity: 1;
   }
 
-  .message-actions-menu {
-    min-width: 120px;
-    font-size: var(--font-size-sm);
+  .message-star-toggle,
+  .message-reaction-toggle {
+    display: none;
   }
 
-  .message-actions-menu button {
-    padding: var(--spacing-xs);
-    font-size: var(--font-size-sm);
-    gap: var(--spacing-xs);
+  .message-actions-toggle {
+    width: 36px;
+    height: 40px;
+    padding: 0;
   }
 
+  /* Wide messages leave room for the button and the check mark. Only the time may not fit */
+  .message {
+    min-width: 0;
+  }
+
+  .message-container:not(.system) .message-info-container {
+    flex: 0 0 36px;
+  }
+
+  .message-container.own-message:not(.system) .message-info-container {
+    flex-basis: 64px;
+  }
+
+  .message-actions,
+  .message-status {
+    flex: none;
+  }
+
+  .message-timestamp {
+    white-space: nowrap;
+  }
+}
+
+.message-sheet button {
+  display: flex;
+  align-items: center;
+  gap: var(--spacing-md);
+  width: 100%;
+  min-height: 48px;
+  padding: 0 var(--spacing-sm);
+  border: none;
+  border-radius: var(--radius-lg);
+  background: none;
+  color: var(--text-primary);
+  font-size: 16px;
+  text-align: left;
+  cursor: pointer;
+}
+
+.message-sheet button:active {
+  background: var(--bg-elevated);
+}
+
+.message-sheet .message-reactions-container button {
+  justify-content: center;
+  padding: 0;
+  font-size: 26px;
+}
+
+.message-sheet .delete-button {
+  color: var(--text-danger);
+}
+
+/* Mobile responsiveness */
+@media (max-width: 480px) {
   .reply-preview {
     padding: var(--spacing-sm);
   }
@@ -267,14 +322,6 @@
 }
 
 @media (min-width: 481px) and (max-width: 768px) {
-  .message-actions-menu {
-    min-width: 130px;
-  }
-
-  .message-actions-menu button {
-    padding: var(--spacing-sm);
-  }
-
   .reply-preview {
     padding: var(--spacing-sm);
   }
