@@ -50,6 +50,11 @@ receive a message from another client and confirm the app stays open for
 at least 30 seconds. BlueStacks WebView 140 crashed about 15 seconds after
 starting HTML audio, so Android uses the AlertAudio plugin for bundled sounds.
 
+## Camera and microphone
+
+Android asks the first time a call or voice memo needs them. After a refusal,
+allow them in Android under Settings > Apps > Spindley > Permissions.
+
 ## Background notifications
 
 Create a project in the [Firebase console](https://console.firebase.google.com/).
@@ -62,12 +67,19 @@ On the Proxmox VM, use a dedicated service account for the same project
 with permission to send Firebase Cloud Messaging messages. Enable the
 Firebase Cloud Messaging API (HTTP v1). Transfer the server credential
 directly to the VM over a trusted channel. Store it outside the web root
-and the checkout, for example at `/etc/spindley/fcm.json`, readable by
-`chat_runtime` only and root. Set this in `/opt/chatapp/backend/.env.production`
+and the checkout, readable by `chat_runtime` and root only. With the key
+copied to your home directory on the VM as `fcm.json`, run
 
-```dotenv
-SPINDLEY_FCM_CREDENTIALS=/etc/spindley/fcm.json
+```bash
+sudo install -d -o root -g chat_runtime -m 0750 /etc/spindley
+sudo install -o root -g chat_runtime -m 0640 ~/fcm.json /etc/spindley/fcm.json && rm ~/fcm.json
+sudo grep -q '^SPINDLEY_FCM_CREDENTIALS=' /opt/chatapp/backend/.env.production ||
+  echo 'SPINDLEY_FCM_CREDENTIALS=/etc/spindley/fcm.json' | sudo tee -a /opt/chatapp/backend/.env.production
+sudo systemctl restart chatapp
 ```
+
+`update.bat` does not do this, and it does not update the APK on a device.
+Without this setting the server never sends a push.
 
 Use the existing Proxmox update procedure to apply the new backend, schema
 and grants. Restart the chatapp service if setting credentials after updating.

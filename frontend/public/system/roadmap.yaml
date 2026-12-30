@@ -1,10 +1,29 @@
 roadmap:
   - date: "Dec 30 2026"
+    items:
+      - feature: "**Spindley for Android,** a first beta. Your chats in an app of their own that follows your phone's light or dark theme and back button."
+        completed: true
+        time: "17:51"
+      - feature: "**Notifications in the Android app.** Switch on background message notifications in the You tab. They only say that there is a new message, never who wrote or what."
+        completed: true
+        time: "17:51"
     bugfixes:
       - bug: "**Unread counts** in the Rooms tab go up as soon as a message arrives in another chat."
         fixed: true
         time: "18:54"
         issue: 79
+      - bug: "**Android app:** calls and voice memos can use the camera and microphone. Android asks you the first time."
+        fixed: true
+        time: "18:46"
+      - bug: "**Android app:** when notifications are switched on but Android blocks them, the app asks for permission again."
+        fixed: true
+        time: "18:46"
+      - bug: "**Signing in** tells you when the chat server cannot be reached."
+        fixed: true
+        time: "17:51"
+      - bug: "**Setting up two-factor authentication:** when the QR code does not load, you can try again or skip it for now."
+        fixed: true
+        time: "17:51"
       - bug: "**Updates show right away.** After a release, browsers could keep showing the old App Roadmap for hours."
         fixed: true
         time: "00:10"
