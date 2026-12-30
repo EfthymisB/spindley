@@ -1,0 +1,10 @@
+{
+  "appId": "com.spindley.app",
+  "appName": "Spindley",
+  "webDir": "build",
+  "android": { "loggingBehavior": "none" },
+  "server": {
+    "hostname": "chat.example.com",
+    "androidScheme": "https"
+  }
+}

@@ -1,0 +1,69 @@
+/* Capacitor handles system insets. adjustResize reduces the viewport for the IME. */
+html.android { background: var(--bg-app); color-scheme: dark; }
+.android body { overscroll-behavior: none; }
+.android .chat-container, .android .sidebar { height: 100dvh; }
+.android :is(.chat-main, .messages, .room-list, .thread-view) { min-height: 0; }
+.android :is(.input-area, .chat-header, .sidebar-tabs) { flex-shrink: 0; }
+.android .input-area textarea { font-size: 16px; max-height: 28dvh; }
+.android button { touch-action: manipulation; }
+.android :is(.chat-header, .thread-header, .room-sidebar-header, .input-area) button,
+.android :is(.sidebar-close-btn, .sidebar-tab, .home-menu) {
+  min-width: 48px;
+  min-height: 48px;
+  box-sizing: border-box;
+}
+.android .sidebar .room-item { min-height: 56px; box-sizing: border-box; }
+.android .sidebar-close-btn { top: 10px; right: 10px; }
+.android .sidebar-header { padding-right: 48px; }
+.android :is(.room-title, .room-name, .mention-input-container) { min-width: 0; }
+.android .panel-divider { display: none; }
+.android .login-container { min-height: 100dvh; }
+.android :is(.totp-modal, .modal-content) { max-height: 92dvh; overflow-y: auto; }
+
+@media (max-width: 768px) {
+  .android .chat-container .sidebar { width: 100vw; }
+  .android .chat-container .panel-right {
+    display: flex; position: fixed; inset: 0; width: 100%; max-width: none;
+    background: var(--bg-app);
+  }
+  .android .panel-right > :is(.thread-view, .room-sidebar, .room-preferences) {
+    width: 100%; max-width: none; height: 100dvh; box-sizing: border-box;
+  }
+  .android .chat-header { padding: 5px 6px; gap: 0; }
+  .android .input-area { padding: 6px 8px; gap: 4px; }
+  .android .room-title > span { font-size: 16px; }
+}
+@media (max-height: 480px) {
+  .android .sidebar-header, .android .chat-header, .android .input-area { padding-block: 2px; }
+  .android .sidebar-tabs { margin-top: 2px; }
+  .android .sidebar-header-e2ee { display: none; }
+}
+html.android[data-android-theme="light"] {
+  color-scheme: light;
+  --bg-app: #f3f5fc;
+  --bg-sidebar: #fff;
+  --bg-surface: #fff;
+  --bg-elevated: #f0f2fa;
+  --bg-accent: #e3e6ff;
+  --bg-hover: #edf0fc;
+  --bg-active: #e0e4ff;
+  --text-primary: #171b32;
+  --text-secondary: #444e69;
+  --text-muted: #56627d;
+  --text-disabled: #767f96;
+  --border-subtle: #e0e4f0;
+  --border-strong: #c7cfe3;
+  --border-accent: #5253ca;
+  --accent-primary: #4546b6;
+  --accent-hover: #33349c;
+  --accent-muted: #e2e5ff;
+  --success: #087650;
+  --error: #bd2541;
+  --text-danger: #ac2342;
+  & .login-container { background: var(--bg-app); }
+  & .login-box .error { color: var(--error); }
+  & .sidebar .room-item.active { background: var(--bg-active); }
+  & :is(.sidebar .sidebar-tab.active, .recent-chat svg, .recent-chat b, .login-box .link-button) {
+    color: var(--accent-primary);
+  }
+}

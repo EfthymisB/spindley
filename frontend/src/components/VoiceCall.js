@@ -1,5 +1,6 @@
 import { getIceServers } from '../services/api'
 import { chosenConstraints, replaceDevice, useOutput } from '../utils/callDevices'
+import { alertAudio } from '../utils/alertAudio'
 import { DeviceMenu } from './CallMenu'
 import CallTimer from './CallTimer'
 import { useName } from '../utils/people'
@@ -45,16 +46,9 @@ const VoiceCall = forwardRef(({ socket, username, onPeerChange, output, silent }
   const CALL_TIMEOUT_MS = 15000
 
   useEffect(() => {
-    callRequestedRef.current = new Audio('/audio/call_requested.mp3')
-    callRequestedRef.current.volume = 0.5
-    callRequestedRef.current.loop = true
-
-    callReceivedRef.current = new Audio('/audio/call_received.mp3')
-    callReceivedRef.current.volume = 0.5
-    callReceivedRef.current.loop = true
-
-    callDeclinedRef.current = new Audio('/audio/call_declined.mp3')
-    callDeclinedRef.current.volume = 0.5
+    callRequestedRef.current = alertAudio('call_requested')
+    callReceivedRef.current = alertAudio('call_received')
+    callDeclinedRef.current = alertAudio('call_declined')
   }, [])
 
   useEffect(() => onPeerChange(peerName), [peerName])
@@ -69,7 +63,6 @@ const VoiceCall = forwardRef(({ socket, username, onPeerChange, output, silent }
 
   const playSound = ref => {
     if (ref.current) {
-      ref.current.currentTime = 0
       ref.current
         .play()
         .catch(err =>
@@ -81,7 +74,6 @@ const VoiceCall = forwardRef(({ socket, username, onPeerChange, output, silent }
   const stopSound = ref => {
     if (ref.current) {
       ref.current.pause()
-      ref.current.currentTime = 0
     }
   }
   const stopAllSounds = () => {

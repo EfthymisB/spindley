@@ -10,8 +10,10 @@ import UserAdmin from './UserAdmin'
 import { changePassword, disableTOTP, getCurrentUser, signOutOtherDevices, updateProfile } from '../services/api'
 import { STATUSES } from '../utils/people'
 import './UserTab.css'
+import { android, firebase } from '../utils/notifications'
 
 function UserTab ({
+  alerts, onAlertsChange,
   person, onAvatarUpload, onProfileChange, soundEnabled, onSoundChange, onBackup, onSignOut, setToast
 }) {
   const [account, setAccount] = useState(null)
@@ -138,6 +140,13 @@ function UserTab ({
             <input type='checkbox' checked={soundEnabled} onChange={event => onSoundChange(event.target.checked)} />
             {soundEnabled ? <Bell size={18} /> : <BellOff size={18} />} Message sounds on this device
           </label>
+          {android && <>
+            <label className='user-tab-check'>
+              <input type='checkbox' checked={alerts} onChange={event => onAlertsChange(event.target.checked)} />
+              <Bell size={18} /> Background message notifications
+            </label>
+            <small>{firebase ? 'Generic alerts via Firebase, without message text or names.' : 'Alerts require a live connection in this build.'} Muted rooms, Focus and Do Not Disturb stay quiet.</small>
+          </>}
         </section>
 
         <section>

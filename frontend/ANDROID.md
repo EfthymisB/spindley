@@ -1,0 +1,88 @@
+# Spindley for Android
+
+From the frontend directory on Windows, use Node 24, Android Studio's JBR 25
+(`JAVA_HOME`) and the Android SDK (`ANDROID_HOME`) with platform 37,
+Build Tools 36.0.0 and Platform Tools. The notifications plugin also needs
+a Java 21 toolchain (a JDK in `%USERPROFILE%\.jdks` works with Gradle).
+Open a fresh terminal after setup. On the first checkout, copy
+`capacitor.config.example.json` to `capacitor.config.json` in this directory.
+Replace `chat.example.com` with your server's HTTPS hostname, without a
+scheme or path. The local configuration is ignored by Git.
+
+```powershell
+npm.cmd ci
+npm.cmd run android:debug
+```
+
+The debug command builds the web app, syncs it into Capacitor, and runs
+Gradle. The APK is at `android/app/build/outputs/apk/debug/app-debug.apk`.
+Drag it into BlueStacks running Android 8 or newer to install it.
+
+For Android Studio, run `npm.cmd run android:sync` after web changes and
+open the `android` directory. Keep the generated web assets out of source
+control. The existing web build command remains `npm.cmd run build`.
+
+The WebView uses the HTTPS hostname in capacitor.config.json for its bundled
+UI. MainActivity passes /api/ and /socket.io/ through to the network so
+the server sees the same origin as the browser. The Android device must
+resolve the private hostname and have access to the server via Tailscale.
+Changing the hostname changes the WebView's local storage origin.
+
+## BlueStacks smoke test
+
+Enable ADB in BlueStacks and connect Tailscale inside Android. Launch
+Spindley and use the port shown in BlueStacks settings. From frontend run
+
+```powershell
+$adb = "$env:ANDROID_HOME\platform-tools\adb.exe"
+$serial = "127.0.0.1:6610"
+& $adb connect $serial
+$appPid = & $adb -s $serial shell pidof com.spindley.app
+if (!$appPid) { throw "Open Spindley first" }
+& $adb -s $serial forward tcp:9228 "localabstract:webview_devtools_remote_$appPid"
+try { node tests/android.mjs } finally { & $adb -s $serial forward --remove tcp:9228 }
+```
+
+Expect session 401 before login and 200 after login. The test uses temporary
+keys and a separate IndexedDB database. It sends no chat messages. Repeat
+after a cold start to check session persistence. For a manual alert test,
+receive a message from another client and confirm the app stays open for
+at least 30 seconds. BlueStacks WebView 140 crashed about 15 seconds after
+starting HTML audio, so Android uses the AlertAudio plugin for bundled sounds.
+
+## Background notifications
+
+Create a project in the [Firebase console](https://console.firebase.google.com/).
+Register the Android package `com.spindley.app`. Analytics is optional.
+Save the Android config as `frontend/android/app/google-services.json`
+before running `npm.cmd run android:debug`. This is the Android client
+configuration only. Never include a service-account key in the APK.
+
+On the Proxmox VM, use a dedicated service account for the same project
+with permission to send Firebase Cloud Messaging messages. Enable the
+Firebase Cloud Messaging API (HTTP v1). Transfer the server credential
+directly to the VM over a trusted channel. Store it outside the web root
+and the checkout, for example at `/etc/spindley/fcm.json`, readable by
+`chat_runtime` only and root. Set this in `/opt/chatapp/backend/.env.production`
+
+```dotenv
+SPINDLEY_FCM_CREDENTIALS=/etc/spindley/fcm.json
+```
+
+Use the existing Proxmox update procedure to apply the new backend, schema
+and grants. Restart the chatapp service if setting credentials after updating.
+Allow outbound HTTPS to Google OAuth and FCM. The VM needs no new inbound
+ports. Keep the server and key private. Never paste credentials in chat.
+
+In **You**, enable **Background message notifications** and allow Android
+notifications. The opt-in for the Firebase build is separate from local
+alerts. Test with another account while the app is backgrounded, then
+swiped away. Tap the alert and confirm that only the intended room opens.
+Repeat with the room muted and after logout. A force-stopped app must
+be reopened. Tailscale is required to load or send messages.
+
+FCM receives the device token, delivery timing, generic title/body, channel,
+and a per-session opaque room reference. The alert expires after five
+minutes if undelivered. Session revocation removes registration through
+the database foreign key. Without the Android JSON file only best-effort
+local alerts are available while the WebView and socket remain active.

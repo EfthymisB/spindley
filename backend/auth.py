@@ -28,7 +28,7 @@ SESSION_COOKIE = "__Host-chat" if SECURE_COOKIE else "chat_dev"
 SOFT_BANNED = "An administrator has restricted your account. You can only read."
 # Someone with a soft ban can still read, leave rooms, look after their account and send feedback
 SOFT_BAN_ALLOWS = {"/api" + path for path in (
-    "/logout", "/feedback", "/link-preview", "/messages/mark-read", "/messages/{message_id}/star",
+    "/logout", "/push/device", "/feedback", "/link-preview", "/messages/mark-read", "/messages/{message_id}/star",
     "/rooms/dm", "/rooms/{room_name}/keys", "/rooms/{room_name}/leave", "/rooms/{room_name}/toggle-mute",
     "/rooms/{room_name}/background", "/messages/{room_name}/mark_read",
     "/users/me/password", "/users/me/public-key", "/users/me/encrypted-private-key",

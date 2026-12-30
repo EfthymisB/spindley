@@ -78,3 +78,8 @@ claude_summaries/
 /frontend/coverage/
 /frontend/test-results/
 /frontend/playwright-report/
+/frontend/android/app/google-services.json
+/frontend/capacitor.config.json
+/frontend/.vitest/
+**/*firebase-adminsdk*.json
+/backend/firebase*.json

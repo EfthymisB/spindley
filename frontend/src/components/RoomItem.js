@@ -35,7 +35,7 @@ const RoomItem = memo(
     useEffect(() => {
       const decryptPreview = async () => {
         // Skip decryption if no message or not a text message
-        if (room.last_message.type !== 'text') {
+        if (room.last_message?.type !== 'text') {
           setDecryptedPreview(room.last_message?.content || 'No messages yet')
           return
         }

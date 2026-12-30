@@ -7,14 +7,26 @@ const api = axios.create({
   headers: { 'X-Chat-Request': '1' }
 })
 
+function checkedResponse (request, valid) {
+  return request.then(response => {
+    if (!valid(response.data)) {
+      throw new Error('Unexpected chat server response')
+    }
+    return response
+  })
+}
+
+const validSession = data => Number.isInteger(data?.user_id) &&
+  Boolean(data.username) && typeof data.requires_totp === 'boolean'
+
 export const register = (username, email, password, invitation) =>
-  api.post('/register', { username, email, password, invitation })
+  checkedResponse(api.post('/register', { username, email, password, invitation }), validSession)
 
 export const login = (username, password) => {
   const formData = new FormData()
   formData.append('username', username)
   formData.append('password', password)
-  return api.post('/token', formData)
+  return checkedResponse(api.post('/token', formData), validSession)
 }
 
 export const getMediaTypes = () => api.get('/media-config')
@@ -239,11 +251,14 @@ export const uploadEncryptedPrivateKey = (encryptedPrivateKey, password = '', ot
 }
 
 export const getEncryptedPrivateKey = () => {
-  return api.get('/users/me/encrypted-private-key')
+  return checkedResponse(api.get('/users/me/encrypted-private-key'),
+    data => typeof data?.has_backup === 'boolean' &&
+      (data.public_key === null || Boolean(data.public_key)))
 }
 
 export const setupTOTP = () => {
-  return api.post('/users/me/totp/setup')
+  return checkedResponse(api.post('/users/me/totp/setup'),
+    data => data?.qr_uri?.startsWith('otpauth://totp/') && Boolean(data.secret))
 }
 
 export const enableTOTP = token => {

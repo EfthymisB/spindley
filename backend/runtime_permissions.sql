@@ -6,7 +6,7 @@ CREATE ROLE chat_runtime LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOINHERIT NOR
 REVOKE CREATE ON SCHEMA public FROM PUBLIC;
 GRANT USAGE ON SCHEMA public TO chat_runtime;
 GRANT SELECT, INSERT, UPDATE, DELETE ON
-    public.users, public.login_sessions, public.login_challenges,
+    public.users, public.login_sessions, public.login_challenges, public.push_devices,
     public.rooms, public.room_members, public.messages, public.message_receipts,
     public.message_reactions, public.message_stars, public.attachments, public.feedback
 TO chat_runtime;

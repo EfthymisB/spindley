@@ -1,5 +1,6 @@
 import { defineConfig, loadEnv, transformWithOxc } from 'vite'
 import react from '@vitejs/plugin-react'
+import { existsSync } from 'node:fs'
 
 export default defineConfig(({ mode }) => {
   const env = loadEnv(mode, process.cwd(), ['REACT_APP_GIPHY_API_KEY', 'VITE_ENABLE_GIPHY'])
@@ -17,6 +18,7 @@ export default defineConfig(({ mode }) => {
       react()
     ],
     define: {
+      'import.meta.env.FCM_CONFIGURED': JSON.stringify(existsSync('android/app/google-services.json')),
       global: 'globalThis',
       'import.meta.env.GIPHY_API_KEY': JSON.stringify(env.VITE_ENABLE_GIPHY === 'true' ? env.REACT_APP_GIPHY_API_KEY || '' : '')
     },
