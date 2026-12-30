@@ -81,7 +81,7 @@ Open http://localhost:3000. Registration needs an invitation code, also in devel
 venv/bin/python -m dotenv -f .env.development run -- venv/bin/python invitations.py you@example.com
 ```
 
-Tests: `npm test --prefix frontend`, `python backend/test_security.py`, and after `npm run build --prefix frontend` also `python backend/test_browser.py`. The last two need the PostgreSQL tools on `PATH` and cannot run as root. GitHub runs all of them on every pull request.
+Tests: `npm test --prefix frontend`, `python backend/test_security.py`, and after `npm run build --prefix frontend` also `python backend/test_browser.py`. The last two need the PostgreSQL tools on `PATH` and cannot run as root. GitHub runs all of them on every pull request, and checks that the Android app builds.
 
 `update.bat` deploys the working folder, including uncommitted changes. GIF search on the server needs `VITE_ENABLE_GIPHY=true` and `REACT_APP_GIPHY_API_KEY` in the untracked `frontend/.env.production.local` of the machine that builds it.
 

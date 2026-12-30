@@ -39,3 +39,28 @@ jobs:
         run: python backend/test_browser.py
         env:
           CHAT_BROWSER: chrome
+
+  android:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: 21
+          cache: gradle
+      # Only checks that the app builds. The APK is not kept: it has no server address or Firebase settings.
+      - name: Build the Android app
+        working-directory: frontend
+        run: |
+          npm ci
+          cp capacitor.config.example.json capacitor.config.json
+          npm run android:sync
+          cd android
+          ./gradlew assembleDebug
