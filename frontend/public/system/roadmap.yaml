@@ -8,6 +8,14 @@ roadmap:
         completed: true
         time: "17:51"
     bugfixes:
+      - bug: "**Message actions on phones** no longer squeeze in next to wide messages. Tap the three dots to react, star, reply, start a thread, edit or delete."
+        fixed: true
+        time: "19:09"
+        issue: 82
+      - bug: "**Chat backgrounds** stay visible behind the message you point at. They only get a little darker."
+        fixed: true
+        time: "19:09"
+        issue: 80
       - bug: "**Unread counts** in the Rooms tab go up as soon as a message arrives in another chat."
         fixed: true
         time: "18:54"

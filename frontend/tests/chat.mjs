@@ -630,6 +630,18 @@ try {
   await bob.setViewportSize({ width: 1440, height: 960 })
   const saved = rows(bob).filter({ hasText: 'edit one' }).first()
   const savedId = await saved.getAttribute('data-message-id')
+  // However wide the message is, its menu button stays on the screen and its content inside it
+  const actionsFit = async page => {
+    for (const width of [320, 768, 390]) {
+      await page.setViewportSize({ width, height: 844 })
+      const wrong = await page.locator('.messages .message-container:not(.system)').evaluateAll(rows => rows.filter(row => {
+        const button = row.querySelector('.message-actions-toggle').getBoundingClientRect()
+        const message = row.querySelector('.message')
+        return button.left < 0 || button.right > innerWidth || message.scrollWidth > message.clientWidth + 1
+      }).map(row => row.innerText.slice(0, 60)))
+      assert.deepEqual(wrong, [], `Message actions do not fit at ${width}`)
+    }
+  }
   const toggleStar = async name => {
     await saved.hover()
     await saved.getByTitle(name, { exact: true }).click()
@@ -685,6 +697,27 @@ try {
   await bob.locator('.room-sidebar-close-btn').click()
   await bob.reload()
   await enter(bob)
+  // On a phone one button opens a panel with everything, and the message gets the space back
+  await bob.setViewportSize({ width: 390, height: 844 })
+  const panel = bob.locator('dialog[aria-label="Message actions"]')
+  assert.equal(await bob.locator('.message-star-toggle:visible, .message-reaction-toggle:visible').count(), 0)
+  await actionsFit(bob)
+  await saved.getByTitle('Message actions').click()
+  await panel.getByRole('button', { name: 'thumbs up' }).waitFor()
+  const panelBox = await panel.boundingBox()
+  assert.ok(panelBox.x >= 0 && panelBox.x + panelBox.width <= 390 && panelBox.y >= 0 && panelBox.y + panelBox.height <= 844)
+  await panel.getByRole('button', { name: 'Star', exact: true }).click()
+  await panel.waitFor({ state: 'detached' })
+  await saved.locator('.message.starred').waitFor()
+  await saved.getByTitle('Message actions').click()
+  await panel.getByRole('button', { name: 'Unstar' }).click()
+  await saved.locator('.message.starred').waitFor({ state: 'detached' })
+  await saved.getByTitle('Message actions').click()
+  await panel.getByRole('button', { name: 'Reply' }).click()
+  await panel.waitFor({ state: 'detached' })
+  await bob.locator('.reply-preview').waitFor()
+  assert.ok(await bob.evaluate(() => document.activeElement.matches('.input-area textarea')), 'Reply did not focus the text field')
+  await bob.locator('.reply-preview-close').click()
   await bob.setViewportSize(size)
   console.log('Message starred, found again and unstarred')
   // Photos and videos are compressed on this device, unless the sender turns it off.
@@ -842,6 +875,7 @@ try {
   assert.equal(await bob.locator('.reply-preview').count(), 0, 'Dragging the timeline started a reply')
   await fingers.send('Emulation.setTouchEmulationEnabled', { enabled: false })
   await fingers.detach()
+  await actionsFit(bob)
   await bob.setViewportSize({ width: 1440, height: 960 })
   console.log('Voice memo sped up and moved through')
   // Sent straight from the recording, without a stop in between.
@@ -1540,6 +1574,10 @@ try {
   await trio(alice)
   await alice.locator('.messages.with-background').waitFor()
   assert.match(await background(alice), /sea-.*webp/)
+  // Pointing at a message darkens the picture, but does not hide it
+  const pointed = rows(alice).and(alice.locator(':not(.system)')).last()
+  await pointed.hover()
+  assert.match(await pointed.evaluate(node => getComputedStyle(node).backgroundColor), /^rgba\(.*, 0\.4\)$/)
   await openTab(device, 'Rooms')
   await trio(device)
   assert.equal(await background(device), 'none')

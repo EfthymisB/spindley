@@ -791,6 +791,8 @@ p.message-paragraph + p.message-paragraph {
   background: #10121ad9;
 }
 .with-background .divider-line { height: 2px; }
+/* Darkens the picture instead of covering it */
+.with-background .message-container:hover { background: #10121a66; }
 
 /* Typing indicator in messages */
 .jump-to-bottom {
