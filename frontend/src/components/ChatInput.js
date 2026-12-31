@@ -479,6 +479,7 @@ const ChatInput = React.memo(
       }
 
       sendingRef.current = true
+      setInputMessage('') // Now, or it would take what is typed while this waits for a key
       // Notify parent of optimistic message (only for main chat, not threads)
       if (onMessageSent && !threadId) {
         onMessageSent(optimisticMessage)
@@ -519,10 +520,10 @@ const ChatInput = React.memo(
           thread_id: threadId // Support threads
         })
 
-        setInputMessage('')
-        setReplyingTo(null)
+        setReplyingTo(current => current === replyingTo ? null : current)
       } catch (err) {
         console.error('❌ Encryption failed:', err)
+        setInputMessage(typed => typed ? `${plaintextMessage}\n${typed}` : plaintextMessage)
 
         setToast({
           message: err.response?.data?.detail || 'Failed to send message',

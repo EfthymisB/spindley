@@ -59,7 +59,7 @@ html.android[data-android-theme="light"] {
   & .login-container { background: var(--bg-app); }
   & .login-box .error { color: var(--error); }
   & .sidebar .room-item.active { background: var(--bg-active); }
-  & :is(.recent-chat svg, .recent-chat b, .login-box .link-button) {
+  & .login-box .link-button {
     color: var(--accent-primary);
   }
 }

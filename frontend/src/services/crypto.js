@@ -115,6 +115,7 @@ class CryptoService {
     this.db = null
     this.keyPair = null
     this.roomVersions = new Map()
+    this.ready = null // Settles once the keys of this device are loaded
     this.groupKeys = Object.create(null) // {roomName: CryptoKey} - current key
     this.groupKeyHistory = Object.create(null) // {roomName: [CryptoKey]} - history of old keys
     this.messageCache = new DecryptedMessageCache() // Decrypted message cache

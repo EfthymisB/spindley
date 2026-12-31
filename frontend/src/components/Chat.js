@@ -219,7 +219,7 @@ function Chat ({ username, userId, onLogout }) {
     }
 
     if (userId) {
-      initE2EE()
+      cryptoService.ready = initE2EE()
     }
     return () => { cancelled = true }
   }, [userId, username])
@@ -1984,6 +1984,7 @@ function Chat ({ username, userId, onLogout }) {
         {!currentRoom ? (
           <WelcomePage
             username={me.display_name}
+            userId={userId}
             openSidebar={setSidebarTab}
             onRoomSelect={handleRoomChange}
             rooms={startedRooms}

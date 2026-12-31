@@ -65,6 +65,7 @@
 }
 
 .room-item .room-name {
+  display: block; /* Or a long name ends without dots */
   font-weight: var(--font-weight-semibold);
   font-size: var(--font-size-sm);
   white-space: nowrap;

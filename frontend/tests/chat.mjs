@@ -770,7 +770,17 @@ try {
   assert.ok(await bob.evaluate(inView, savedId), 'Jumped away from the message')
   await bob.locator('.room-sidebar-close-btn').click()
   await bob.reload()
-  await enter(bob)
+  // The landing page shows the latest chats like the list does, and opens them
+  const recent = bob.locator('.recent-chat').filter({ hasText: 'family' })
+  await recent.locator('.group-avatar').waitFor()
+  await alice.locator('textarea:visible').first().fill('While you were away')
+  await alice.locator('textarea:visible').first().press('Enter')
+  await recent.getByText('alice: While you were away').waitFor()
+  await recent.locator('.unread-badge').getByText('1', { exact: true }).waitFor()
+  await bob.locator('.welcome-page').getByText('1 unread message in 1 chat', { exact: true }).waitFor()
+  await recent.click()
+  await rows(bob).filter({ hasText: 'While you were away' }).waitFor()
+  assert.equal(await bob.locator('.welcome-page').count(), 0)
   // On a phone one button opens a panel with everything, and the message gets the space back
   await bob.setViewportSize({ width: 390, height: 844 })
   const panel = bob.locator('dialog[aria-label="Message actions"]')
@@ -1547,6 +1557,8 @@ try {
   await alice.waitForTimeout(300)
   await field.fill('before carol')
   await field.press('Enter')
+  // The list shows the message of a chat that was never opened here
+  await bob.locator('.room-item').filter({ hasText: 'trio' }).getByText('alice: before carol').waitFor()
   await bob.locator('.room-item').filter({ hasText: 'trio' }).click()
   await bob.locator('.message-content').getByText('before carol').waitFor()
   // Once she signs in, she gets the key for what comes next.
@@ -1624,9 +1636,25 @@ try {
   assert.deepEqual(keysMade, [])
   assert.equal(await roomNamed(carol, 'alice').count(), 0)
   await messageCarol()
+  // What is typed while the key is on its way stays, and a message that failed comes back
+  let failing = true
+  await alice.route(/dm_\w+\/keys$/, async route => {
+    await new Promise(resolve => setTimeout(resolve, 500))
+    return failing ? route.abort() : route.continue()
+  })
+  await field.fill('Hi Carol')
+  await field.press('Enter')
+  await field.fill('Typed meanwhile')
+  await alice.waitForFunction(() => document.querySelector('.input-area textarea').value === 'Hi Carol\nTyped meanwhile')
+  failing = false
   await field.fill('Hi Carol')
   await field.press('Enter')
   await field.press('Enter')
+  await field.fill('Typed meanwhile')
+  await carol.locator('.room-item').filter({ hasText: 'alice' }).getByText('Hi Carol').waitFor()
+  assert.equal(await field.inputValue(), 'Typed meanwhile')
+  await field.fill('')
+  await alice.unroute(/dm_\w+\/keys$/)
   await roomNamed(carol, 'alice').click()
   await carol.locator('.message-content').getByText('Hi Carol').waitFor()
   await alice.waitForTimeout(500)
