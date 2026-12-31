@@ -1,58 +1,102 @@
 # Spindley
 
-### Built with Claude Code using FastAPI and React over the course of 10 days.
+End-to-end encrypted chat with threads, voice memos and video calls, on a server of your own. It runs in the browser and as an Android app. An iOS app is coming.
 
-End-to-end encrypted (E2EE) real-time chat application with the following architecture:
-- **Backend**: Python FastAPI + PostgreSQL + Socket.IO (port 8000)
-- **Frontend**: React (port 3000)
-- **Encryption**: Client-side using Web Crypto API + IndexedDB for key storage
+Built with [Claude Code](https://claude.com/claude-code), FastAPI and React.
 
-## Key Technologies
+![A room in Spindley with a photo, reactions and an open thread](docs/screenshots/chat.webp)
 
-- **E2EE Implementation**: RSA-2048 for key exchange, AES-GCM for message encryption
-- **Real-time Communication**: Socket.IO for WebSocket connections
-- **Authentication**: JWT tokens + optional TOTP 2FA
-- **Key Storage**: IndexedDB for local key storage, encrypted backup on server
-- **Database**: PostgreSQL (AsyncPG + SQLAlchemy)
+| Platform | |
+|---|---|
+| **Web** | Current browsers, on computers and phones |
+| **Android** | Beta, for Android 8 and newer |
+| **iOS** | Coming. Until then, use Spindley in the browser |
 
-## Directory Structure
+## Features
+
+### Messages
+
+- Replies, threads, reactions, polls, and mentions of one person, `@all` or `@here`
+- Photos, videos, PDFs and other files up to 50 MB. Photos and videos can be compressed on your device before they are sent
+- Voice memos you can pause while recording, with a waveform and up to 2x speed
+- Markdown, highlighted code, emoji, link previews, and GIFs if you set up a GIPHY key
+- Sent, delivered and read marks, starred messages, and editing with the arrow up key
+
+### Calls
+
+- Voice and video calls with one person or a whole room, over WebRTC
+- Screen sharing from a computer, up to 4K, with zoom for the people watching
+- Direct calls ring on all devices of the other person for 40 seconds, and leave a missed call in the chat
+- Sound and picture go directly between the devices. Where that is not possible they take a relay on your own server
+
+![A video call with four people](docs/screenshots/call.webp)
+
+### Rooms and people
+
+- One list for direct chats and rooms, with search and an unread filter
+- A photo, a background and slow mode for each room
+- A status such as Focus time or Do not disturb, and a choice of who sees when you are online
+- Accounts by invitation. Administrators invite, sign out and ban people in the app
+
+![The settings of a room, next to a poll and a voice memo](docs/screenshots/room-settings.webp)
+
+## On your phone
+
+<p>
+  <img src="docs/screenshots/phone-chats.webp" width="32%" alt="The list of chats on a phone">
+  <img src="docs/screenshots/phone-light.webp" width="32%" alt="A room with the light theme of the Android app">
+  <img src="docs/screenshots/phone-call.webp" width="32%" alt="A video call on a phone">
+</p>
+
+**Android (beta).** The app adds what a browser cannot do:
+
+- Notifications with the sender's photo and message, and buttons to reply, mark as read or mute. Google delivers them but cannot read them
+- Calls that ring while the app is closed or the phone is locked, and go on in the background
+- The light or dark theme of your phone, its back button and its camera
+- A message when a new version is ready to install
+
+It is not in the Play Store. You build the app for your own server, which then offers it for download. See [Spindley for Android](frontend/ANDROID.md).
+
+**iOS.** An app is coming. There is nothing to install yet.
+
+## Privacy
+
+Messages, files, voice memos and polls are encrypted on your device. The server stores them, but cannot read them.
+
+- Every room has an AES-256-GCM key. It is encrypted for each member with their RSA-2048 key, and replaced when the members change.
+- Your private key stays on your devices. A copy on the server is encrypted with your 24-word recovery phrase, which only you have. **Without the phrase, a backup file of your keys or one of your devices, nobody can recover your messages.**
+- Spindley warns you when someone's key changes, and members can compare keys in the room settings.
+- Two-factor authentication is optional.
+
+The server does see account details, the names of rooms and files, reactions, who writes to whom and when, and the links it fetches previews for.
+
+## Run your own server
+
+[Fresh private chat VM](PROXMOX.md) explains the setup on a Debian 13 virtual machine that only your Tailscale network can reach. It covers the installation, HTTPS, the first account, the call relay and updates.
+
+## How it is built
+
+| Part | Made with |
+|---|---|
+| Server | Python, FastAPI, Socket.IO, PostgreSQL |
+| Web app | React, Vite, Web Crypto, IndexedDB for the keys |
+| Android app | Capacitor around the web app, and Java for calls and notifications |
+| Calls | WebRTC, with coturn as the relay |
 
 ```
 spindley/
 ├── backend/
-│   ├── main.py                    # FastAPI app, Socket.IO events, routes
-│   ├── models.py                  # SQLAlchemy database models
-│   ├── database.py                # Database connection setup
-│   ├── .env.example               # Development settings template
-│   ├── create_dev_env.py          # Create .env.development and its database SQL
-│   ├── invitations.py             # Create invitation codes
-│   ├── test_security.py           # API security tests
-│   └── test_browser.py            # Browser tests of the production build
-├── deploy/                        # Server install and update scripts, see PROXMOX.md
+│   ├── main.py            # API and live events
+│   ├── models.py          # Database tables
+│   ├── push.py            # Notifications for the Android app
+│   └── test_*.py          # Security and browser tests
 ├── frontend/
-│   └── src/
-│       ├── components/
-│       │   ├── Chat.js            # Main chat component (Socket.IO, rooms, messages)
-│       │   ├── ChatInput.js       # Message input with media, replies, threads
-│       │   ├── ChatMessages.js    # Message list rendering
-│       │   ├── ChatMessageItem.js # Individual message component
-│       │   ├── RoomList.js        # Sidebar with room list
-│       │   ├── ThreadView.js      # Thread view panel
-│       │   ├── Login.js           # Login/register + setup wizards
-│       │   ├── RecoveryPhraseSetup.js  # 24-word recovery phrase setup
-│       │   ├── RecoveryPhraseInput.js  # Recovery phrase login
-│       │   ├── TOTPSetup.js       # 2FA setup
-│       │   ├── TOTPVerify.js      # 2FA verification
-│       │   ├── Avatar.js          # User avatar display
-│       │   ├── AvatarUpload.js    # Avatar upload
-│       │   ├── MediaDisplay.js    # Image/video/document display
-│       │   ├── MessageActions.js  # Message menu (edit, delete, reply, thread)
-│       │   └── RoomSettings.js    # Room settings modal
-│       ├── services/
-│       │   ├── api.js             # Axios API client
-│       │   └── crypto.js          # E2EE crypto service (all encryption logic)
-│       └── config.js               # Centralized URL configuration
-└── dev.sh / dev.bat / prod.bat     # Startup scripts (Linux / Windows)
+│   ├── src/components/    # Chat.js holds the app together
+│   ├── src/services/      # crypto.js does all encryption, api.js talks to the server
+│   ├── android/           # Android app
+│   └── tests/             # Browser test script
+├── deploy/                # Installs and updates the server
+└── docs/screenshots/      # Pictures in this file
 ```
 
 ## Development
@@ -81,7 +125,7 @@ Open http://localhost:3000. Registration needs an invitation code, also in devel
 venv/bin/python -m dotenv -f .env.development run -- venv/bin/python invitations.py you@example.com
 ```
 
-Tests: `npm test --prefix frontend`, `python backend/test_security.py`, and after `npm run build --prefix frontend` also `python backend/test_browser.py`. The last two need the PostgreSQL tools on `PATH` and cannot run as root. GitHub runs all of them on every pull request, and checks that the Android app builds.
+Tests: `npm test --prefix frontend`, `python backend/test_security.py`, and after `npm run build --prefix frontend` also `python backend/test_browser.py`. The last two need the PostgreSQL tools on `PATH` and cannot run as root. GitHub runs all of them on every pull request, and builds and tests the Android app.
 
 `update.bat` deploys the working folder, including uncommitted changes. GIF search on the server needs `VITE_ENABLE_GIPHY=true` and `REACT_APP_GIPHY_API_KEY` in the untracked `frontend/.env.production.local` of the machine that builds it.
 
@@ -94,49 +138,6 @@ Every merge to `master` gets a tag such as `v1.4.2` from GitHub, usually within 
 - **Patch** (2) goes up for everything else.
 
 After a merge, pull `master`, run `npm run android:release` in `frontend` if the Android app should get the change, and then `update.bat`. A longer version such as `1.4.2-3-g85dbc12` was built with 3 commits that have no version yet.
-
-# Screenshots and features
-
-<br />
-
-![Spindley chat interface](https://github.com/user-attachments/assets/cc3715ff-021e-481c-877e-1c86ebfb4a38)
-
----
-
-## Features
-
-### 🔒 End-to-End Encryption
-All messages, files, and media are end-to-end encrypted. Room keys are rotated automatically. Nobody - not even the server - can read your conversations.
-
-### 📞 Voice & Video Calls
-Peer-to-peer voice and video calls powered by **WebRTC**. No third-party infrastructure required.
-
-![Voice and video call in progress](https://github.com/user-attachments/assets/2bf00858-4ae0-4ce1-a824-a175380ac26c)
-
-### 💬 Rich Messaging
-- **Replies & Threads** - reply inline or spin off a thread to keep conversations organised
-- **Mentions** - tag users with `@` to notify them directly
-- **Message receipts** - sent, delivered, and read indicators per message
-- **Paginated message history** - efficiently loads previous messages on scroll
-- **Markdown** - format your messages as you like
-
-### 🎉 Media & Embeds
-- **GIFs & Emojis** - full emoji picker and GIF support
-- **Voice memos** - record and send audio messages directly in the app
-- **Link previews** - URLs automatically unfurl with title, description, and thumbnail
-- **Video previews** - inline playback for video links (e.g. YouTube)
-- **PDF previews** - view PDF attachments without leaving the app
-
-### 🗳️ Polls
-Create polls in any room. Members vote and see live results.
-
-<img width="295" height="310" alt="image" src="https://github.com/user-attachments/assets/bce13faf-618b-4579-a276-06009f276d57" />
-
-
-### 🏠 Room Management
-Create rooms, manage members, set a room avatar, control slow mode, and more.
-
-![Room settings panel](https://github.com/user-attachments/assets/469b24bc-bab3-476a-a501-aa7dd8d6615e)
 
 ## License
 
