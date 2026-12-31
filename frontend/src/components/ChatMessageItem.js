@@ -295,23 +295,20 @@ const ChatMessageItem = React.memo(
                     <em>{msg.content}</em>
                   </div>
                 ) : msg.message_type === 'poll' ? (
-                  (console.log(msg.content),
-                  (
-                    <PollMessage
-                      poll={{
-                        ...JSON.parse(msg.content),
-                        votes: msg.poll_data?.votes || {},
-                        allowMultipleAnswers:
-                          msg.poll_data?.allow_multiple || false,
-                        expiresAt: msg.poll_data?.expires_at,
-                        id: msg.id
-                      }}
-                      userId={userId}
-                      socket={socket}
-                      currentRoom={currentRoom}
-                      allUsers={allUsers}
-                    />
-                  ))
+                  <PollMessage
+                    poll={{
+                      ...JSON.parse(msg.content),
+                      votes: msg.poll_data?.votes || {},
+                      allowMultipleAnswers:
+                        msg.poll_data?.allow_multiple || false,
+                      expiresAt: msg.poll_data?.expires_at,
+                      id: msg.id
+                    }}
+                    userId={userId}
+                    socket={socket}
+                    currentRoom={currentRoom}
+                    allUsers={allUsers}
+                  />
                 ) : msg.message_type === 'voice_memo' ? (
                   <VoiceMemoPlayer
                     voiceMemoUrl={msg.voice_memo_url}

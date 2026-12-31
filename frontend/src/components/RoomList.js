@@ -61,7 +61,6 @@ const RoomList = forwardRef(
     useEffect(() => {
       const decryptThreadPreviews = async () => {
         const decrypted = {}
-        console.log('🧵 Decrypting thread previews...')
 
         await Promise.all(
           rooms.flatMap(room =>
@@ -130,8 +129,6 @@ const RoomList = forwardRef(
         }
 
         // Load threads for all rooms
-        console.log(`🧵 Loading threads for all rooms...`)
-
         roomsList.forEach(room => {
           loadThreadsForRoom(room.name)
         })

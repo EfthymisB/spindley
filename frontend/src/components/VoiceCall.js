@@ -65,7 +65,7 @@ const VoiceCall = forwardRef(({ socket, username, onPeerChange, output, silent }
       ref.current
         .play()
         .catch(err =>
-          console.log('Audio play blocked by browser:', err.message)
+          console.debug('Audio play blocked by browser:', err.message)
         )
     }
   }
@@ -95,7 +95,6 @@ const VoiceCall = forwardRef(({ socket, username, onPeerChange, output, silent }
     socket.on('call_failed', failed)
     socket.on('disconnect', terminate)
     socket.on('incoming_call', data => {
-      console.log('📞 Incoming call from:', data.from_username)
       pendingSignals.current = []
       if (data.id && data.id === answeredRef.current) {
         latest.current.acceptCall(data)
@@ -113,7 +112,6 @@ const VoiceCall = forwardRef(({ socket, username, onPeerChange, output, silent }
     })
 
     socket.on('call_accepted', data => {
-      console.log('✅ Call accepted')
       stopAllSounds()
       setCallStatus('connecting')
 
@@ -125,8 +123,6 @@ const VoiceCall = forwardRef(({ socket, username, onPeerChange, output, silent }
     })
 
     socket.on('call_declined', data => {
-      console.log('❌ Call declined by:', data.username)
-
       stopAllSounds()
       setCallStatus('')
       setInCall(false)
@@ -138,8 +134,6 @@ const VoiceCall = forwardRef(({ socket, username, onPeerChange, output, silent }
     })
 
     socket.on('call_missed', data => {
-      console.log('📵 Call was missed by:', data.username)
-
       stopAllSounds()
       setCallStatus('')
       setInCall(false)
@@ -151,7 +145,6 @@ const VoiceCall = forwardRef(({ socket, username, onPeerChange, output, silent }
     })
 
     socket.on('call_ended', () => {
-      console.log('📴 Call ended by other party')
       stopAllSounds()
       endCall(false)
     })
@@ -278,7 +271,6 @@ const VoiceCall = forwardRef(({ socket, username, onPeerChange, output, silent }
       })
 
       peer.on('stream', remoteStream => {
-        console.log('📡 Received remote stream')
         stopAllSounds()
         playRemote(remoteStream)
       })
@@ -353,7 +345,6 @@ const VoiceCall = forwardRef(({ socket, username, onPeerChange, output, silent }
       })
 
       peer.on('stream', remoteStream => {
-        console.log('📡 Received remote stream')
         playRemote(remoteStream)
       })
 

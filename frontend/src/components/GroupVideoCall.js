@@ -30,7 +30,6 @@ import {
   AUTO_SCREEN_STEPS,
   SCREEN_QUALITY_PRESETS,
   VIDEO_QUALITY_PRESETS,
-  detectOptimalQuality,
   limitVideoBitrate,
   nextAutoScreen,
   readVideoLimits
@@ -111,15 +110,9 @@ function GroupVideoCall ({ socket, username, userId, roomName, rooms, buttonSlot
   const dragStateRef = useRef({ isDragging: false, offsetX: 0, offsetY: 0 })
   const speaking = useSpeaking(inCall ? localStreamRef.current : null, audioContextRef.current)
 
-  useEffect(() => {
-    const optimal = detectOptimalQuality()
-    console.log('🎯 Detected optimal quality:', optimal)
-  }, [])
-
   // Auto-switch to PiP mode when room changes while in a call
   useEffect(() => {
     if (inCall && callRoomName && roomName !== callRoomName) {
-      console.log('⚠️ Room changed while in call, switching to PiP mode')
       setPipMode(true)
       openOwnWindow()
     }
@@ -127,7 +120,6 @@ function GroupVideoCall ({ socket, username, userId, roomName, rooms, buttonSlot
 
   useEffect(() => {
     if (localStreamRef.current && localVideoRef.current) {
-      console.log('✅ Setting video source in useEffect')
       localVideoRef.current.srcObject = localStreamRef.current
       localVideoRef.current.play().catch(err => {
         console.error('Failed to play local video:', err)
@@ -141,8 +133,6 @@ function GroupVideoCall ({ socket, username, userId, roomName, rooms, buttonSlot
 
     // Someone wants to connect with us
     socket.on('user_joined_call', async data => {
-      console.log('📞 User joined call:', data.username, 'UserID:', data.userId)
-
       if (!localStreamRef.current) {
         console.warn('No local stream available yet')
         return
@@ -159,19 +149,14 @@ function GroupVideoCall ({ socket, username, userId, roomName, rooms, buttonSlot
 
     // Receiving signal from existing participant
     socket.on('call_signal', data => {
-      console.log('📡 Received signal from userId:', data.userId)
-
       const { userId: fromUserId, signal } = data
 
       // If we already have a peer for this user, add their signal
       if (peersRef.current[fromUserId]) {
-        console.log('Adding signal to existing peer')
         const { peer } = peersRef.current[fromUserId]
         if (!peer.destroyed) peer.signal(signal) // Closed by itself just before they leave
       } else {
         // Create a new peer for incoming connection
-        console.log('Creating new peer for signal from', fromUserId)
-
         if (!localStreamRef.current) {
           console.warn('No local stream for new peer')
           return
@@ -190,8 +175,6 @@ function GroupVideoCall ({ socket, username, userId, roomName, rooms, buttonSlot
 
     // User left the call
     socket.on('user_left_call', data => {
-      console.log('👋 User left call:', data.username)
-
       if (peersRef.current[data.userId]) {
         peersRef.current[data.userId].peer.destroy()
         delete peersRef.current[data.userId]
@@ -222,7 +205,6 @@ function GroupVideoCall ({ socket, username, userId, roomName, rooms, buttonSlot
 
     // This will fire MULTIPLE times with trickle: true
     peer.on('signal', signal => {
-      console.log('📡 Sending signal to', targetUserId)
       socket.emit('send_call_signal', {
         targetUserId,
         signal,
@@ -231,8 +213,6 @@ function GroupVideoCall ({ socket, username, userId, roomName, rooms, buttonSlot
     })
 
     peer.on('stream', remoteStream => {
-      console.log('📺 Received stream from user:', targetUserId)
-
       if (peersRef.current[targetUserId]) {
         peersRef.current[targetUserId].stream = remoteStream
         setPeers({ ...peersRef.current })
@@ -252,7 +232,6 @@ function GroupVideoCall ({ socket, username, userId, roomName, rooms, buttonSlot
     })
 
     peer.on('connect', () => {
-      console.log('🎉 Peer connected:', targetUserId)
       if (cameraRef.current) peer.send(JSON.stringify({ sharing: true }))
       limitBitrate(peer._pc)
     })
@@ -284,34 +263,14 @@ function GroupVideoCall ({ socket, username, userId, roomName, rooms, buttonSlot
     // Keeps iPhones in call mode while the microphone restarts
     if (navigator.audioSession) navigator.audioSession.type = 'play-and-record'
     try {
-      console.log(
-        '🎙️ Starting call, video:',
-        withVideo,
-        'quality:',
-        videoQuality
-      )
       setIsVideoCall(withVideo)
-
-      const actualQuality =
-        videoQuality === 'auto' ? detectOptimalQuality() : videoQuality
-      console.log('📊 Using quality:', actualQuality)
 
       const stream = await navigator.mediaDevices.getUserMedia({
         audio: await chosenConstraints('audio'),
         video: withVideo && (await chosenConstraints('video', videoQuality))
       })
 
-      console.log('✅ Got media stream:', stream.getTracks())
       const iceServers = await getIceServers()
-
-      if (withVideo) {
-        const videoTrack = stream.getVideoTracks()[0]
-        const settings = videoTrack.getSettings()
-        console.log(
-          `📹 Video resolution: ${settings.width}x${settings.height} @ ${settings.frameRate}fps`
-        )
-      }
-
       if (attempt !== requestId.current || !socket.connected) {
         stream.getTracks().forEach(track => track.stop())
         return
@@ -327,7 +286,6 @@ function GroupVideoCall ({ socket, username, userId, roomName, rooms, buttonSlot
       setInCall(true)
       setCallRoomName(room)
 
-      console.log('📡 Emitting join_call')
       socket.timeout(10000).emit('join_call', { roomName: room, isVideo: withVideo }, (err, joined) => {
         if (attempt === requestId.current && (err || !joined)) endCall(Boolean(err))
       })
@@ -352,7 +310,6 @@ function GroupVideoCall ({ socket, username, userId, roomName, rooms, buttonSlot
     requestId.current++
     releaseCall('room')
     releaseAudio()
-    console.log('📴 Ending call')
 
     // Stop all tracks
     cameraRef.current?.stop()
@@ -361,7 +318,6 @@ function GroupVideoCall ({ socket, username, userId, roomName, rooms, buttonSlot
     if (localStreamRef.current) {
       localStreamRef.current.getTracks().forEach(track => {
         track.stop()
-        console.log('Stopped track:', track.kind)
       })
       localStreamRef.current = null
     }
@@ -372,8 +328,7 @@ function GroupVideoCall ({ socket, username, userId, roomName, rooms, buttonSlot
     }
 
     // Destroy all peer connections
-    Object.entries(peersRef.current).forEach(([peerId, { peer }]) => {
-      console.log('Destroying peer:', peerId)
+    Object.values(peersRef.current).forEach(({ peer }) => {
       peer.destroy()
     })
 
@@ -398,7 +353,6 @@ function GroupVideoCall ({ socket, username, userId, roomName, rooms, buttonSlot
       if (audioTrack) {
         audioTrack.enabled = !audioTrack.enabled
         setAudioEnabled(audioTrack.enabled)
-        console.log('Audio:', audioTrack.enabled ? 'enabled' : 'disabled')
       }
     }
   }
@@ -409,7 +363,6 @@ function GroupVideoCall ({ socket, username, userId, roomName, rooms, buttonSlot
       if (videoTrack) {
         videoTrack.enabled = !videoTrack.enabled
         setVideoEnabled(videoTrack.enabled)
-        console.log('Video:', videoTrack.enabled ? 'enabled' : 'disabled')
       }
     }
   }

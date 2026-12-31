@@ -156,7 +156,6 @@ const ChatMessages = React.memo(
           chatInputRef.current
         ) {
           chatInputRef.current.setShowInputActions(true)
-          console.debug('🖼️ File dropped')
           chatInputRef.current.mediaUploadRef.current.showPreview(file)
         }
       }
