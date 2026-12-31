@@ -56,6 +56,10 @@ roadmap:
         completed: true
         time: "02:10"
     bugfixes:
+      - bug: "**App Roadmap and Privacy** no longer hide behind a minimized call on phones."
+        fixed: true
+        time: "15:25"
+        issue: 100
       - bug: "**Opening a chat with someone** no longer creates it for both of you. It appears, and gets its encryption keys, when something is first sent. Chats that were never used are gone from the list."
         fixed: true
         time: "10:24"
