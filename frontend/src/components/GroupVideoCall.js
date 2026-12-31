@@ -166,7 +166,8 @@ function GroupVideoCall ({ socket, username, userId, roomName, rooms, buttonSlot
       // If we already have a peer for this user, add their signal
       if (peersRef.current[fromUserId]) {
         console.log('Adding signal to existing peer')
-        peersRef.current[fromUserId].peer.signal(signal)
+        const { peer } = peersRef.current[fromUserId]
+        if (!peer.destroyed) peer.signal(signal) // Closed by itself just before they leave
       } else {
         // Create a new peer for incoming connection
         console.log('Creating new peer for signal from', fromUserId)

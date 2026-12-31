@@ -604,6 +604,16 @@ async def exercise():
             await ring()
             await main.call_declined("b", {"target_sid":"a"})
             assert told("call_ended") == {"b2"} and told("call_declined") == {"a"} and not main.direct_calls
+            # Nothing arrives from someone who left the room call while it was checked
+            async def leaves(*_):
+                main.active_calls["dm_1_2"].pop(1, None)
+            for check, expected in ((main.require_member, {"b"}), (leaves, set())):
+                main.active_calls["dm_1_2"] = {1: {"sid": "a"}, 2: {"sid": "b"}}
+                emit.reset_mock()
+                with patch.object(main, "require_member", check):
+                    await main.send_call_signal("a", {"targetUserId": 2, "signal": "route"})
+                assert told("call_signal") == expected
+            main.active_calls.clear()
             await ring()
             await main.disconnect("b2")
             assert not told("call_ended") and main.direct_calls == {"a": {"b"}}

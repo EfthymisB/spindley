@@ -1438,6 +1438,13 @@ function Chat ({ username, userId, onLogout }) {
     .join(', ')
 
   const handleStartDM = async otherUserId => {
+    const existing = rooms.find(room =>
+      room.room_type === 'dm' && room.members?.some(({ id }) => id === otherUserId))
+    if (existing) {
+      setUserSearch('')
+      setRoomSearch('')
+      return handleRoomChange(existing)
+    }
     try {
       const response = await createDM(otherUserId)
       const dmRoomName = response.data

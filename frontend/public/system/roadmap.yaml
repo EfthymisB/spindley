@@ -46,6 +46,9 @@ roadmap:
         fixed: true
         time: "10:24"
         issue: 89
+      - bug: "**Direct chats open at once,** and no longer pull you back when you went somewhere else meanwhile."
+        fixed: true
+        time: "11:43"
       - bug: "**Several reactions on a short message** no longer cover the button beside it."
         fixed: true
         time: "11:14"
