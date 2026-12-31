@@ -74,6 +74,7 @@ import RoomSettings from './RoomSettings'
 import Toast from './Toast'
 import Utils from './Utils'
 import VoiceCall from './VoiceCall'
+import AppUpdate from './AppUpdate'
 import WelcomePage from './WelcomePage'
 import SpindleMark from './SpindleMark'
 import StatusDot from './StatusDot'
@@ -1856,6 +1857,7 @@ function Chat ({ username, userId, onLogout }) {
             <MessageSquareLock size={16} /> End-to-end encrypted
           </div>
         </div>
+        <AppUpdate />
         {/* Tabs */}
         <div className='sidebar-tabs'>
           <button
@@ -1985,32 +1987,32 @@ function Chat ({ username, userId, onLogout }) {
                         <small className='person-status'>{statusLabel(user)}</small>
                       )}
 
-                      {user.is_online ? (
-                        <button
-                          className={`user-call-icon ${directCallWith === user.username ? 'in-call' : ''}`}
-                          onClick={e => {
-                            e.stopPropagation()
-                            handleCallUser(user.username)
-                          }}
-                          disabled={Boolean(callsBlocked)}
-                          title={
-                            directCallWith === user.username
-                              ? `In a call with ${user.display_name}`
-                              : callsBlocked || `Call ${user.display_name}`
-                          }
-                        >
-                          {directCallWith === user.username ? (
-                            <PhoneCall size={16} />
-                          ) : (
-                            <PhoneOutgoing size={16} />
-                          )}
-                        </button>
-                      ) : user.last_login ? (
+                      {!user.is_online && user.last_login && (
                         <time className='user-last-seen' dateTime={user.last_login}
                           title={new Date(user.last_login).toLocaleString()}>
                           {Utils.lastSeen(user.last_login)}
                         </time>
-                      ) : null}
+                      )}
+
+                      <button
+                        className={`user-call-icon ${directCallWith === user.username ? 'in-call' : ''}`}
+                        onClick={e => {
+                          e.stopPropagation()
+                          handleCallUser(user.username)
+                        }}
+                        disabled={Boolean(callsBlocked)}
+                        title={
+                          directCallWith === user.username
+                            ? `In a call with ${user.display_name}`
+                            : callsBlocked || `Call ${user.display_name}`
+                        }
+                      >
+                        {directCallWith === user.username ? (
+                          <PhoneCall size={16} />
+                        ) : (
+                          <PhoneOutgoing size={16} />
+                        )}
+                      </button>
                     </div>
                   )
                 )}
@@ -2368,7 +2370,8 @@ function Chat ({ username, userId, onLogout }) {
           username={username}
           onPeerChange={setDirectCallWith}
           output={callOutput}
-          silent={callsAreSilent(me.status)}
+          // In the background, the notification rings
+          silent={() => callsAreSilent(me.status) || Boolean(firebase && alerts && inBackground())}
           ref={voiceCallRef}
         />
       )}

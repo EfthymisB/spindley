@@ -1,6 +1,7 @@
 import { getIceServers } from '../services/api'
 import { chosenConstraints, replaceDevice, useOutput } from '../utils/callDevices'
 import { alertAudio } from '../utils/alertAudio'
+import { holdCall, onCallAction, releaseCall } from '../utils/calls'
 import { DeviceMenu } from './CallMenu'
 import CallTimer from './CallTimer'
 import { useName } from '../utils/people'
@@ -19,7 +20,6 @@ const VoiceCall = forwardRef(({ socket, username, onPeerChange, output, silent }
   const name = useName()
   // For the socket handlers, which stay the same during a call
   const latest = useRef({})
-  latest.current = { name, silent }
   const [inCall, setInCall] = useState(false)
   const [incomingCall, setIncomingCall] = useState(null)
   const [callStatus, setCallStatus] = useState('')
@@ -40,10 +40,9 @@ const VoiceCall = forwardRef(({ socket, username, onPeerChange, output, silent }
   const requestId = useRef(0)
   const userAudio = useRef(null)
   const remoteAudio = useRef(null)
-  const callTimeoutRef = useRef(null)
   const remoteSidRef = useRef(null)
-  const hasTimedOutRef = useRef(false)
-  const CALL_TIMEOUT_MS = 15000
+  // The call that was answered from the notification of a phone
+  const answeredRef = useRef(null)
 
   useEffect(() => {
     callRequestedRef.current = alertAudio('call_requested')
@@ -86,39 +85,24 @@ const VoiceCall = forwardRef(({ socket, username, onPeerChange, output, silent }
     if (!socket) return
 
     const terminate = () => endCall(false)
-    socket.on('call_failed', terminate)
+    const failed = ({ reason }) => {
+      const called = latest.current.name(latest.current.peerName)
+      endCall(false)
+      alert(reason === 'Busy'
+        ? `${called} is in another call`
+        : `${called} can't be reached right now`)
+    }
+    socket.on('call_failed', failed)
     socket.on('disconnect', terminate)
     socket.on('incoming_call', data => {
       console.log('📞 Incoming call from:', data.from_username)
-      hasTimedOutRef.current = false
       pendingSignals.current = []
-      if (!latest.current.silent) playSound(callReceivedRef)
+      if (data.id && data.id === answeredRef.current) {
+        latest.current.acceptCall(data)
+        return
+      }
+      if (!latest.current.silent()) playSound(callReceivedRef)
       setIncomingCall(data)
-
-      callTimeoutRef.current = setTimeout(() => {
-        console.log('⏱️ Call timed out on receiver side')
-
-        if (hasTimedOutRef.current) {
-          console.log('Already timed out, skipping')
-          return
-        }
-
-        hasTimedOutRef.current = true
-        stopAllSounds()
-
-        socket.emit('call_missed', {
-          from_username: data.from_username,
-          to_username: username,
-          from_sid: data.from_sid
-        })
-
-        socket.emit('call_declined', {
-          target_sid: data.from_sid,
-          username: username
-        })
-
-        setIncomingCall(null)
-      }, CALL_TIMEOUT_MS)
     })
 
     // Connection details keep arriving after the call itself. Hold them until we answer.
@@ -130,8 +114,6 @@ const VoiceCall = forwardRef(({ socket, username, onPeerChange, output, silent }
     socket.on('call_accepted', data => {
       console.log('✅ Call accepted')
       stopAllSounds()
-      clearTimeout(callTimeoutRef.current)
-      hasTimedOutRef.current = false
       setCallStatus('connecting')
 
       remoteSidRef.current = data.from_sid
@@ -144,14 +126,7 @@ const VoiceCall = forwardRef(({ socket, username, onPeerChange, output, silent }
     socket.on('call_declined', data => {
       console.log('❌ Call declined by:', data.username)
 
-      if (hasTimedOutRef.current) {
-        console.log('Call already timed out, ignoring decline event')
-        return
-      }
-
       stopAllSounds()
-      clearTimeout(callTimeoutRef.current)
-      hasTimedOutRef.current = false
       setCallStatus('')
       setInCall(false)
       setIncomingCall(null)
@@ -164,14 +139,7 @@ const VoiceCall = forwardRef(({ socket, username, onPeerChange, output, silent }
     socket.on('call_missed', data => {
       console.log('📵 Call was missed by:', data.username)
 
-      if (hasTimedOutRef.current) {
-        console.log('Call already timed out locally, ignoring missed event')
-        return
-      }
-
       stopAllSounds()
-      clearTimeout(callTimeoutRef.current)
-      hasTimedOutRef.current = false
       setCallStatus('')
       setInCall(false)
       setIncomingCall(null)
@@ -184,13 +152,11 @@ const VoiceCall = forwardRef(({ socket, username, onPeerChange, output, silent }
     socket.on('call_ended', () => {
       console.log('📴 Call ended by other party')
       stopAllSounds()
-      clearTimeout(callTimeoutRef.current)
-      hasTimedOutRef.current = false
       endCall(false)
     })
 
     return () => {
-      socket.off('call_failed', terminate)
+      socket.off('call_failed', failed)
       socket.off('disconnect', terminate)
       cleanup()
       socket.off('incoming_call')
@@ -201,15 +167,27 @@ const VoiceCall = forwardRef(({ socket, username, onPeerChange, output, silent }
       socket.off('call_ended')
 
       stopAllSounds()
-
-      if (callTimeoutRef.current) {
-        clearTimeout(callTimeoutRef.current)
-      }
     }
   }, [socket, username])
 
+  useEffect(() => {
+    if (!socket) return
+    return onCallAction('opened', ({ id, answer }) => {
+      if (answer) answeredRef.current = id
+      if (latest.current.incomingCall?.id === id) {
+        if (answer) latest.current.acceptCall(latest.current.incomingCall)
+        return
+      }
+      // The connection can be dead without the app knowing. The server rings a new one
+      socket.disconnect().connect()
+    })
+  }, [socket])
+
+  useEffect(() => onCallAction('hangup', () => latest.current.inCall && endCall()), [socket])
+
   const cleanup = () => {
     requestId.current++
+    releaseCall('direct')
     streamRef.current?.getTracks().forEach(track => track.stop())
     streamRef.current = null
     if (peerRef.current) {
@@ -259,7 +237,6 @@ const VoiceCall = forwardRef(({ socket, username, onPeerChange, output, silent }
       setCallStatus('ringing')
       setPeerName(targetUsername)
       setInCall(true)
-      hasTimedOutRef.current = false
       playSound(callRequestedRef)
 
       const attempt = ++requestId.current
@@ -275,6 +252,7 @@ const VoiceCall = forwardRef(({ socket, username, onPeerChange, output, silent }
         return
       }
       streamRef.current = stream
+      holdCall('direct')
       if (userAudio.current) {
         userAudio.current.srcObject = stream
       }
@@ -325,12 +303,10 @@ const VoiceCall = forwardRef(({ socket, username, onPeerChange, output, silent }
     }
   }
 
-  const acceptCall = async () => {
+  const acceptCall = async incomingCall => {
     // Stops the ringing on our other devices straight away
     socket.emit('answer_call', { target_sid: incomingCall.from_sid })
     stopAllSounds()
-    clearTimeout(callTimeoutRef.current)
-    hasTimedOutRef.current = false
 
     // Play sound on user interaction (this will work)
     playSound(callReceivedRef)
@@ -353,6 +329,7 @@ const VoiceCall = forwardRef(({ socket, username, onPeerChange, output, silent }
         return
       }
       streamRef.current = stream
+      holdCall('direct')
       if (userAudio.current) {
         userAudio.current.srcObject = stream
       }
@@ -399,16 +376,14 @@ const VoiceCall = forwardRef(({ socket, username, onPeerChange, output, silent }
       setIncomingCall(null)
     } catch (err) {
       console.error('Failed to accept call:', err)
-      setInCall(false)
-      setPeerName(null)
+      remoteSidRef.current = incomingCall.from_sid
+      endCall()
       alert('Could not access microphone. Please check permissions.')
     }
   }
 
   const declineCall = () => {
     stopAllSounds()
-    clearTimeout(callTimeoutRef.current)
-    hasTimedOutRef.current = false
 
     if (incomingCall) {
       socket.emit('call_declined', {
@@ -422,8 +397,6 @@ const VoiceCall = forwardRef(({ socket, username, onPeerChange, output, silent }
 
   const endCall = (notifyOther = true) => {
     stopAllSounds()
-    clearTimeout(callTimeoutRef.current)
-    hasTimedOutRef.current = false
 
     if (notifyOther && socket.connected) {
       socket.emit('call_ended', {
@@ -436,6 +409,8 @@ const VoiceCall = forwardRef(({ socket, username, onPeerChange, output, silent }
     setCallStatus('')
     setIncomingCall(null)
   }
+
+  latest.current = { name, silent, peerName, inCall, incomingCall, acceptCall }
 
   useImperativeHandle(
     ref,
@@ -456,7 +431,7 @@ const VoiceCall = forwardRef(({ socket, username, onPeerChange, output, silent }
 
           <p>{name(incomingCall.from_username)} is calling...</p>
           <div className='call-actions'>
-            <button onClick={acceptCall} className='accept-button' title='Answer'>
+            <button onClick={() => acceptCall(incomingCall)} className='accept-button' title='Answer'>
               <Phone size={16} />
             </button>
             <button onClick={declineCall} className='decline-button' title='Decline'>

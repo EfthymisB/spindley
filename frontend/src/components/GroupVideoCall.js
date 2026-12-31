@@ -37,6 +37,7 @@ import {
 } from '../utils/videoQuality'
 
 import { chosenConstraints, replaceDevice, useOutput } from '../utils/callDevices'
+import { holdCall, onCallAction, releaseCall } from '../utils/calls'
 import { CallMenu, DeviceMenu } from './CallMenu'
 import CallTimer from './CallTimer'
 import ConfirmModal from './ConfirmModal'
@@ -318,6 +319,7 @@ function GroupVideoCall ({ socket, username, userId, roomName, rooms, buttonSlot
       iceServersRef.current = iceServers
       qualityRef.current = videoQuality
       localStreamRef.current = stream
+      holdCall('room')
       // The new microphone and camera start switched on
       setAudioEnabled(true)
       setVideoEnabled(true)
@@ -347,6 +349,7 @@ function GroupVideoCall ({ socket, username, userId, roomName, rooms, buttonSlot
 
   const endCall = (notify = true) => {
     requestId.current++
+    releaseCall('room')
     releaseAudio()
     console.log('📴 Ending call')
 
@@ -411,6 +414,7 @@ function GroupVideoCall ({ socket, username, userId, roomName, rooms, buttonSlot
   }
 
   useImperativeHandle(ref, () => ({ startCall }))
+  useEffect(() => onCallAction('hangup', () => activeRoomRef.current && endCall()), [socket])
 
   const alone = useAloneTimeout(inCall && Object.keys(peers).length === 0, () => endCall())
 

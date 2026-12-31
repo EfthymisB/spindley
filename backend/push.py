@@ -68,6 +68,24 @@ def payload(device, room_id, message, unread):
     }}
 
 
+def call_alert(device, call_id, room_id, sender):
+    """Makes the phone ring. Google sees that there is a call, not who it is from"""
+    return {"message": {
+        "token": device.token,
+        "data": {"call": call_id, "route": route(device.session_id, room_id),
+                 "caller": seal(device, room_id, {"sender": sender}, 0)},
+        "android": {"priority": "high", "ttl": "30s", "restricted_package_name": "com.spindley.app"},
+    }}
+
+
+def call_over(device, call_id):
+    return {"message": {
+        "token": device.token,
+        "data": {"call": call_id, "over": "1"},
+        "android": {"priority": "high", "ttl": "60s", "restricted_package_name": "com.spindley.app"},
+    }}
+
+
 def _authorize():
     from google.oauth2.service_account import Credentials
     from google.auth.transport.requests import Request
@@ -97,6 +115,18 @@ def recipients(room_id, sender_id):
                    User.ban.is_distinct_from("full"), User.status.notin_(["focus", "dnd"])))
 
 
+async def phones(session, user_id):
+    """Devices that can ring for a call. A muted chat still rings, Do Not Disturb does not"""
+    if not enabled():
+        return []
+    return (await session.scalars(
+        select(PushDevice)
+        .join(LoginSession, LoginSession.id == PushDevice.session_id)
+        .join(User, User.id == LoginSession.user_id)
+        .where(User.id == user_id, PushDevice.previews, LoginSession.expires > func.now(),
+               User.ban.is_(None), User.status != "dnd"))).all()
+
+
 async def _send(client, url, device, body, sessions):
     async with _limit:
         response = await client.post(url, json=body)
@@ -114,19 +144,19 @@ async def _send(client, url, device, body, sessions):
             log.warning("FCM rejected a notification (HTTP %s)", response.status_code)
 
 
-async def _deliver(sessions, room_id, sender_id, message):
+async def _deliver(sessions, find):
+    """find(session) returns the devices, each with what to send it"""
     try:
         async with sessions() as session:
-            devices = (await session.execute(recipients(room_id, sender_id))).all()
-        if not devices:
+            alerts = await find(session)
+        if not alerts:
             return
         async with _refresh:
             project, access = await asyncio.to_thread(_authorize)
         url = f"https://fcm.googleapis.com/v1/projects/{project}/messages:send"
         async with httpx.AsyncClient(headers={"Authorization": f"Bearer {access}"}, timeout=10) as client:
             results = await asyncio.gather(*(
-                _send(client, url, device, payload(device, room_id, message, unread), sessions)
-                for device, unread in devices
+                _send(client, url, device, body, sessions) for device, body in alerts
             ), return_exceptions=True)
             if any(isinstance(result, Exception) for result in results):
                 log.warning("One or more notification deliveries failed")
@@ -134,14 +164,37 @@ async def _deliver(sessions, room_id, sender_id, message):
         log.warning("Notification delivery unavailable (%s)", type(error).__name__)
 
 
-def dispatch(sessions, room, msg):
+def _start(sessions, find):
     if enabled():
-        message = {
-            "sender": msg.sender.shown_name,
-            "room": None if room.room_type == "dm" else room.display_name or room.name,
-            "type": msg.message_type,
-            "content": msg.content if msg.message_type == "text" else None,  # Still end-to-end encrypted
-        }
-        task = asyncio.create_task(_deliver(sessions, room.id, msg.sender_id, message))
+        task = asyncio.create_task(_deliver(sessions, find))
         _tasks.add(task)
         task.add_done_callback(_tasks.discard)
+
+
+def dispatch(sessions, room, msg, sender):
+    message = {
+        "sender": sender,
+        "room": None if room.room_type == "dm" else room.display_name or room.name,
+        "type": msg.message_type,
+        "content": msg.content if msg.message_type == "text" else None,  # Still end-to-end encrypted
+    }
+    if msg.message_type.startswith("system."):
+        message["text"] = msg.content
+    room_id, sender_id = room.id, msg.sender_id
+
+    async def find(session):
+        return [(device, payload(device, room_id, message, unread))
+                for device, unread in await session.execute(recipients(room_id, sender_id))]
+    _start(sessions, find)
+
+
+def ring(sessions, user_id, call_id, room_id, sender):
+    async def find(session):
+        return [(device, call_alert(device, call_id, room_id, sender)) for device in await phones(session, user_id)]
+    _start(sessions, find)
+
+
+def stop_ringing(sessions, user_id, call_id):
+    async def find(session):
+        return [(device, call_over(device, call_id)) for device in await phones(session, user_id)]
+    _start(sessions, find)

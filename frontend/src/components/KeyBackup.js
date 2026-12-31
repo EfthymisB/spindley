@@ -3,6 +3,7 @@ import { getCurrentUser, getUserPublicKey, uploadEncryptedPrivateKey } from '../
 import React, { useState } from 'react'
 import { Download, Upload, AlertTriangle, CheckCircle, X } from 'lucide-react'
 import cryptoService from '../services/crypto'
+import { downloadFile } from '../utils/decryptedFile'
 import './KeyBackup.css'
 
 function KeyBackup ({ userId, onClose }) {
@@ -73,17 +74,12 @@ function KeyBackup ({ userId, onClose }) {
     }
   }
 
-  const handleDownload = () => {
+  const handleDownload = async () => {
     const blob = new Blob([backupData], { type: 'text/plain' })
     const url = URL.createObjectURL(blob)
-    const a = document.createElement('a')
-    a.href = url
-    a.download = `chatapp-keys-backup-${Date.now()}.txt`
-    document.body.appendChild(a)
-    a.click()
-    document.body.removeChild(a)
+    const saved = await downloadFile(url, `chatapp-keys-backup-${Date.now()}.txt`)
     URL.revokeObjectURL(url)
-    setMessage({ type: 'success', text: 'Backup file downloaded!' })
+    if (saved !== false) setMessage({ type: 'success', text: 'Backup file downloaded!' })
   }
 
   const handleImport = async () => {

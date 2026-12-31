@@ -1,0 +1,22 @@
+.app-update {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 4px 4px 4px 12px;
+  color: var(--text-primary);
+  background: var(--bg-accent);
+  font-size: 14px;
+}
+.app-update span { flex: 1; }
+.app-update :is(a, button) {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-width: 48px;
+  min-height: 48px;
+  color: inherit;
+  background: none;
+  border: 0;
+  font-weight: 600;
+}

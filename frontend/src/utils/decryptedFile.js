@@ -2,6 +2,8 @@ import { useEffect, useState } from 'react'
 import { getFullMediaUrl } from '../config'
 import cryptoService from '../services/crypto'
 import { fetchAttachment } from '../services/api'
+import { android } from './notifications'
+import { saveFile } from './saveFile'
 
 // Files in use on screen, so the chat and the image viewer share one copy
 const files = new Map()
@@ -37,10 +39,20 @@ export const useDecryptedFile = (url, roomName, type) => {
   return file
 }
 
-export const downloadFile = (url, filename) => {
+// False when it was not saved
+export const downloadFile = async (url, filename) => {
   if (/^https?:/.test(url)) {
     window.open(url, '_blank', 'noopener,noreferrer')
     return
+  }
+  if (android) {
+    try {
+      return await saveFile(await (await fetch(url)).blob(), filename || 'download')
+    } catch (error) {
+      console.error('Failed to save file:', error)
+      alert('Could not save the file. Please try again.')
+      return false
+    }
   }
   const link = document.createElement('a')
   link.href = url

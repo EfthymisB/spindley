@@ -134,6 +134,7 @@ def verify_browser_request(request: Request):
 api = APIRouter(prefix="/api", dependencies=[Depends(verify_browser_request)])
 app = FastAPI(title="Chat App API", docs_url=None, redoc_url=None, openapi_url=None)
 mimetypes.add_type("text/javascript", ".mjs")
+mimetypes.add_type("application/vnd.android.package-archive", ".apk")
 
 app.add_middleware(
     TrustedHostMiddleware,
@@ -226,6 +227,8 @@ user_last_message_time = {}
 call_started = {}  # roomName -> time.monotonic()
 direct_answered = {}  # caller sid -> time.monotonic()
 direct_calls = {}  # caller sid -> recipient sids: every device while ringing, then the one that answers
+ringing = {}  # caller sid -> a direct call that nobody answered yet. Devices that connect meanwhile ring too
+RING_SECONDS = 40  # Long enough to wake a phone, unlock it and connect
 
 
 def authenticated_event(handler):
@@ -3750,7 +3753,7 @@ async def disconnect(sid):
     for caller, recipients in list(direct_calls.items()):
         if sid == caller:
             await stop_direct_call(caller, sid)
-        elif recipients == {sid}:
+        elif recipients == {sid} and not ringing.get(caller, {}).get("phones"):
             await stop_direct_call(caller, sid)
         else:
             recipients.discard(sid)
@@ -3788,6 +3791,10 @@ async def disconnect(sid):
 async def user_connected(sid, data):
     username = active_users[sid]["username"]
     await sio.emit("soft_ban", active_users[sid]["soft_ban"], to=sid)
+    for caller, call in list(ringing.items()):
+        if call["user_id"] == active_users[sid]["user_id"] and not active_users[sid]["soft_ban"] and caller in ringing:
+            direct_calls[caller].add(sid)
+            await ring_device(caller, sid)
 
     # Get all users from database
     from database import async_session_maker
@@ -4067,7 +4074,7 @@ async def send_message(sid, data):
             },
         )
 
-        push.dispatch(async_session_maker, room, msg)
+        push.dispatch(async_session_maker, room, msg, msg.sender.shown_name)
 
         # Notify sender about delivery receipts
         if delivered_to_users:
@@ -4531,15 +4538,59 @@ async def stop_direct_call(caller, by_sid):
     """End a direct call and tell every device in it except the one that ended it"""
     recipients = direct_calls.pop(caller, set())
     started = direct_answered.pop(caller, None)
+    unanswered = stop_ringing(caller)
     users = [active_users.get(s) for s in (caller, *recipients)]
     for s in {caller, *recipients} - {by_sid}:
         await sio.emit("call_ended", to=s)
     if started and all(users):
         await announce_direct_call(*users, f"Voice call ended · {call_duration(started)}", "system.call_ended")
+    elif unanswered and by_sid == caller:
+        await announce_missed_call(users[0], unanswered)
+
+
+def stop_ringing(caller):
+    call = ringing.pop(caller, None)
+    if call:
+        if call["timer"] is not asyncio.current_task():
+            call["timer"].cancel()
+        if call["phones"]:
+            push.stop_ringing(async_session_maker, call["user_id"], call["id"])
+    return call
+
+
+async def ring_device(caller, sid):
+    call = ringing[caller]
+    signal, *later = call["signals"]
+    await sio.emit("incoming_call", {
+        "id": call["id"], "from_sid": caller, "from_username": call["from_username"], "signal": signal}, to=sid)
+    for signal in later:
+        await sio.emit("direct_signal", {"from_sid": caller, "signal": signal}, to=sid)
+
+
+async def miss_call(caller):
+    """Nobody answered"""
+    call = stop_ringing(caller)
+    if not call:
+        return
+    for s in direct_calls.pop(caller, set()):
+        await sio.emit("call_ended", to=s)
+    await sio.emit("call_missed", {"username": call["username"]}, room=caller)
+    await announce_missed_call(active_users.get(caller), call)
+
+
+async def miss_call_later(caller):
+    await asyncio.sleep(RING_SECONDS)
+    await miss_call(caller)
+
+
+async def announce_missed_call(caller, recipient):
+    if caller:
+        await announce_direct_call(caller, recipient, "📞 Missed call from {name}", "system.missed_call", alert=True)
 
 
 async def claim_direct_call(caller, sid):
     """The first device to answer gets the call and the others stop ringing"""
+    stop_ringing(caller)
     others = direct_calls[caller] - {sid}
     direct_calls[caller] = {sid}
     for s in others:
@@ -4552,33 +4603,40 @@ def is_called(caller, sid):
 
 @authenticated_event
 async def call_user(sid, data):
-    target_username = data.get("target_username")
-    target_sids = {s for s, u in active_users.items()
-                   if u["username"] == target_username and not u["soft_ban"]} - {sid}
-
-    if target_sids:
-        if ({sid} | target_sids) & set(direct_calls).union(*direct_calls.values()):
-            await sio.emit("call_failed", {"reason": "Busy"}, to=sid)
+    caller = active_users[sid]
+    async with async_session_maker() as session:
+        target = await session.scalar(select(User).where(
+            User.username == data.get("target_username"), User.id != caller["user_id"], User.ban.is_(None)))
+        if not target:
+            await sio.emit("call_failed", {"reason": "Unreachable"}, room=sid)
             return
-        direct_calls[sid] = target_sids
-        direct_answered.pop(sid, None)
-        caller = active_users[sid]["username"]
-        logger.info(f"📞 {caller} calling {target_username}")
-        for target_sid in list(target_sids):
-            if not is_called(sid, target_sid):
-                continue  # Already answered elsewhere or cancelled
-            await sio.emit(
-                "incoming_call",
-                {
-                    "from_sid": sid,
-                    "from_username": caller,
-                    "signal": data.get("signal"),
-                },
-                room=target_sid,
-            )
-    else:
-        logger.warning(f"❌ Cannot call {target_username} - user not online")
-        await sio.emit("call_failed", {"reason": "User is not online"}, room=sid)
+        phones = bool(await push.phones(session, target.id))
+        room_id = await session.scalar(select(Room.id).where(
+            Room.name == f"dm_{min(target.id, caller['user_id'])}_{max(target.id, caller['user_id'])}"))
+        caller_name = (await session.get(User, caller["user_id"])).shown_name
+    if sid not in active_users:
+        return
+    target_sids = {s for s, u in active_users.items() if u["user_id"] == target.id and not u["soft_ban"]}
+    if ({sid} | target_sids) & set(direct_calls).union(*direct_calls.values()) or any(
+            call["user_id"] == target.id for call in ringing.values()):
+        await sio.emit("call_failed", {"reason": "Busy"}, to=sid)
+        return
+    call = {"id": secrets.token_hex(16), "user_id": target.id, "username": target.username,
+            "from_username": caller["username"], "signals": [data.get("signal")], "phones": phones}
+    if not target_sids and not phones:
+        logger.warning(f"❌ Cannot call {target.username} - no device to ring")
+        await sio.emit("call_failed", {"reason": "Unreachable"}, room=sid)
+        await announce_missed_call(caller, call)
+        return
+    direct_calls[sid] = target_sids
+    direct_answered.pop(sid, None)
+    ringing[sid] = {**call, "timer": asyncio.create_task(miss_call_later(sid))}
+    logger.info(f"📞 {caller['username']} calling {target.username}")
+    if phones:
+        push.ring(async_session_maker, target.id, call["id"], room_id, caller_name)
+    for target_sid in list(target_sids):
+        if sid in ringing and is_called(sid, target_sid):  # Not answered elsewhere or cancelled
+            await ring_device(sid, target_sid)
 
 
 @authenticated_event
@@ -4612,6 +4670,8 @@ async def direct_signal(sid, data):
     caller = sid if sid in direct_calls else data.get("target_sid")
     if caller != sid and not is_called(caller, sid):
         return
+    if caller == sid and sid in ringing and len(ringing[sid]["signals"]) < 100:
+        ringing[sid]["signals"].append(data.get("signal"))
     for s in list(direct_calls[sid]) if caller == sid else [caller]:
         await sio.emit("direct_signal", {"from_sid": sid, "signal": data.get("signal")}, to=s)
 
@@ -4629,20 +4689,27 @@ async def call_declined(sid, data):
     await sio.emit("call_declined", {"username": username}, room=target_sid)
 
 
+@api.post("/calls/{call_id}/decline")
+async def decline_call(call_id: str, current_user: User = Depends(get_current_user)):
+    """From the notification of a phone, where the app and its socket are closed"""
+    for caller, call in list(ringing.items()):
+        if call["id"] == call_id and call["user_id"] == current_user.id:
+            stop_ringing(caller)
+            for s in direct_calls.pop(caller, set()):
+                await sio.emit("call_ended", to=s)
+            await sio.emit("call_declined", {"username": current_user.username}, room=caller)
+    return {"declined": True}
+
+
 @authenticated_event
 async def call_missed(sid, data):
+    """Sent by apps from before RING_SECONDS, which stop ringing earlier than the others"""
     from_sid = data.get("from_sid")
-    if not is_called(from_sid, sid):
+    if not is_called(from_sid, sid) or from_sid not in ringing:
         return
-    await claim_direct_call(from_sid, sid)
-    direct_calls.pop(from_sid, None)
-    caller, recipient = active_users.get(from_sid), active_users[sid]
-    if not caller:
-        return
-    await sio.emit("call_missed", {"username": recipient["username"]}, room=from_sid)
-    await announce_direct_call(
-        caller, recipient, "📞 Missed call from {name}", "system.missed_call"
-    )
+    direct_calls[from_sid].discard(sid)
+    if not direct_calls[from_sid] and not ringing[from_sid]["phones"]:
+        await miss_call(from_sid)
 
 
 @authenticated_event
@@ -4688,18 +4755,18 @@ async def direct_room_name(user_id, other_id):
     return name
 
 
-async def announce_direct_call(caller, recipient, content, message_type):
+async def announce_direct_call(caller, recipient, content, message_type, alert=False):
     try:
         room_name = await direct_room_name(caller["user_id"], recipient["user_id"])
     except Exception:
         logger.exception("❌ Failed to open the direct message room")
         return
     if room_name:
-        await announce_call(room_name, caller, content, message_type)
+        await announce_call(room_name, caller, content, message_type, alert)
 
 
-async def announce_call(room_name, user, content, message_type):
-    """Tell the room about a call with a system message, where {name} is the user.
+async def announce_call(room_name, user, content, message_type, alert=False):
+    """Tell the room about a call with a system message, where {name} is the user. An alert also goes to phones.
     Calls work without it, so it never raises."""
     try:
         async with async_session_maker() as session:
@@ -4734,6 +4801,8 @@ async def announce_call(room_name, user, content, message_type):
             }
             await session.commit()
         await emit_room(room_name, "new_message", payload)
+        if alert:
+            push.dispatch(async_session_maker, room, message, sender.shown_name)
     except Exception:
         logger.exception("❌ Failed to announce call")
 
@@ -4783,7 +4852,7 @@ async def join_call(sid, data):
     action = "joined the call"
     if participants == 1:
         action = "started a video call" if is_video else "started a voice call"
-    await announce_call(room_name, user, "{name} " + action, "system.call_joined")
+    await announce_call(room_name, user, "{name} " + action, "system.call_joined", alert=participants == 1)
 
     return True
 

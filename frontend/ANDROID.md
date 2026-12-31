@@ -23,10 +23,28 @@ open the `android` directory. Keep the generated web assets out of source
 control. The existing web build command remains `npm.cmd run build`.
 
 The WebView uses the HTTPS hostname in capacitor.config.json for its bundled
-UI. MainActivity passes /api/ and /socket.io/ through to the network so
+UI. MainActivity passes /api/, /socket.io/ and /android/ through to the network so
 the server sees the same origin as the browser. The Android device must
 resolve the private hostname and have access to the server via Tailscale.
 Changing the hostname changes the WebView's local storage origin.
+
+## Release build
+
+`npm.cmd run android:release` builds the app for everyone else. The first run
+makes a signing key in `%USERPROFILE%\.spindley` (`SPINDLEY_ANDROID_KEY` picks
+another folder). **Back up that folder and keep it private.** Android refuses
+an update that is signed with another key, so without it everyone has to
+install the app again.
+
+The command puts `spindley.apk` and `spindley.json` in `dev/`, which Git
+ignores. `update.bat` then puts them on the server as `/android/spindley.apk`,
+and older versions of the app show **A new version of Spindley is ready**.
+Anyone who can reach the server can download the APK. Don't put it on GitHub:
+it contains the name of your server and the Firebase client configuration.
+
+A debug build has another signature and is never offered an update. To change
+from debug to release, have the 24-word recovery phrase ready, remove the app
+and install the release. Removing it deletes the keys on that phone.
 
 ## BlueStacks smoke test
 
@@ -69,6 +87,22 @@ Push-Location android; .\gradlew.bat assembleDebug assembleDebugAndroidTest; Pop
 Android asks the first time a call or voice memo needs them. After a refusal,
 allow them in Android under Settings > Apps > Spindley > Permissions.
 
+## Calls
+
+A call to someone whose app is closed is pushed to their phone, which rings
+for up to 40 seconds. Android 14 and newer only show the call over the lock
+screen if **Full-screen notifications** is allowed for Spindley in the Android
+settings. Otherwise it rings as a normal notification. The caller's name shows
+on the lock screen. Answering unlocks the phone and needs Tailscale. Do Not
+Disturb in Spindley keeps the phone quiet, a muted chat does not.
+
+`CallService` keeps the microphone on while the app is in the background.
+Android pauses the camera there, so the others hear you but your picture
+stops until you return.
+
+BlueStacks WebView 140 reloads the page when a call ends, because its audio
+driver is blocked by the WebView sandbox. The call itself has ended by then.
+
 ## Background notifications
 
 Create a project in the [Firebase console](https://console.firebase.google.com/).
@@ -92,7 +126,7 @@ sudo grep -q '^SPINDLEY_FCM_CREDENTIALS=' /opt/chatapp/backend/.env.production |
 sudo systemctl restart chatapp
 ```
 
-`update.bat` does not do this, and it does not update the APK on a device.
+`update.bat` does not do this. Update the server before the app.
 Without this setting the server never sends a push.
 
 Use the existing Proxmox update procedure to apply the new backend, schema
@@ -111,7 +145,8 @@ FCM receives the device token, delivery timing, channel, a per-session opaque
 room reference and a sealed preview. The preview has the sender, the room, the
 unread count and the end-to-end encrypted text. Its key comes from the login
 session and reaches the app in `GET /rooms`, so Google cannot open it and the
-server still cannot read the text. `PushService` opens it on the device, with
+server still cannot read the text. For a call FCM can tell that it is a call and
+when it stops ringing, but the caller's name is sealed too. `PushService` opens it on the device, with
 room keys that the app stores under a key in Android's Keystore. It shows
 "New message" for a room key that changed since the app was last open. The
 stored keys go at sign-out and when alerts are switched off. An APK from before

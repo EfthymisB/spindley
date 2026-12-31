@@ -35,7 +35,8 @@
     "build": "vite build",
     "test": "vitest run",
     "android:sync": "npm run build && cap sync android",
-    "android:debug": "npm run android:sync && cd android && gradlew.bat assembleDebug"
+    "android:debug": "npm run android:sync && cd android && gradlew.bat assembleDebug",
+    "android:release": "node android-release.mjs"
   },
   "devDependencies": {
     "@capacitor/cli": "^9.2.1",

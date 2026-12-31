@@ -18,7 +18,11 @@ public class PushService extends MessagingService {
     @Override
     public void onMessageReceived(@NonNull RemoteMessage message) {
         Map<String, String> data = message.getData();
-        if (data.get("route") == null || data.get("preview") == null) super.onMessageReceived(message);
+        String call = data.get("call");
+        if (call != null) {
+            if (data.get("over") != null) Ringing.stop(this, call);
+            else if (!MainActivity.visible) Ringing.show(this, data);
+        } else if (data.get("route") == null || data.get("preview") == null) super.onMessageReceived(message);
         else if (!MainActivity.visible) show(this, data);
     }
 
@@ -33,7 +37,7 @@ public class PushService extends MessagingService {
             JSONObject preview = new JSONObject(Previews.openText(room.getString("seal"), data.get("preview"), route));
             title = preview.getString("sender") + (preview.isNull("room") ? "" : " · " + preview.getString("room"));
             unread = preview.getInt("unread");
-            text = describe(preview.optString("type"));
+            text = preview.optString("text", describe(preview.optString("type")));
             if (!preview.isNull("content")) text = Previews.openText(room.getString("key"), preview.getString("content"), null);
         } catch (Exception error) {
             Log.w("Spindley", "Preview not available: " + error.getClass().getSimpleName());

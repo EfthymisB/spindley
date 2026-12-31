@@ -1,5 +1,8 @@
 package com.spindley.app;
 
+import android.content.ActivityNotFoundException;
+import android.content.Intent;
+import android.net.Uri;
 import android.os.Bundle;
 import android.content.res.Configuration;
 import androidx.core.view.WindowCompat;
@@ -23,6 +26,7 @@ public class MainActivity extends BridgeActivity {
     public void onResume() {
         super.onResume();
         visible = true;
+        Ringing.stopAll(this); // The app rings by itself while it is open
     }
 
     @Override
@@ -54,6 +58,8 @@ public class MainActivity extends BridgeActivity {
         registerPlugin(AlertAudioPlugin.class);
         registerPlugin(VoiceMemoPlugin.class);
         registerPlugin(MessagePreviewsPlugin.class);
+        registerPlugin(CallsPlugin.class);
+        registerPlugin(SaveFilePlugin.class);
         super.onCreate(savedInstanceState);
         // Keep bundled UI assets local, but let WebView handle HTTPS and session cookies.
         bridge.setWebViewClient(new BridgeWebViewClient(bridge) {
@@ -77,10 +83,18 @@ public class MainActivity extends BridgeActivity {
             @Override
             public WebResourceResponse shouldInterceptRequest(WebView view, WebResourceRequest request) {
                 String path = request.getUrl().getPath();
-                if (path != null && (path.startsWith("/api/") || path.startsWith("/socket.io/"))) {
+                if (path != null && (path.startsWith("/api/") || path.startsWith("/socket.io/") || path.startsWith("/android/"))) {
                     return null;
                 }
                 return super.shouldInterceptRequest(view, request);
+            }
+        });
+        // A new version of the app. The browser downloads and installs it
+        bridge.getWebView().setDownloadListener((url, agent, disposition, type, length) -> {
+            try {
+                if (url.startsWith("https://")) startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(url)));
+            } catch (ActivityNotFoundException error) {
+                Toast.makeText(this, "Install a browser to download the new version", Toast.LENGTH_LONG).show();
             }
         });
         EdgeToEdge.enable(this);

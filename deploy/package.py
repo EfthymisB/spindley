@@ -34,4 +34,9 @@ with tarfile.open(out, "w:gz") as tar:
             raise ValueError(f"Convert {path} to LF first")
         name = path.name if path in deploy else path.as_posix()
         tar.add(path, arcname="chat-vm/" + name, recursive=False)
+    # The Android app that phones download, when "npm run android:release" made one
+    app = [Path("dev", name) for name in ("spindley.apk", "spindley.json")]
+    if all(path.is_file() for path in app):
+        for path in app:
+            tar.add(path, arcname="chat-vm/frontend/build/android/" + path.name, recursive=False)
 print(out, hashlib.sha256(out.read_bytes()).hexdigest())

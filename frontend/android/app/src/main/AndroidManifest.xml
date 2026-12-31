@@ -38,6 +38,21 @@
             </intent-filter>
         </service>
 
+        <!-- Rings above the lock screen. Answering asks to unlock first, so no chats show there -->
+        <activity
+            android:name=".IncomingCallActivity"
+            android:exported="false"
+            android:excludeFromRecents="true"
+            android:launchMode="singleInstance"
+            android:showWhenLocked="true"
+            android:taskAffinity=""
+            android:theme="@android:style/Theme.Material.NoActionBar"
+            android:turnScreenOn="true" />
+        <receiver android:name=".Ringing" android:exported="false" />
+        <!-- Android silences the microphone of an app in the background without it -->
+        <service android:name=".CallService" android:exported="false"
+            android:foregroundServiceType="microphone" android:stopWithTask="true" />
+
         <provider
             android:name="androidx.core.content.FileProvider"
             android:authorities="${applicationId}.fileprovider"
@@ -56,6 +71,10 @@
     <uses-permission android:name="android.permission.RECORD_AUDIO" />
     <!-- Capacitor asks for this together with RECORD_AUDIO and denies the microphone without it. -->
     <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MICROPHONE" />
+    <uses-permission android:name="android.permission.USE_FULL_SCREEN_INTENT" />
+    <uses-permission android:name="android.permission.VIBRATE" />
     <!-- Chatting works without them, so devices that lack one can still install the app. -->
     <uses-feature android:name="android.hardware.camera" android:required="false" />
     <uses-feature android:name="android.hardware.microphone" android:required="false" />

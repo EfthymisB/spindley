@@ -63,4 +63,4 @@ jobs:
           cp capacitor.config.example.json capacitor.config.json
           npm run android:sync
           cd android
-          ./gradlew testDebugUnitTest assembleDebug
+          ./gradlew testDebugUnitTest assembleDebug assembleRelease # The release is unsigned here
