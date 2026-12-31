@@ -1026,9 +1026,38 @@ try {
   await actionsFit(bob)
   await bob.setViewportSize({ width: 1440, height: 960 })
   console.log('Voice memo sped up and moved through')
-  // Sent straight from the recording, without a stop in between.
+  // Recording does not change the height of the message bar, on the web and in the Android app.
+  const barHeight = () => alice.locator('.input-area').evaluate(bar => bar.offsetHeight)
+  const android = on => alice.evaluate(on => document.documentElement.classList.toggle('android', on), on)
+  const heights = [await barHeight()]
+  await android(true)
+  heights.push(await barHeight())
+  await android(false)
   await alice.locator('.voice-memo-button').click()
   await alice.locator('.voice-memo-live span').nth(5).waitFor({ state: 'attached' })
+  for (const height of heights) {
+    assert.equal(await barHeight(), height)
+    assert.deepEqual(await alice.locator('.voice-memo-track').evaluate(track => {
+      const field = track.getBoundingClientRect()
+      return [...track.querySelectorAll('button')].map(button => {
+        const box = button.getBoundingClientRect()
+        return box.top > field.top && box.bottom < field.bottom
+      })
+    }), [true, true])
+    await android(true)
+  }
+  await android(false)
+  // A pause does not count, and the recording goes on after it.
+  const recorded = () => alice.locator('.voice-memo-bar').evaluate(bar =>
+    [bar.querySelectorAll('.voice-memo-live span').length, bar.querySelector('.voice-memo-duration').textContent])
+  await alice.getByLabel('Pause recording').click()
+  await alice.waitForTimeout(100)
+  const before = await recorded()
+  await alice.waitForTimeout(1500)
+  assert.deepEqual(await recorded(), before)
+  await alice.getByLabel('Resume recording').click()
+  await alice.locator('.voice-memo-live span').nth(before[0] + 5).waitFor({ state: 'attached' })
+  // Sent straight from the recording, without a stop in between.
   await sendMemo.click()
   await alice.locator('.voice-memo-bar').waitFor({ state: 'detached' })
   await bob.locator('.voice-memo-message').nth(1).waitFor()
@@ -1680,6 +1709,7 @@ try {
   await alice.locator('.voice-memo-button').click()
   await alice.locator('.voice-memo-live span').nth(5).waitFor({ state: 'attached' })
   assert.equal(await alice.locator('.input-area textarea').isVisible(), false)
+  await alice.getByLabel('Pause recording').click()
   await alice.locator('.room-item .room-name').getByText('trio', { exact: true }).click()
   await memoBar.waitFor({ state: 'hidden' })
   await field.waitFor()

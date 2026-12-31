@@ -31,6 +31,7 @@
 .voice-memo-bar > button {
   display: grid;
   place-items: center;
+  justify-content: center; /* The send button is a flex box */
   flex: none;
   width: 38px;
   height: 38px;
@@ -60,7 +61,7 @@
   flex: 1;
   min-width: 0;
   box-sizing: border-box;
-  height: 42px;
+  height: 40px;
   display: flex;
   align-items: center;
   gap: 10px;
@@ -71,8 +72,10 @@
   color: var(--text-primary);
 }
 
+.voice-memo-pause,
 .voice-memo-stop,
 .voice-memo-play-button {
+  position: relative;
   display: grid;
   place-items: center;
   flex: none;
@@ -83,6 +86,26 @@
   border-radius: 50%;
   color: white;
   cursor: pointer;
+}
+
+/* Easier to tap than they look */
+.voice-memo-track > button::after {
+  content: '';
+  position: absolute;
+  inset: -4px;
+}
+
+.voice-memo-pause {
+  background: none;
+  color: var(--text-primary);
+}
+
+.voice-memo-pause:hover:not(:disabled) {
+  background: var(--bg-hover);
+}
+
+.voice-memo-pause:disabled {
+  opacity: 0.5;
 }
 
 .voice-memo-stop {
@@ -182,6 +205,11 @@
   border-radius: 50%;
   background: var(--error);
   animation: voice-memo-pulse 1.5s infinite;
+}
+
+.voice-memo-duration.paused::before {
+  background: var(--text-muted);
+  animation: none;
 }
 
 @keyframes voice-memo-pulse {
