@@ -85,6 +85,16 @@ Tests: `npm test --prefix frontend`, `python backend/test_security.py`, and afte
 
 `update.bat` deploys the working folder, including uncommitted changes. GIF search on the server needs `VITE_ENABLE_GIPHY=true` and `REACT_APP_GIPHY_API_KEY` in the untracked `frontend/.env.production.local` of the machine that builds it.
 
+## Versions
+
+Every merge to `master` gets a tag such as `v1.4.2` from GitHub, usually within a minute. The app shows it at the bottom of the You screen.
+
+- **Major** (1) goes up when the pull request has the label `major`.
+- **Minor** (4) goes up when `roadmap.yaml` has more entries with `feature:` than in the last version.
+- **Patch** (2) goes up for everything else.
+
+After a merge, pull `master`, run `npm run android:release` in `frontend` if the Android app should get the change, and then `update.bat`. A longer version such as `1.4.2-3-g85dbc12` was built with 3 commits that have no version yet.
+
 # Screenshots and features
 
 <br />

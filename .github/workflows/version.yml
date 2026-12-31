@@ -1,0 +1,27 @@
+name: Version
+
+on:
+  push:
+    branches: [master]
+
+permissions:
+  contents: write # To push the tag
+  pull-requests: read
+
+concurrency: version # One at a time, or two merges could pick the same number
+
+jobs:
+  tag:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0 # With all tags
+      - name: Tag the merged commit
+        run: |
+          MAJOR=$(gh api "repos/$GITHUB_REPOSITORY/commits/$GITHUB_SHA/pulls" --jq 'any(.[].labels[]; .name == "major")')
+          export MAJOR
+          bash .github/tag.sh
+        env:
+          GH_TOKEN: ${{ github.token }}
