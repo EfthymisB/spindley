@@ -1916,7 +1916,16 @@ try {
   await dave.getByText('An administrator has restricted your account. You can read').waitFor()
   await act('Lift ban')
   await dave.locator('.input-area textarea').first().waitFor()
+  // A chat that exists opens at once. A slow answer does not pull her back to it later
+  await alice.route('**/api/rooms/dm', async route => {
+    await new Promise(resolve => setTimeout(resolve, 1500))
+    await route.continue()
+  })
   await openChat(alice, 'dave')
+  await openTab(alice, 'You')
+  await alice.waitForTimeout(2500)
+  await alice.getByRole('button', { name: 'Manage users' }).waitFor()
+  await alice.unroute('**/api/rooms/dm')
   await say(dave, alice, 'Back again')
   console.log('Soft ban leaves only reading')
 

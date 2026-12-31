@@ -4885,6 +4885,8 @@ async def send_call_signal(sid, data):
             async with async_session_maker() as db:
                 await require_member(db, room_name, from_user_id)
                 await require_member(db, room_name, target_user_id)
+            if users.get(from_user_id, {}).get("sid") != sid:
+                return  # Left during the checks. The others would connect to nobody
             await sio.emit(
                 "call_signal",
                 {
