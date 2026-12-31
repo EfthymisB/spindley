@@ -155,7 +155,6 @@ const ChatMessages = React.memo(
             mediaTypes.document_types.includes(file.type)) &&
           chatInputRef.current
         ) {
-          chatInputRef.current.setShowInputActions(true)
           chatInputRef.current.mediaUploadRef.current.showPreview(file)
         }
       }
