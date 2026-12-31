@@ -45,6 +45,11 @@ async function open (vendor) {
     if (r.status() >= 400) console.error(r.status(), new URL(r.url()).pathname)
   })
   await page.goto(origin)
+  // The intro covers the page and leaves by itself
+  const intro = page.locator('.spindley-intro')
+  await intro.waitFor()
+  assert.ok(await intro.locator('img').first().evaluate(image => image.decode().then(() => image.naturalWidth > 0)))
+  await intro.waitFor({ state: 'detached' })
   return page
 }
 
@@ -68,12 +73,23 @@ async function register (name) {
   await page.locator('.verification-input').fill(words.join(' '))
   await page.locator('.verify-button').click()
   await page.locator('.skip-button').click()
-  await page.getByTitle('Create a Room').waitFor()
+  await page.getByTitle('New chat').waitFor()
   const session = (await page.context().cookies()).find(cookie => cookie.name === '__Host-chat')
   assert.ok(session?.httpOnly && session.secure && session.sameSite === 'Strict')
   assert.equal(await page.evaluate(() => localStorage.getItem('token')), null)
   console.log('Registered', name)
   return { page, words }
+}
+
+// The list of chats, or one of the two screens that open from it. On a phone an open chat hides it.
+async function openTab (page, name) {
+  const back = page.getByRole('button', { name: 'Back to chats' })
+  if (await back.count()) await back.click()
+  if (name !== 'Rooms') await page.getByTitle({ People: 'New chat', You: 'Your profile and settings' }[name]).click()
+}
+const createRoom = async page => {
+  await openTab(page, 'People')
+  await page.getByTitle('Create a Room').click()
 }
 
 // The code an authenticator app shows
@@ -89,18 +105,24 @@ async function totp (secret) {
 
 async function enter (page) {
   await page.locator('.room-item').filter({ hasText: 'family' }).click()
-  await page.locator('textarea:visible').first().waitFor()
+  const box = page.locator('textarea:visible').first()
+  await box.waitFor()
+  assert.ok((await box.boundingBox()).height > 30, 'Message box collapsed')
 }
 try {
   const { page: alice } = await register('alice')
   await alice.setViewportSize({ width: 390, height: 844 })
-  await alice.getByRole('button', { name: 'Find people' }).click()
+  // A phone starts with the list of chats
+  assert.ok(await alice.locator('.welcome-page').isHidden())
+  await alice.getByText('No chats yet').waitFor()
+  await openTab(alice, 'People')
   await alice.getByLabel('Search people').fill('unlisted')
   await alice.getByText('No matching people').waitFor()
-  await alice.getByRole('button', { name: 'Close navigation' }).click()
-  await alice.locator('.home-menu').click()
-  await alice.getByRole('button', { name: 'Close navigation' }).click()
+  await openTab(alice, 'Rooms')
   await alice.setViewportSize({ width: 1440, height: 960 })
+  await alice.getByRole('button', { name: 'Find people' }).click()
+  await alice.getByLabel('Search people').fill('')
+  await openTab(alice, 'You')
   await alice.getByTitle('View Roadmap').click()
   await alice.locator('.roadmap-date').first().waitFor()
   const dates = await alice.locator('.roadmap-date').allTextContents()
@@ -112,18 +134,16 @@ try {
   assert.equal(await alice.locator('.roadmap-date').count(), 1)
   await alice.locator('.roadmap-close').click()
   await alice.setViewportSize({ width: 320, height: 640 })
-  await alice.locator('.home-menu').click()
   await alice.getByTitle('View Roadmap').click()
   await alice.getByRole('radio', { name: 'Bugs' }).click()
   await alice.getByText('Nothing found.').waitFor()
   assert.ok(await alice.locator('.roadmap-modal').evaluate(node => node.scrollWidth <= node.clientWidth), 'Horizontal overflow in the roadmap')
   await alice.locator('.roadmap-close').click()
-  await alice.getByRole('button', { name: 'Close navigation' }).click()
   await alice.setViewportSize({ width: 1440, height: 960 })
   assert.match(await alice.getByTitle('Spindley on GitHub').getAttribute('href'), /^https:\/\/github\.com\//)
   console.log('App Roadmap displayed newest first')
   const { page: bob } = await register('bob')
-  await bob.getByRole('button', { name: 'You', exact: true }).click()
+  await openTab(bob, 'You')
   await bob.getByTitle('Backup encryption keys').click()
   await bob.getByRole('button', { name: 'Recovery phrase' }).click()
   await bob.getByText('Generate new phrase').click()
@@ -136,7 +156,7 @@ try {
   await bob.getByText('Replace recovery phrase').click()
   await bob.getByText(/Recovery phrase updated/).waitFor()
   await bob.locator('.key-backup-modal .modal-close').click()
-  await bob.locator('.sidebar-tabs').getByText('Rooms').click()
+  await openTab(bob, 'Rooms')
   console.log('Recovery phrase replaced')
   await alice.evaluate(() => localStorage.setItem('chat.peer.1.2', 'OLD TEST FINGERPRINT'))
   let warned = false
@@ -144,7 +164,7 @@ try {
     warned = dialog.message().includes('OLD TEST FINGERPRINT') && dialog.message().includes('bob')
     await dialog.accept()
   })
-  await alice.getByTitle('Create a Room').click()
+  await createRoom(alice)
   assert.ok(await alice.locator('.create-btn').isDisabled())
   await alice.keyboard.press('Escape')
   await alice.getByTitle('Create a Room').click()
@@ -384,10 +404,13 @@ try {
   await bob.locator('textarea:visible').first().fill('swiped reply')
   await bob.locator('textarea:visible').first().press('Enter')
   await rows(alice).filter({ hasText: 'swiped reply' }).locator('.message-reply-to').getByText(sameAccount).waitFor()
-  // The edge of the screen still opens the side menu.
+  // From the edge of the screen it goes back to the list. What was written stays.
+  await bob.locator('textarea:visible').first().fill('Half written')
   await slide('edit one', 200, 0, 10)
   await bob.locator('.sidebar.sidebar-open').waitFor()
-  await bob.getByRole('button', { name: 'Close navigation' }).click()
+  await enter(bob)
+  assert.equal(await bob.locator('textarea:visible').first().inputValue(), 'Half written')
+  await bob.locator('textarea:visible').first().fill('')
   await bob.setViewportSize({ width: 1440, height: 960 })
   console.log('Messages answered by swiping')
   // The box grows with the text, and the message keeps its line breaks.
@@ -612,6 +635,16 @@ try {
   assert.ok(await distance('.thread-messages') < 20, 'Thread pushed up: ' + await distance('.thread-messages'))
   await thread.getByLabel('Close thread').click()
   await bob.unroute('**/api/media/**')
+  // Also from the list of chats, where nothing is open yet
+  await openTab(bob, 'You')
+  await openTab(bob, 'Rooms')
+  await bob.getByTitle('Spindley home').click()
+  await bob.locator('.threads-header').first().click()
+  await bob.locator('.thread-item').first().click()
+  await thread.waitFor()
+  await bob.locator('.chat-header .room-name').getByText('family').waitFor()
+  await thread.getByLabel('Close thread').click()
+  await enter(bob)
   console.log('Chat stays at the bottom while images load')
   // A button leads back to the latest message.
   await field.fill(Array.from({ length: 40 }, (_, i) => 'line ' + i).join('\n\n'))
@@ -718,6 +751,22 @@ try {
   await bob.locator('.reply-preview').waitFor()
   assert.ok(await bob.evaluate(() => document.activeElement.matches('.input-area textarea')), 'Reply did not focus the text field')
   await bob.locator('.reply-preview-close').click()
+  // The bubble grows with its reactions, so they never cover the button beside it
+  for (const name of ['thumbs up', 'love', 'laugh', 'cry', 'curious']) {
+    await saved.getByTitle('Message actions').click()
+    await panel.getByRole('button', { name }).click()
+    await saved.locator('.reaction').and(bob.getByTitle(name)).waitFor()
+  }
+  for (const width of [320, 390, size.width]) {
+    await bob.setViewportSize({ width, height: 844 })
+    assert.ok(await saved.evaluate(message => {
+      const button = message.querySelector('.message-info-container').getBoundingClientRect()
+      return [...message.querySelectorAll('.reaction')].every(reaction => {
+        const { left, right } = reaction.getBoundingClientRect()
+        return left >= 0 && (right <= button.left || left >= button.right)
+      })
+    }), `Reactions cover the message button at ${width}`)
+  }
   await bob.setViewportSize(size)
   console.log('Message starred, found again and unstarred')
   // Photos and videos are compressed on this device, unless the sender turns it off.
@@ -947,8 +996,10 @@ try {
     assert.ok(await played() > before)
     await alice.locator('.mobile-menu-btn').click()
     await alice.waitForTimeout(400)
-    assert.ok((await alice.getByRole('button', { name: 'Close navigation' }).boundingBox()).y >= height)
-    await alice.getByRole('button', { name: 'Close navigation' }).click()
+    assert.ok((await alice.getByRole('heading', { name: 'Chats' }).boundingBox()).y >= height)
+    const newChat = await alice.getByTitle('New chat').boundingBox()
+    assert.ok(newChat.y + newChat.height <= 844, 'New chat below the screen during a call')
+    await enter(alice)
     await bar.locator('.call-info').click()
     await alice.waitForFunction(() => document.querySelector('.call-interface').getBoundingClientRect().height === innerHeight)
   }
@@ -1093,15 +1144,14 @@ try {
   const started = await callState()
   await alice.locator('.pip-toggle-btn').click()
   await alice.locator('.mobile-menu-btn').click()
-  await alice.getByRole('button', { name: 'Spindley home' }).click()
-  await alice.locator('.welcome-page').waitFor()
   await alice.locator('.call-info').getByText('in family').waitFor()
-  assert.ok((await alice.locator('.home-menu').boundingBox()).y >= 52)
+  await alice.waitForTimeout(400)
+  assert.ok((await alice.getByRole('heading', { name: 'Chats' }).boundingBox()).y >= 52)
   await alice.locator('.call-info').click()
   await alice.waitForTimeout(500)
   assert.equal((await callState()).height, 844)
   await alice.locator('.pip-toggle-btn').click()
-  await alice.locator('.recent-chat').first().click()
+  await enter(alice)
   await alice.locator('.chat-header').waitFor()
   await alice.waitForTimeout(500)
   const { connections, live, played } = await callState()
@@ -1114,10 +1164,9 @@ try {
   }
   console.log('Phone call heard and seen on both sides')
   assert.equal(await bob.locator('.toast').count(), 0, 'A message from long ago would cover the Answer button')
-  // Alice rings Bob from the People tab. Both are on phones, where the sidebar is hidden. Bob's other device rings too.
+  // Alice rings Bob from New chat. Both are on phones, where the sidebar is hidden. Bob's other device rings too.
   for (const page of [alice, bob]) await page.setViewportSize({ width: 390, height: 844 })
-  await alice.locator('.mobile-menu-btn').click()
-  await alice.locator('.sidebar-tabs').getByText('People').click()
+  await openTab(alice, 'People')
   await alice.getByLabel('Search people').fill('')
   for (const page of [alice, bob]) await page.evaluate(() => { window.slowNetwork = true })
   let clock = Date.now()
@@ -1134,10 +1183,8 @@ try {
   assert.ok(Date.now() - clock < 2500, 'Slow to answer: ' + (Date.now() - clock))
   // Nobody can start another call now.
   assert.ok(await alice.getByTitle('In a call with bob').isDisabled())
-  for (const page of [alice, bob]) {
-    for (const button of ['.audio-call-btn', '.video-call-btn']) assert.ok(await page.locator(button).isDisabled())
-    await page.evaluate(() => { window.slowNetwork = false })
-  }
+  for (const button of ['.audio-call-btn', '.video-call-btn']) assert.ok(await bob.locator(button).isDisabled())
+  for (const page of [alice, bob]) await page.evaluate(() => { window.slowNetwork = false })
   assert.equal((await bob.locator('.active-call').boundingBox()).height, 52)
   // Alice silences Bob for herself and picks another microphone and sound output.
   const heard = page => page.evaluate(async () => {
@@ -1182,8 +1229,9 @@ try {
   for (const page of [bob, device]) await page.getByText('alice is calling').waitFor()
   await alice.getByTitle('Hang up').click()
   for (const page of [bob, device]) await page.getByText('alice is calling').waitFor({ state: 'detached' })
-  await alice.locator('.sidebar-tabs').getByText('Rooms').click()
-  await alice.getByRole('button', { name: 'Close navigation' }).click()
+  await openTab(alice, 'Rooms')
+  await enter(alice)
+  await alice.locator('.message-content').first().waitFor()
   for (const page of [alice, bob]) await page.setViewportSize({ width: 1440, height: 960 })
   console.log('Direct call rang on both devices and was answered on each')
   // An edit stays in its room.
@@ -1208,14 +1256,24 @@ try {
   await alice.locator('.call-info').getByText(/1 in call · 0:0\d/).waitFor()
   await bob.locator('.room-item').filter({ hasText: 'family' }).locator('.room-call').waitFor()
   await bob.locator('.call-banner').getByText(/alice in a call · 0:\d\d/).waitFor()
+  // From the list of chats on a phone, one tap opens the room and joins
+  await bob.setViewportSize({ width: 390, height: 844 })
+  await openTab(bob, 'Rooms')
+  const card = bob.locator('.call-card').filter({ hasText: 'family' })
+  await card.getByText(/alice · 0:\d\d/).waitFor()
+  await card.getByRole('button', { name: 'Join' }).click()
+  await bob.locator('.call-info').getByText(/2 in call/).waitFor()
+  await bob.locator('.end-call-btn').click()
+  await bob.locator('.chat-header .room-name').getByText('family').waitFor()
+  await bob.setViewportSize({ width: 1440, height: 960 })
   await bob.reload()
   await bob.locator('.room-item').filter({ hasText: 'family' }).click()
   await bob.locator('.call-banner').getByTitle('Join with video').click()
   await bob.locator('.end-call-btn').waitFor()
   await bob.locator('.call-banner').waitFor({ state: 'detached' })
-  await device.locator('.sidebar-tabs').getByText('People').click()
+  await openTab(device, 'People')
   assert.ok(await device.locator('.user-call-icon').isDisabled())
-  await device.locator('.sidebar-tabs').getByText('Rooms').click()
+  await openTab(device, 'Rooms')
   // Calls that came and went do not count as unread. The one that Alice cancelled is a missed call.
   assert.equal(await bob.locator('.room-item .unread-badge').count(), 1)
   assert.equal(await bob.locator('.room-item').filter({ hasText: 'alice' }).locator('.unread-badge').innerText(), '1')
@@ -1386,8 +1444,8 @@ try {
   await carol.context().close()
   // A room with her in it still works for the others.
   await alice.reload()
-  await alice.getByTitle('Create a Room').waitFor()
-  await alice.getByTitle('Create a Room').click()
+  await alice.getByTitle('New chat').waitFor()
+  await createRoom(alice)
   await alice.getByPlaceholder('Group name').fill('trio')
   for (const name of ['bob', 'carol']) await alice.locator('.user-item-selectable').filter({ hasText: name }).click()
   // The page makes the key, then fetches the finished one
@@ -1446,7 +1504,7 @@ try {
 
   // The same people again: offer the room they have, and make another only when declined
   const newRoom = async (name, people) => {
-    await alice.getByTitle('Create a Room').click()
+    await createRoom(alice)
     await alice.getByPlaceholder('Group name').fill(name)
     for (const person of people) await alice.locator('.user-item-selectable').filter({ hasText: person }).click()
     await alice.locator('.create-btn').click()
@@ -1462,6 +1520,34 @@ try {
   await alice.locator('.chat-header .room-name').getByText('trio two').waitFor()
   await alice.locator('.room-item .room-name').getByText('trio two').waitFor()
   console.log('Existing room offered for the same members')
+  // Only opening a direct chat has no effect. The key and the chat come with the first message.
+  const roomNamed = (page, name) => page.locator('.room-item .room-name').getByText(name, { exact: true })
+  const keysMade = []
+  alice.on('request', request => request.method() === 'POST' && /dm_\w+\/keys$/.test(request.url()) && keysMade.push(request.url()))
+  const messageCarol = async () => {
+    await openTab(alice, 'People')
+    await alice.getByTitle('Message carol', { exact: true }).click()
+    await alice.getByPlaceholder('Message carol...').waitFor()
+    await roomNamed(alice, 'carol').waitFor()
+  }
+  await messageCarol()
+  await alice.waitForTimeout(1000)
+  await roomNamed(alice, 'trio two').click()
+  await roomNamed(alice, 'carol').waitFor({ state: 'detached' })
+  assert.deepEqual(keysMade, [])
+  assert.equal(await roomNamed(carol, 'alice').count(), 0)
+  await messageCarol()
+  await field.fill('Hi Carol')
+  await field.press('Enter')
+  await field.press('Enter')
+  await roomNamed(carol, 'alice').click()
+  await carol.locator('.message-content').getByText('Hi Carol').waitFor()
+  await alice.waitForTimeout(500)
+  assert.equal(await carol.locator('.message-content').getByText('Hi Carol').count(), 1)
+  assert.equal(keysMade.length, 1)
+  await roomNamed(alice, 'trio two').click()
+  await alice.locator('.chat-header .room-name').getByText('trio two').waitFor()
+  console.log('Direct chat starts with its first message')
   // Opening another chat stops a recording, which waits in its own chat.
   const memoBar = alice.locator('.voice-memo-bar')
   await field.fill('Unfinished text')
@@ -1510,7 +1596,6 @@ try {
   console.log('Room works before a member sets up encryption, and includes them after')
 
   // Bob changes his profile on one device. Alice and his other device follow.
-  const openTab = (page, name) => page.getByRole('button', { name, exact: true }).click()
   await alice.setViewportSize({ width: 1440, height: 960 })
   await device.setViewportSize({ width: 1440, height: 960 })
   await openTab(device, 'You')
@@ -1532,16 +1617,36 @@ try {
   await alice.locator('.chat-header .room-name').getByText('Bobby Tables').waitFor()
   await alice.getByPlaceholder('Message Bobby Tables...').waitFor()
   await alice.locator('.chat-header .person-status').getByText('Do not disturb').waitFor()
-  // Direct chats come first, apart from the groups
-  await openTab(alice, 'Rooms')
-  await alice.locator('.rooms section').nth(1).waitFor()
-  const [direct, groups] = await alice.locator('.rooms section').all()
-  await direct.getByRole('heading', { name: 'Direct chats' }).waitFor()
-  await direct.locator('.room-name').getByText('Bobby Tables').waitFor()
-  await groups.getByRole('heading', { name: 'Group rooms' }).waitFor()
-  await groups.locator('.room-name').getByText('family').waitFor()
-  assert.equal(await direct.locator('.group-avatar').count(), 0)
-  await groups.locator('.room-item').filter({ hasText: 'family' }).click()
+  // Their card shows the rooms both are in. He was removed from the first one.
+  await alice.getByTitle('About Bobby Tables').click()
+  const about = alice.getByRole('dialog', { name: 'Bobby Tables' })
+  await about.getByText('Do not disturb').waitFor()
+  assert.deepEqual((await about.locator('.person-card-room').allTextContents()).map(text => text.replace(/^[A-Z]+(?=[a-z])/, '')).sort(),
+    ['trio', 'trio two'])
+  await about.locator('.person-card-room').filter({ hasText: 'trio two' }).click()
+  await about.waitFor({ state: 'detached' })
+  await alice.locator('.chat-header .room-name').getByText('trio two').waitFor()
+  await enter(alice)
+  await alice.locator('.chat-header .room-name').getByText('family').waitFor()
+  // One list, which can show a part. The open chat stays in it.
+  const listed = () => alice.locator('.room-item .room-name').allTextContents()
+  const everything = await listed()
+  await alice.getByRole('button', { name: 'Direct', exact: true }).click()
+  await alice.locator('.room-item .room-name').getByText('trio two').waitFor({ state: 'detached' })
+  assert.ok((await listed()).includes('Bobby Tables') && (await listed()).includes('family'))
+  await alice.getByRole('button', { name: 'Rooms', exact: true }).click()
+  await alice.locator('.room-item .room-name').getByText('Bobby Tables').waitFor({ state: 'detached' })
+  await alice.getByRole('button', { name: 'All', exact: true }).click()
+  await alice.locator('.room-item .room-name').getByText('Bobby Tables').waitFor()
+  assert.deepEqual(await listed(), everything)
+  // A search finds chats, and people by their username
+  await alice.getByLabel('Search chats and people').fill('trio t')
+  await alice.locator('.room-item .room-name').getByText('family').waitFor({ state: 'detached' })
+  assert.deepEqual(await listed(), ['trio two'])
+  await alice.getByLabel('Search chats and people').fill('bob')
+  await alice.locator('.room-item .room-name').getByText('trio two').waitFor({ state: 'detached' })
+  assert.equal(await alice.locator('.room-item .room-name, .person-name').getByText('Bobby Tables').count(), 1)
+  await alice.getByLabel('Search chats and people').fill('')
   await alice.locator('.chat-header .person-status').getByText(/^\d+ members?$/).waitFor()
   // A background belongs to one person and one room, and is still there after a reload
   const background = page => page.locator('.messages').evaluate(node => getComputedStyle(node).backgroundImage)
@@ -1560,8 +1665,7 @@ try {
     await released
     await route.fulfill({ response })
   }, { times: 1 })
-  await openTab(alice, 'People')
-  await openTab(alice, 'Rooms')
+  await tab.getByRole('radio', { name: 'Away' }).click()
   await asked
   await alice.getByTitle('Room settings').click()
   const chosen = alice.waitForResponse(r => r.url().endsWith('/trio/background') && r.ok())
@@ -1571,6 +1675,7 @@ try {
   releaseList()
   await (await listAgain).response()
   assert.match(await background(alice), /sea-.*webp/, 'Background replaced by an older room list')
+  await tab.getByRole('radio', { name: 'Do not disturb' }).click()
   await alice.reload()
   await trio(alice)
   await alice.locator('.messages.with-background').waitFor()
@@ -1583,7 +1688,7 @@ try {
   await trio(device)
   assert.equal(await background(device), 'none')
   await openTab(device, 'You')
-  await direct.locator('.room-item').filter({ hasText: 'Bobby Tables' }).click()
+  await alice.locator('.room-item .room-name').getByText('Bobby Tables').click()
   await alice.locator('.chat-header .room-name').getByText('Bobby Tables').waitFor()
   assert.equal(await background(alice), 'none')
   // The status goes below the name, so it takes no width from it on a phone
@@ -1621,12 +1726,33 @@ try {
   await device.locator('.incoming-call').waitFor({ state: 'detached' })
   console.log('Display name and status shown to others, do not disturb silences calls')
 
+  // He chooses who sees that he is online. They are in the same rooms.
+  const his = alice.locator('.user-item').filter({ hasText: 'Bobby Tables' })
+  const choose = name => tab.getByRole('radio', { name, exact: true }).click()
+  await choose('Nobody')
+  await his.locator('.status-dot.offline').waitFor()
+  assert.equal(await his.locator('.user-last-seen, .person-status').count(), 0)
+  assert.equal(await tab.locator('.user-tab-profile .status-dot.available').count(), 1)
+  // Changing his mind before the answer arrives counts too
+  await device.route('**/api/users/me', async route => {
+    const response = await route.fetch()
+    await new Promise(resolve => setTimeout(resolve, 700))
+    await route.fulfill({ response })
+  }, { times: 1 })
+  await choose('People I share a chat with')
+  await his.locator('.status-dot.available').waitFor()
+  await choose('Nobody')
+  await his.locator('.status-dot.offline').waitFor()
+  await device.reload()
+  await openTab(device, 'You')
+  await device.waitForFunction(() => document.querySelector('input[name=presence]:checked')?.closest('label').textContent === 'Nobody')
+  await choose('Everyone')
+  await his.locator('.status-dot.available').waitFor()
+  console.log('Online status hidden from others by choice')
+
   for (const width of [1440, 320, 390]) {
     await device.setViewportSize({ width, height: 800 })
-    if (width <= 768 && !await device.locator('.sidebar.sidebar-open').count()) {
-      await device.locator('.home-menu, .mobile-menu-btn').first().click()
-      await openTab(device, 'You')
-    }
+    if (await tab.isHidden()) await openTab(device, 'You')
     await tab.waitFor()
     assert.ok(await tab.evaluate(node => node.scrollWidth <= node.clientWidth), 'Horizontal overflow in settings at ' + width)
   }
@@ -1680,7 +1806,7 @@ try {
   await bob.getByPlaceholder('Username').fill('bob')
   await bob.locator('input[type=password]').fill(changed)
   await bob.locator('form button[type=submit]').click()
-  await bob.locator('.sidebar-tabs').waitFor()
+  await bob.getByTitle('New chat').waitFor()
   console.log('Password changed, other device signed out')
 
   // Turning on 2FA replaces the session of this device, which stays signed in
@@ -1756,7 +1882,10 @@ try {
   }
   await openChat(alice, 'dave')
   await openChat(dave, 'alice')
-  await say(alice, dave, 'Hello Dave')
+  // Both look at the empty chat: the first message is readable at once, without sending it again
+  await alice.locator('.input-area textarea').first().fill('Hello Dave')
+  await alice.keyboard.press('Enter')
+  await dave.locator('.message-content').getByText('Hello Dave').waitFor({ timeout: 5000 })
 
   const act = async (action, confirmed) => {
     await openTab(alice, 'You')
@@ -1778,6 +1907,7 @@ try {
   await act('Soft ban')
   await dave.getByText('An administrator has restricted your account. You can read').waitFor()
   assert.equal(await dave.locator('.input-area textarea').count(), 0)
+  await openTab(dave, 'People')
   assert.ok(await dave.locator('.user-item', { hasText: 'alice' }).locator('.user-call-icon').isDisabled())
   await dave.reload()
   await openTab(dave, 'People')

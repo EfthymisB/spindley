@@ -137,7 +137,7 @@
 .room-preferences .slow-mode-interval { justify-content: space-between; margin-top: 10px; flex-wrap: wrap; }
 .room-preferences .member-item { margin-top: 16px; }
 .room-preferences .member-item-layout { align-items: flex-start; }
-.room-preferences .member-avatar { position: relative; flex-shrink: 0; }
+.room-preferences .member-avatar { position: relative; flex-shrink: 0; padding: 0; border: none; border-radius: 50%; background: none; cursor: pointer; }
 .room-preferences .member-name { flex: 1; min-width: 0; font-weight: 600; }
 .room-preferences .owner-icon { color: #dbc489; width: 15px; height: 15px; vertical-align: middle; margin-left: 6px; }
 .room-preferences details { color: var(--text-secondary); font-size: 13px; font-weight: 400; }

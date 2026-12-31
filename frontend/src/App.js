@@ -6,7 +6,6 @@ import { getCurrentUser } from './services/api'
 import { getApiUrl } from './config'
 import { clearPreviews } from './utils/notifications'
 import './App.css'
-import { Capacitor } from '@capacitor/core'
 import { LaunchIntro } from './motion/Loading'
 
 function App () {
@@ -53,7 +52,7 @@ function App () {
 
   return (
     <div className='App'>
-      {Capacitor.isNativePlatform() && <LaunchIntro ready={!checking} />}
+      <LaunchIntro ready={!checking} />
       {checking ? null : !user ? (
         <Login onLogin={setUser} />
       ) : (

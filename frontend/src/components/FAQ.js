@@ -138,7 +138,7 @@ function FAQ () {
         onClick={() => setShowFAQ(true)}
         title='Privacy & Security FAQ'
       >
-        <HelpCircle size={24} />
+        <HelpCircle size={24} /> Privacy
       </button>
 
       {showFAQ && (

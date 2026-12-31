@@ -8,13 +8,13 @@ import StatusDot from './StatusDot'
 import TOTPSetup from './TOTPSetup'
 import UserAdmin from './UserAdmin'
 import { changePassword, disableTOTP, getCurrentUser, signOutOtherDevices, updateProfile } from '../services/api'
-import { STATUSES } from '../utils/people'
+import { PRESENCE, STATUSES } from '../utils/people'
 import './UserTab.css'
 import { android, firebase } from '../utils/notifications'
 
 function UserTab ({
   alerts, onAlertsChange,
-  person, onAvatarUpload, onProfileChange, soundEnabled, onSoundChange, onBackup, onSignOut, setToast
+  person, onAvatarUpload, onProfileChange, soundEnabled, onSoundChange, onBackup, onSignOut, setToast, stats
 }) {
   const [account, setAccount] = useState(null)
   const [busy, setBusy] = useState(false)
@@ -44,7 +44,8 @@ function UserTab ({
 
   const saveProfile = (change, message) => run(async () => {
     const { data } = await updateProfile(change)
-    onProfileChange(data)
+    onProfileChange({ display_name: data.display_name, status: data.status })
+    setAccount(account => account && { ...account, presence: data.presence })
   }, message)
 
   const savePassword = async event => {
@@ -150,6 +151,24 @@ function UserTab ({
         </section>
 
         <section>
+          {/* Until it is saved, the old choice looks selected and selecting it again does nothing */}
+          <fieldset className='user-tab-status' disabled={!account || busy}>
+            <legend>Who sees when you’re online</legend>
+            {PRESENCE.map(({ id, label }) => (
+              <label key={id}>
+                <input type='radio' name='presence' checked={account?.presence === id}
+                  onChange={() => saveProfile({ presence: id })} />
+                {label}
+              </label>
+            ))}
+          </fieldset>
+          <small>{PRESENCE.find(({ id }) => id === account?.presence)?.hint}</small>
+          {account && account.presence !== 'everyone' && (
+            <small>Writing, reading and calls still show that you are here. Administrators can see when you last signed in.</small>
+          )}
+        </section>
+
+        <section>
           <h3>Security</h3>
           <details>
             <summary><KeyRound size={18} /> Change password</summary>
@@ -189,6 +208,21 @@ function UserTab ({
             <Shield size={18} /> Encryption key backup
           </button>
         </section>
+
+        {stats && (
+          <details>
+            <summary>My activity</summary>
+            <dl className='my-activity'>
+              <dt>Messages sent today</dt><dd>{stats.messages_sent_today}</dd>
+              <dt>People online</dt><dd>{stats.online_users}</dd>
+              <dt>Minutes in calls this week</dt><dd>{stats.total_call_time}</dd>
+              <dt>Unread messages</dt><dd>{stats.unread_messages}</dd>
+              <dt>Mentions</dt><dd>{stats.unread_mentions}</dd>
+              <dt>Missed calls</dt><dd>{stats.missed_calls}</dd>
+              <dt>Active rooms</dt><dd>{stats.active_rooms}</dd>
+            </dl>
+          </details>
+        )}
 
         <section>
           <h3>Help improve Spindley</h3>

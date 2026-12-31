@@ -72,7 +72,7 @@ from pydantic import BaseModel, Field
 from sqlalchemy import select, and_, or_, func, delete, update
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy.orm import selectinload
+from sqlalchemy.orm import aliased, selectinload
 
 from database import init_db, get_session, async_session_maker
 import push
@@ -368,6 +368,44 @@ async def emit_users(ids, event, payload, skip_sid=None):
             await sio.emit(event, payload, to=sid)
 
 
+async def presence_rules(session):
+    """Returns who may see when someone is online, as sees(viewer_id, user)"""
+    person, viewer = aliased(RoomMember), aliased(RoomMember)
+    # Anyone can open a direct chat, so it only counts once the person has written in it
+    wrote = select(Message.id).where(
+        Message.room == Room.name, Message.sender_id == person.user_id, COUNTS_AS_UNREAD).exists()
+    shared = set((await session.execute(
+        select(person.user_id, viewer.user_id).distinct()
+        .join(User, and_(User.id == person.user_id, User.presence == "shared"))
+        .join(viewer, viewer.room_id == person.room_id)
+        .join(Room, Room.id == person.room_id)
+        .where(or_(Room.room_type != "dm", wrote))
+    )).tuples())
+    return lambda viewer_id, user: (
+        viewer_id == user.id or user.presence == "everyone" or (user.id, viewer_id) in shared)
+
+
+def people_for(viewer_id, users, sees):
+    online = {identity["user_id"] for identity in active_users.values()}
+    return [{
+        "id": user.id,
+        "username": user.username,
+        "display_name": user.shown_name,
+        "status": user.status if visible else "available",
+        "is_online": visible and user.id in online,
+        "avatar_url": user.avatar_url,
+        "last_login": (user.last_login or user.created_at).isoformat() if visible else None,
+    } for user in users for visible in [sees(viewer_id, user)]]
+
+
+async def emit_people(session):
+    """Everyone gets their own list, without what others hide from them"""
+    users = (await session.scalars(select(User).order_by(User.id))).all()
+    sees = await presence_rules(session)
+    for viewer_id in {identity["user_id"] for identity in active_users.values()}:
+        await emit_users({viewer_id}, "users_updated", {"users": people_for(viewer_id, users, sees)})
+
+
 async def emit_room(room_name, event, payload, skip_sid=None):
     # Recheck membership at delivery, including for already connected devices.
     async with async_session_maker() as db:
@@ -622,6 +660,7 @@ class AccountAction(KeyChange):
 class ProfileUpdate(BaseModel):
     display_name: str | None = None  # Empty goes back to the username
     status: Literal["available", "away", "dnd", "focus"] | None = None
+    presence: Literal["everyone", "shared", "nobody"] | None = None
 
 
 class TOTPSetupRequest(BaseModel):
@@ -796,6 +835,7 @@ async def read_users_me(current_user: User = Depends(get_current_user)):
         "is_admin": bool(current_user.is_admin),
         "has_key": bool(current_user.public_key),
         "totp_enabled": bool(current_user.totp_enabled),
+        "presence": current_user.presence,
     }
 
 
@@ -819,9 +859,11 @@ async def update_profile(
         current_user.display_name = name if name not in ("", current_user.username) else None
     if data.status:
         current_user.status = data.status
+    if data.presence:
+        current_user.presence = data.presence
     await session.commit()
-    await sio.emit("users_updated", {"users": await get_all_users_status(session=session)})
-    return {"display_name": current_user.shown_name, "status": current_user.status}
+    await emit_people(session)
+    return {"display_name": current_user.shown_name, "status": current_user.status, "presence": current_user.presence}
 
 
 @api.post("/users/me/password")
@@ -1367,6 +1409,7 @@ async def get_rooms(
     user_rooms = result.all()
 
     online_user_ids = set(u["user_id"] for u in active_users.values())
+    sees = await presence_rules(session)
 
     room_data = []
     for room, room_member in user_rooms:
@@ -1397,9 +1440,17 @@ async def get_rooms(
         )
         last_message = last_message_result.scalar_one_or_none()
 
+        # A direct chat that someone only opened is not worth showing
+        started = room.room_type != "dm" or bool(await session.scalar(
+            select(Message.id).where(
+                Message.room == room.name,
+                Message.message_type.is_distinct_from("system.room_keys_rotated"),
+            ).limit(1)))
+
         has_online_members = False
         for member in room.members:
-            if member.user_id != current_user.id and member.user_id in online_user_ids:
+            if (member.user_id != current_user.id and member.user_id in online_user_ids
+                    and sees(current_user.id, member.user)):
                 has_online_members = True
                 break
 
@@ -1428,6 +1479,7 @@ async def get_rooms(
                 "created_by": room.created_by,
                 "display_name": display_name,
                 "room_type": room.room_type,
+                "started": started,
                 "unread_count": unread_count,
                 "call": call_info(room.name),
                 "member_count": len(room.members),
@@ -2114,6 +2166,7 @@ async def get_room_members(
         message_counts_by_user[sender_id][msg_type] = count
 
     online_user_ids = set(u["user_id"] for u in active_users.values())
+    sees = await presence_rules(session)
     return {
         "members": [
             {
@@ -2121,7 +2174,7 @@ async def get_room_members(
                 "username": member.User.username,
                 "public_key": member.User.public_key,
                 "avatar_url": member.User.avatar_url,
-                "is_online": member.User.id in online_user_ids,
+                "is_online": member.User.id in online_user_ids and sees(current_user.id, member.User),
                 "is_owner": member.User.id == room.created_by,
                 "message_counts": message_counts_by_user.get(member.User.id, {}),
                 "joined_at": (
@@ -2346,35 +2399,13 @@ async def create_dm(
     # Add current user as member
     session.add(RoomMember(room_id=new_room.id, user_id=current_user.id))
 
-    # Add target user as member (this will emit the necessary signals)
-    # Add the other user to the room
+    # Not announced: the other person sees the chat once it has a message
     other_member = RoomMember(room_id=new_room.id, user_id=target_user.id)
     session.add(other_member)
     await session.commit()
 
     logger.info(
         f"💬 DM created between {current_user.username} and {target_user.username}"
-    )
-
-    # Emit room key rotation signal for E2EE setup
-    await emit_room(new_room.name,
-        "room_key_rotation_needed",
-        {
-            "room_name": new_room.name,
-            "new_member_id": target_user.id,
-            "new_member_username": target_user.username,
-        },
-    )
-
-    # Emit room membership changed signal
-    await emit_room(new_room.name,
-        "room_membership_changed",
-        {
-            "action": "added",
-            "room_name": new_room.name,
-            "username": target_user.username,
-            "added_by": current_user.username,
-        },
     )
 
     return {
@@ -2558,6 +2589,8 @@ async def get_activity_stats(
     """Get user activity statistics"""
 
     logger.info(f"📊 Getting stats for user: {current_user.username}")
+    # Counting everyone would show that someone hidden is online
+    online_users = sum(person["is_online"] for person in await get_all_users_status(current_user, session))
 
     # Get all rooms user is member of
     user_rooms_result = await session.execute(
@@ -2576,7 +2609,7 @@ async def get_activity_stats(
             "missed_calls": 0,
             "active_rooms": 0,
             "messages_sent_today": 0,
-            "online_users": len(active_users),
+            "online_users": online_users,
             "total_call_time": 0,
         }
 
@@ -2682,7 +2715,7 @@ async def get_activity_stats(
         "missed_calls": missed_calls,
         "active_rooms": active_rooms,
         "messages_sent_today": messages_sent_today,
-        "online_users": len(active_users),
+        "online_users": online_users,
         "total_call_time": 0,  # TODO: Implement call time tracking
     }
 
@@ -2735,22 +2768,8 @@ async def get_all_users_status(
 ):
     """Get all users with their online status"""
 
-    result = await session.execute(select(User))
-    all_users = result.scalars().all()
-
-    online_user_ids = set(u["user_id"] for u in active_users.values())
-    return [
-        {
-            "id": user.id,
-            "username": user.username,
-            "display_name": user.shown_name,
-            "status": user.status,
-            "is_online": user.id in online_user_ids,
-            "avatar_url": user.avatar_url,
-            "last_login": (user.last_login or user.created_at).isoformat(),
-        }
-        for user in all_users
-    ]
+    users = (await session.scalars(select(User).order_by(User.id))).all()
+    return people_for(current_user.id, users, await presence_rules(session))
 
 
 @api.get("/messages")
@@ -3778,10 +3797,7 @@ async def disconnect(sid):
                 user.last_login = datetime.now(timezone.utc)
                 await session.commit()
 
-            # Get all users from database
-            all_users_list = await get_all_users_status(session=session)
-
-        await sio.emit("users_updated", {"users": all_users_list})
+            await emit_people(session)
         logger.info(f"👋 {username} went offline ({len(active_users)} users online)")
     else:
         logger.debug(f"🔌 Client disconnected: {sid} (no user data)")
@@ -3796,13 +3812,8 @@ async def user_connected(sid, data):
             direct_calls[caller].add(sid)
             await ring_device(caller, sid)
 
-    # Get all users from database
-    from database import async_session_maker
-
     async with async_session_maker() as session:
-        all_users_list = await get_all_users_status(session=session)
-
-    await sio.emit("users_updated", {"users": all_users_list})
+        await emit_people(session)
     logger.info(f"✅ {username} came online ({len(active_users)} users online)")
 
 
@@ -4002,7 +4013,8 @@ async def send_message(sid, data):
                     u["user_id"] == member.user_id for u in active_users.values()
                 )
 
-                if is_online:
+                # Arriving at once would show that they are online
+                if is_online and user.presence != "nobody":
                     receipt = MessageReceipt(
                         message_id=msg.id, user_id=member.user_id, status="delivered"
                     )

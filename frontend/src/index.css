@@ -36,7 +36,7 @@ input:focus-visible, textarea:focus-visible, select:focus-visible {
 }
 
 /* Keep toolbar controls aligned without resizing status symbols or illustrations. */
-:is(.chat-header, .input-area, .sidebar-header, .sidebar-tabs, .sidebar-footer,
+:is(.chat-header, .input-area, .sidebar-header, .sidebar-footer,
     .room-sidebar-header, .thread-header, .room-settings-header,
     .room-sidebar-tabs, .room-actions, .key-backup-tabs) button:not(.logo) > svg.lucide {
   width: var(--icon-control);
@@ -52,4 +52,4 @@ input:focus-visible, textarea:focus-visible, select:focus-visible {
   letter-spacing: -.02em;
 }
 :is(.chat-container, .room-dialog) :is(button, input, textarea) { font-family: inherit; }
-:is(.sidebar-tab, .room-sidebar-tab, .key-backup-tabs button) { font-size: var(--font-size-sm); }
+:is(.room-sidebar-tab, .key-backup-tabs button) { font-size: var(--font-size-sm); }

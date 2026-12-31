@@ -5,8 +5,10 @@
   display: flex;
   flex-direction: column;
   flex: 1 1 auto;
+  min-height: 0;
   overflow-y: auto;
 }
+.room-list[hidden] { display: none; }
 
 .new-group-btn {
   display: flex;
@@ -25,21 +27,6 @@
   cursor: pointer;
 }
 .new-group-btn:hover { color: white; border-color: var(--border-accent); }
-
-.room-section-title {
-  position: sticky;
-  top: 0;
-  z-index: 2;
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  margin: 0;
-  padding: 8px;
-  background: var(--bg-sidebar);
-  font-size: 13px;
-  font-weight: 600;
-}
-.rooms section + section { margin-top: 10px; }
 
 .room-item {
   display: flex;

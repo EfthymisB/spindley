@@ -41,6 +41,7 @@ function RoomSettings ({
   roomData,
   background,
   allUsers,
+  onShowPerson,
   setToast,
   onClose,
   onRoomUpdate
@@ -532,14 +533,15 @@ function RoomSettings ({
                   {members.map(member => (
                     <div key={member.id} className='member-item'>
                       <div className='member-item-layout'>
-                        <div className='member-avatar'>
+                        <button className='member-avatar' title={`About ${name(member.username)}`}
+                          aria-label={`About ${name(member.username)}`} onClick={() => onShowPerson(member.id)}>
                           <Avatar
                             avatarUrl={member.avatar_url}
                             username={member.username}
                             size='medium'
                           />
                           <StatusDot person={allUsers.find(user => user.id === member.id) ?? member} />
-                        </div>
+                        </button>
                         <div className='member-name'>
                           {name(member.username)}
                           {roomData.room_type !== 'dm' && member.is_owner && (

@@ -11,14 +11,10 @@
   font-weight: 550; border: none; padding: 13px 18px; border-radius: 12px;
   color: var(--text-primary); background: var(--bg-surface);
 }
-.welcome-page .home-menu { display: none; }
 .welcome-page .find-people { margin: 20px auto; background: #5858d9; color: white; }
 .welcome-page .recent-chat { width: 100%; margin-bottom: 6px; min-height: 52px; }
 .recent-chat span { flex: 1; text-align: left; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .recent-chat svg, .recent-chat b { color: #b9bcff; font-size: 13px; }
 .welcome-page button:hover { filter: brightness(1.16); }
-.my-activity { font-size: 14px; color: var(--text-secondary); }
-.my-activity summary { cursor: pointer; padding: 10px; }
-.my-activity dl { display:grid; grid-template-columns: 1fr auto; gap: 10px; text-align: left; max-width: 290px; margin: 12px auto; }
-.my-activity dd { font-weight: 600; color: var(--text-primary); }
-@media (max-width: 768px) { .welcome-page .home-menu { display: flex; align-self: flex-start; } }
+/* Phones start with the list of chats */
+@media (max-width: 768px) { .welcome-page { display: none; } }

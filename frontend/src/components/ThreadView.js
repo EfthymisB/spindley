@@ -26,6 +26,7 @@ function ThreadView ({
   mediaTypes,
   setToast,
   socket,
+  roomKeyVersion,
   onClose
 }) {
   const name = useName()
@@ -204,6 +205,7 @@ function ThreadView ({
         mediaTypes={mediaTypes}
         setToast={setToast}
         messagesEndRef={messagesEndRef}
+        roomKeyVersion={roomKeyVersion}
         threadId={parentMessage.id}
         members={members}
       />

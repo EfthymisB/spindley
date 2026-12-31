@@ -73,6 +73,45 @@ async def previews(request, token):
         other.shutdown()
 
 
+async def presence(main, request, ta, tb, dm, dm_key):
+    """What alice learns about bob, who is online, by his choice. They only have a direct chat."""
+    async def seen():
+        person = next(u for u in await request("GET", "all-users-status", ta) if u["username"] == "bob")
+        [room] = [r for r in (await request("GET", "rooms", ta))["rooms"] if r["name"] == dm]
+        member = next(m for m in (await request("GET", f"rooms/{dm}/members", ta))["members"] if m["username"] == "bob")
+        stats = await request("GET", "stats/activity", ta)
+        # Every place says the same
+        assert person["is_online"] == room["has_online_members"] == member["is_online"] == (stats["online_users"] == 2)
+        assert person["is_online"] or (person["last_login"], person["status"]) == (None, "available")
+        return person["is_online"]
+
+    async def choose(choice):
+        with patch.object(main.sio, "emit", new_callable=AsyncMock) as emit:
+            await request("PUT", "users/me", tb, json={"presence": choice, "status": "dnd"})
+            lists = {c.kwargs["to"]: {u["username"]: u for u in c.args[1]["users"]}
+                     for c in emit.await_args_list if c.args[0] == "users_updated"}
+        assert set(lists) == {"a", "b"} and lists["b"]["bob"]["is_online"]  # He still sees himself
+        assert lists["a"]["bob"]["is_online"] == await seen()
+        assert "presence" not in lists["a"]["bob"]  # Nor that he hides
+        return await seen()
+
+    async def delivered():
+        with patch.object(main.sio, "emit", new_callable=AsyncMock) as emit:
+            await main.send_message("a", {"room": dm, "content": "opaque", "key_version": dm_key})
+            return "message_delivered" in [c.args[0] for c in emit.await_args_list]
+
+    await request("PUT", "users/me", tb, 422, json={"presence": "friends"})
+    assert await seen() and await delivered()
+    assert not await choose("nobody") and not await delivered()
+    assert (await request("GET", "users/me", tb))["presence"] == "nobody"
+    # Writing to someone does not show whether they are online, until they answer
+    assert not await choose("shared")
+    await main.send_message("b", {"room": dm, "content": "opaque", "key_version": dm_key})
+    assert await seen() and await choose("shared")
+    assert await choose("everyone")
+    await request("PUT", "users/me", tb, json={"status": "available"})
+
+
 async def settings(main, request, register, password, ta, tb):
     """Profile, password, 2FA and feedback of bob. Alice becomes the administrator."""
     main.limiter.enabled = False
@@ -83,7 +122,6 @@ async def settings(main, request, register, password, ta, tb):
         await request("PUT", "users/me", expected=401, json={"display_name": "x"})
         with patch.object(main.sio, "emit", new_callable=AsyncMock) as emit:
             await request("PUT", "users/me", tb, json={"display_name": "  Bobby  B ", "status": "dnd"})
-            assert emit.await_args.args[0] == "users_updated"
             assert ((await bob())["display_name"], (await bob())["status"]) == ("Bobby B", "dnd")
             # Nobody can look like somebody else
             await request("PUT", "users/me", ta, 400, json={"display_name": "BOB"})
@@ -490,10 +528,15 @@ async def exercise():
             await request("PUT", f"messages/{message_id}", ta,
                           json={"new_content":"updated","key_version":key})
             # A sent message reaches the other person's phone with its sender, text and unread count
-            await request("POST", "rooms/dm", ta, json={"target_user_id": 2})
+            # Opening a direct chat has no effect for the other person until something is sent
+            with patch.object(main.sio, "emit", new_callable=AsyncMock) as emitted:
+                await request("POST", "rooms/dm", ta, json={"target_user_id": 2})
+                emitted.assert_not_called()
+            started = lambda rooms: [r["started"] for r in rooms["rooms"] if r["room_type"] == "dm"]
             dm = next(r["name"] for r in (await request("GET", "rooms", ta))["rooms"] if r["room_type"] == "dm")
             await request("POST", f"rooms/{dm}/keys", ta, json={"encrypted_keys": {"1": "test"}})
             dm_key = (await request("GET", f"rooms/{dm}/keys", ta))["key_version"]
+            assert started(await request("GET", "rooms", tb)) == [False]  # The key alone does not count
             with (patch.dict(os.environ, SPINDLEY_FCM_CREDENTIALS="fixture-only"),
                   patch.object(main.push, "_authorize", return_value=("project", "access")),
                   patch.object(main.push, "_send", new_callable=AsyncMock) as sent):
@@ -503,11 +546,13 @@ async def exercise():
                     await asyncio.gather(*main.push._tasks)
                     [data] = [c.args[3]["message"]["data"] for c in sent.await_args_list[unread - 1:]]
                     [target] = [r for r in (await request("GET", "rooms", tb))["rooms"] if r["name"] == dm]
+                    assert target["started"]
                     sealed = base64.b64decode(data["preview"])
                     assert json.loads(AESGCM(base64.b64decode(target["push_key"])).decrypt(
                         sealed[:12], sealed[12:], target["push_route"].encode())) == {
                             "sender": "alice", "room": None, "type": "text", "content": "opaque", "unread": unread}
                 await request("DELETE", "push/device", tb)
+            await presence(main, request, ta, tb, dm, dm_key)
             # Stars are private to one person and go when the message is deleted
             star = f"messages/{message_id}/star"
             async def starred(token):
