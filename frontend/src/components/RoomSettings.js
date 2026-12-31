@@ -226,12 +226,6 @@ function RoomSettings ({
 
     setUpdatingName(true)
     try {
-      console.log(
-        '📥 Updating display name...from',
-        roomData.display_name,
-        'to',
-        trimmedName
-      )
       const response = await updateRoomDisplayName(roomData.name, trimmedName)
 
       onRoomUpdate(roomData.name, { display_name: response.data.display_name })

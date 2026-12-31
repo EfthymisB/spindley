@@ -140,12 +140,9 @@ function Login ({ onLogin }) {
     try {
       // Generate RSA key pair if not already generated
       if (!cryptoService.keyPair || !cryptoService.keyPair.privateKey) {
-        console.log('🔑 Generating RSA key pair for new user...')
-
         try {
           // Generate key pair
           await cryptoService.generateKeyPair()
-          console.log('✅ Key pair generated')
         } catch (err) {
           console.error('❌ Key generation failed:', err)
           throw new Error('Key generation failed: ' + err.message)
@@ -154,7 +151,6 @@ function Login ({ onLogin }) {
         try {
           // Save to IndexedDB (ensureDB() is called internally)
           await cryptoService.savePrivateKey(pendingAuth.user_id)
-          console.log('✅ Private key saved to IndexedDB')
         } catch (err) {
           console.error('❌ IndexedDB save failed:', err)
           throw new Error('Failed to save keys. Is private browsing enabled? ' + err.message)
@@ -164,7 +160,6 @@ function Login ({ onLogin }) {
           // Upload public key to server
           const publicKeyBase64 = await cryptoService.exportPublicKey()
           await updatePublicKey(publicKeyBase64)
-          console.log('✅ Public key uploaded to server')
         } catch (err) {
           console.error('❌ Public key upload failed:', err)
           throw new Error('Failed to upload public key: ' + err.message)
@@ -182,18 +177,14 @@ function Login ({ onLogin }) {
             privateKey,
             masterKey
           )
-        console.log('✅ Private key encrypted with master key')
 
         // Upload to server
         await uploadEncryptedPrivateKey(encryptedPrivateKey)
         setRecoveryPhrase('')
-        console.log('✅ Encrypted private key uploaded to server')
       } catch (err) {
         console.error('❌ Encryption or upload failed:', err)
         throw new Error('Failed to encrypt/upload private key: ' + err.message)
       }
-
-      console.log('✅ Recovery setup completed successfully')
 
       // Show TOTP setup
       setShowTOTPSetup(true)
@@ -235,7 +226,6 @@ function Login ({ onLogin }) {
 
       // Initialize IndexedDB first
       if (!cryptoService.db) {
-        console.log('📦 Initializing IndexedDB...')
         await cryptoService.initDB()
       }
 

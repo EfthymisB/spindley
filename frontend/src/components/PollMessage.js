@@ -36,7 +36,6 @@ function PollMessage ({ poll, userId, socket, currentRoom, allUsers }) {
     if (!socket) return
 
     const handlePollVote = data => {
-      console.log('📊 Received poll_vote_update:', data)
       if (data.pollId === poll.id) {
         setVotes(data.votes)
       }
@@ -56,10 +55,8 @@ function PollMessage ({ poll, userId, socket, currentRoom, allUsers }) {
     if (poll.allowMultipleAnswers) {
       // Toggle selection for multiple answers
       if (selectedOptions.includes(optionIndex)) {
-        console.log('Deselecting option', optionIndex)
         newSelection = selectedOptions.filter(i => i !== optionIndex)
       } else {
-        console.log('Selecting option', optionIndex)
         newSelection = [...selectedOptions, optionIndex]
       }
     } else {
@@ -70,12 +67,6 @@ function PollMessage ({ poll, userId, socket, currentRoom, allUsers }) {
     setSelectedOptions(newSelection)
 
     // Send vote to server
-    console.log('📊 Sending poll_vote:', {
-      room: currentRoom,
-      pollId: poll.id,
-      optionIndices: newSelection,
-      userId: userId
-    })
     socket.emit('poll_vote', {
       room: currentRoom,
       pollId: poll.id,

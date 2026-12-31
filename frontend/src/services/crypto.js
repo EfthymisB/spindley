@@ -449,7 +449,6 @@ class CryptoService {
           )
 
           const decoder = new TextDecoder()
-          console.log(`✅ Decrypted with old key (${i} rotations ago)`)
           decryptedText = decoder.decode(decrypted)
           break
         } catch (err) {
@@ -477,7 +476,8 @@ class CryptoService {
     }
     // assume all messages are from the same room
     const groupKey = this.groupKeys[messages[0].room.name]
-    if (!groupKey) {
+    // A new room has no key yet, only messages of the system
+    if (!groupKey && messages.some(message => ['text', 'poll'].includes(message.message_type))) {
       console.error('Group key not found for room:', messages[0].room.name)
       return messages.map(message => {
         if (message.message_type !== 'text') return message
@@ -728,7 +728,6 @@ class CryptoService {
         this.groupKeyHistory[roomName] = []
       }
       this.groupKeyHistory[roomName].push(this.groupKeys[roomName])
-      console.log(`🔄 Saved old key to history for ${roomName}`)
     }
 
     // Set new key as current
@@ -1002,7 +1001,6 @@ class CryptoService {
 
   // Clear decrypted message cache (useful on logout or when switching accounts)
   clearMessageCache () {
-    console.log('♻️ Clearing message cache')
     this.messageCache.clear()
   }
 }

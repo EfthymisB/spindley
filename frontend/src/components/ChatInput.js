@@ -146,7 +146,6 @@ const ChatInput = React.memo(
 
             if (file && mediaUploadRef.current) {
               setShowInputActions(true)
-              console.debug('📋 Image pasted')
               mediaUploadRef.current.showPreview(file)
             }
           }
@@ -274,12 +273,10 @@ const ChatInput = React.memo(
         const keyVersion = await roomKeyVersion()
 
         // Generate thumbnail before encryption
-        console.debug('📸 Generating thumbnail...')
         const [thumbnailBlob, file_metadata] =
           await generateThumbnailAndGetMetadata(file, mediaTypes, 300, 1)
 
         // Encrypt media file before upload
-        console.debug('🔐 Encrypting media file...')
         const encryptedBlob = await cryptoService.encryptBlob(file, currentRoom)
 
         // Create a new File object with encrypted content
@@ -290,7 +287,6 @@ const ChatInput = React.memo(
         // Encrypt thumbnail if we have one
         let encryptedThumbnail = null
         if (thumbnailBlob) {
-          console.debug('🔐 Encrypting thumbnail...')
           const encryptedThumbnailBlob = await cryptoService.encryptBlob(
             thumbnailBlob,
             currentRoom
@@ -338,7 +334,6 @@ const ChatInput = React.memo(
             ...file_metadata
           })
         }
-        console.debug('✅ Media file and thumbnail encrypted and sent')
       } catch (err) {
         console.error('Failed to send media:', err)
         setToast({
@@ -365,7 +360,6 @@ const ChatInput = React.memo(
       try {
         const keyVersion = await roomKeyVersion()
         // Encrypt voice memo before upload
-        console.debug('🔐 Encrypting voice memo...')
         const encryptedBlob = await cryptoService.encryptBlob(
           audioBlob,
           currentRoom
@@ -385,7 +379,6 @@ const ChatInput = React.memo(
             thread_id: threadId // Support threads
           })
         }
-        console.debug('✅ Voice memo encrypted and sent')
         return true
       } catch (err) {
         console.error('Failed to send voice memo:', err)
@@ -509,8 +502,6 @@ const ChatInput = React.memo(
           currentRoom
         )
 
-        console.debug('✅ Message encrypted for current room')
-
         const { mentionedUserIds } = parseMentions(
           plaintextMessage,
           roomUsers,
@@ -600,8 +591,6 @@ const ChatInput = React.memo(
             allow_multiple: pollData.allowMultipleAnswers
           }
         })
-
-        console.debug('✅ Poll created and sent')
       } catch (err) {
         console.error('Failed to create poll:', err)
         setToast({

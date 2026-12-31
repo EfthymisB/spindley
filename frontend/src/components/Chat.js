@@ -94,7 +94,6 @@ const ROOM_FILTERS = {
 const withStart = call => call && { ...call, since: Date.now() - call.seconds * 1000 }
 
 function Chat ({ username, userId, onLogout }) {
-  console.debug('🔴 Chat component rendered')
   const [messages, setMessages] = useState([])
   const [allUsers, setAllUsers] = useState([])
   const [userInfo, setUserInfo] = useState({
@@ -162,7 +161,6 @@ function Chat ({ username, userId, onLogout }) {
   const leftEdgeThreshold = 250
 
   const memoizedAllUsers = useMemo(() => {
-    console.debug('🔄 Memoizing allUsers')
     return allUsers
   }, [allUsers])
 
@@ -197,8 +195,6 @@ function Chat ({ username, userId, onLogout }) {
     let cancelled = false
     const initE2EE = async () => {
       try {
-        console.debug('🔐 Initializing E2EE...')
-
         // Initialize IndexedDB
         await cryptoService.initDB()
 
@@ -233,8 +229,6 @@ function Chat ({ username, userId, onLogout }) {
   const loadRoomKeys = useCallback(async (sending = false) => {
     if (!currentRoom || !e2eeReady) return
 
-    console.debug('  🔑 Loading keys for room:', currentRoom)
-
     try {
       let response = await getRoomKeys(currentRoom)
 
@@ -246,7 +240,6 @@ function Chat ({ username, userId, onLogout }) {
         response.data.member_public_keys &&
         Object.keys(response.data.member_public_keys).length > 1
       ) {
-        console.debug('  ⏳ Keys not ready yet, retrying...')
         setShowE2EESetup(true)
 
         const maxAttempts = 3
@@ -274,8 +267,6 @@ function Chat ({ username, userId, onLogout }) {
         return
       }
       if (response.data.needs_setup) {
-        console.debug('  🔑 Setting up room encryption...')
-
         // Generate shared AES key (for BOTH DMs and groups)
         const groupKey = await cryptoService.generateGroupKey()
 
@@ -285,24 +276,16 @@ function Chat ({ username, userId, onLogout }) {
         )) {
           if (data.public_key) {
             memberPublicKeys[id] = data.public_key
-            console.debug(`    ✓ Got public key for ${data.username}`)
           } else {
             console.warn(`    ✗ No public key for user ${id}`)
           }
         }
-
-        console.debug(
-          '    Encrypting shared key for',
-          Object.keys(memberPublicKeys).length,
-          'members'
-        )
 
         const encryptedKeys = await cryptoService.encryptGroupKeyForMembers(
           groupKey,
           memberPublicKeys
         )
 
-        console.debug('    Uploading encrypted keys to server...')
         await updateRoomKeys(currentRoom, encryptedKeys)
         response = await getRoomKeys(currentRoom)
       }
@@ -319,7 +302,6 @@ function Chat ({ username, userId, onLogout }) {
       cryptoService.roomVersions.set(currentRoom, key_version)
     } catch (error) {
       console.error('  ❌ Failed to load room keys:', error)
-      console.error('    Error details:', error.message)
       throw error
     }
   }, [currentRoom, e2eeReady, userId])
@@ -441,8 +423,6 @@ function Chat ({ username, userId, onLogout }) {
     if (!socket) return
 
     const handleRoomAvatarUpdated = data => {
-      console.debug('Room avatar updated')
-
       // Refresh room list to show new avatar
       if (roomListRef.current) {
         roomListRef.current.refreshRooms()
@@ -460,8 +440,6 @@ function Chat ({ username, userId, onLogout }) {
     if (!socket) return
 
     const handleRoomDisplayNameUpdated = data => {
-      console.debug('Room display name updated')
-
       // Update local rooms state
       setRooms(prev =>
         prev.map(r =>
@@ -490,8 +468,6 @@ function Chat ({ username, userId, onLogout }) {
     if (!socket) return
 
     const handleRoomMembershipChanged = data => {
-      console.debug('👥 Room membership changed')
-
       // Check if this affects the current user
       const currentUsername = username // Your username
 
@@ -561,7 +537,6 @@ function Chat ({ username, userId, onLogout }) {
         const mediaTypes = await getMediaTypes()
         setMediaTypes(mediaTypes.data.env)
 
-        console.debug('📥 Loading current user info...')
         const userResponse = await getCurrentUser()
         setUserInfo(prev => ({
           ...prev,
@@ -569,21 +544,16 @@ function Chat ({ username, userId, onLogout }) {
           userId: userResponse.data.id,
           avatarUrl: userResponse.data.avatar_url
         }))
-        console.debug('✅ User info loaded')
 
         // Load all users inline
         if (isLoadingUsersRef.current) {
-          console.debug('⏸️ Already loading users, skipping...')
           return
         }
 
         try {
           isLoadingUsersRef.current = true
-          console.debug('📥 Loading all users...')
           const response = await getAllUsersStatus()
           setAllUsers(response.data)
-
-          console.debug('✅ Users loaded:', response.data.length)
         } catch (err) {
           console.error('Failed to load users:', err)
           setToast({
@@ -609,8 +579,6 @@ function Chat ({ username, userId, onLogout }) {
 
   // Socket connection - separate useEffect
   useEffect(() => {
-    console.debug('🔌 Setting up socket connection...')
-
     const socketUrl = getSocketUrl()
 
     const newSocket = io(socketUrl, {
@@ -623,7 +591,6 @@ function Chat ({ username, userId, onLogout }) {
     })
 
     newSocket.on('connect', () => {
-      console.debug('✅ Connected to server')
       newSocket.emit('user_connected', {})
     })
 
@@ -631,11 +598,9 @@ function Chat ({ username, userId, onLogout }) {
     newSocket.on('soft_ban', softBan => setUserInfo(prev => ({ ...prev, softBan })))
 
     newSocket.on('users_updated', data => {
-      console.debug('👥 Users updated event')
       setAllUsers(prev => {
         // Only update if data actually changed
         if (JSON.stringify(prev) === JSON.stringify(data.users)) {
-          console.debug('⏭️ Users unchanged, skipping update')
           return prev // Don't trigger re-render
         }
         return data.users
@@ -646,8 +611,6 @@ function Chat ({ username, userId, onLogout }) {
     })
 
     newSocket.on('avatar_updated', data => {
-      console.debug('📸 Avatar updated')
-
       setAllUsers(prev => {
         const hasChanged = prev.some(
           user =>
@@ -655,7 +618,6 @@ function Chat ({ username, userId, onLogout }) {
         )
 
         if (!hasChanged) {
-          console.debug('⏭️ Avatar already updated, skipping')
           return prev
         }
 
@@ -719,14 +681,12 @@ function Chat ({ username, userId, onLogout }) {
 
     newSocket.on('disconnect', reason => {
       if (reason === 'io server disconnect') onLogout()
-      console.debug('🔌 Disconnected:', reason)
       cryptoService.clearMessageCache()
     })
 
     setSocket(newSocket)
 
     return () => {
-      console.debug('🧹 Cleaning up socket connection')
       cryptoService.clearMessageCache()
       newSocket.off('connect')
       newSocket.off('soft_ban')
@@ -751,11 +711,9 @@ function Chat ({ username, userId, onLogout }) {
 
     const handleNewMessage = async data => {
       if (!data.room.member_user_ids.includes(userId)) {
-        console.debug('⏭️ Ignoring message for room we are not a member of')
         return
       }
 
-      console.debug('📨 New message')
       // No message sound for hanging up
       const silent = data.sender_id === userId || data.message_type === 'system.call_ended'
       if (inBackground() && alerts && !firebase) {
@@ -897,7 +855,6 @@ function Chat ({ username, userId, onLogout }) {
     if (!socket) return
 
     const handleReactionAdded = data => {
-      console.debug('➕ Reaction added')
       setMessages(prev => {
         return prev.map(msg => {
           if (msg.id === data.message_id) {
@@ -919,7 +876,6 @@ function Chat ({ username, userId, onLogout }) {
     }
 
     const handleReactionRemoved = data => {
-      console.debug('➖ Reaction removed')
       setMessages(prev => {
         return prev.map(msg => {
           if (msg.id === data.message_id) {
@@ -975,15 +931,12 @@ function Chat ({ username, userId, onLogout }) {
     //   })
     // }
 
-    console.log('Setting up reaction and poll listeners')
-
     socket.on('reaction_added', handleReactionAdded)
     socket.on('reaction_removed', handleReactionRemoved)
     socket.on('message_starred', handleStarred)
     // socket.on('poll_vote_update', handlePollVoteUpdate)
 
     return () => {
-      console.log('Removing reaction and poll listeners')
       socket.off('reaction_added', handleReactionAdded)
       socket.off('reaction_removed', handleReactionRemoved)
       socket.off('message_starred', handleStarred)
@@ -1009,11 +962,6 @@ function Chat ({ username, userId, onLogout }) {
       // Mark as read after a short delay
       const timer = setTimeout(() => {
         if (inBackground()) return
-        console.debug(
-          '📖 Marking',
-          unreadMessages.length,
-          'messages as read (viewing room)'
-        )
 
         // Add to in-progress set
         unreadMessages.forEach(id => markingInProgressRef.current.add(id))
@@ -1039,27 +987,19 @@ function Chat ({ username, userId, onLogout }) {
     if (!socket) return
 
     const handleMessagesRead = data => {
-      console.debug('📖 Received messages_read event:', data.message_ids.length)
-
       // Update messages where current user is the SENDER
       setMessages(prev => {
         const messageIdsSet = new Set(data.message_ids)
-        let validMessageIds = []
         let hasChanges = false
 
         const updated = prev.map(msg => {
           // Only update if message needs updating
           if (messageIdsSet.has(msg.id) && msg.status !== 'read') {
-            validMessageIds.push(msg.id)
             hasChanges = true
             return { ...msg, status: 'read' }
           }
           return msg
         })
-
-        if (hasChanges) {
-          console.debug(`📖 Marked ${validMessageIds.length} messages as read`)
-        }
 
         // Only return new array if something actually changed
         return hasChanges ? updated : prev
@@ -1081,8 +1021,6 @@ function Chat ({ username, userId, onLogout }) {
     if (!socket) return
 
     const handleMessageDelivered = data => {
-      console.debug('Message delivered')
-
       // Update message status to 'delivered'
       setMessages(prev =>
         prev.map(msg => {
@@ -1110,8 +1048,6 @@ function Chat ({ username, userId, onLogout }) {
         ...prev,
         avatarUrl: response.data.avatar_url
       }))
-
-      console.debug('✅ Avatar uploaded')
     } catch (err) {
       console.error('Failed to upload avatar:', err)
       throw err
@@ -1238,7 +1174,6 @@ function Chat ({ username, userId, onLogout }) {
     const handleMessageEdited = async data => {
       // Update message in state if it's in current room
       if (data.room.name === currentRoom) {
-        console.debug('📝 Message edited')
         let decrypted_message = await cryptoService.decryptGroupMessage(data, {
           ignoreCache: true
         })
@@ -1286,8 +1221,6 @@ function Chat ({ username, userId, onLogout }) {
     if (!socket) return
 
     const handleMessageDeleted = data => {
-      console.debug('Message deleted')
-
       // Update message in state if it's in current room
       if (data.room.name === currentRoom) {
         setMessages(prev =>
@@ -1329,8 +1262,6 @@ function Chat ({ username, userId, onLogout }) {
     if (!socket) return
 
     const handleThreadCreated = data => {
-      console.debug('Thread created')
-
       // Update message in state to mark as thread parent
       if (data.room === currentRoom) {
         setMessages(prev =>
@@ -1607,12 +1538,6 @@ function Chat ({ username, userId, onLogout }) {
           .filter(id => !id.toString().startsWith('temp-'))
 
         if (unreadMessages.length > 0) {
-          console.debug(
-            '📖 Marking',
-            unreadMessages.length,
-            'messages as read (after scroll)'
-          )
-
           unreadMessages.forEach(id => markingInProgressRef.current.add(id))
           markMessagesAsRead(unreadMessages).catch(err =>
             console.error('Failed to mark as read:', err)
