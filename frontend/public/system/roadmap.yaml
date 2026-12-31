@@ -1,6 +1,10 @@
 roadmap:
   - date: "Dec 31 2026"
     items:
+      - feature: "**Copy a message** from its menu."
+        completed: true
+        time: "15:30"
+        issue: 101
       - feature: "**See who reacted to a message:** point at an emoji under it, or open the message menu on a phone. Select the emoji to react with it too, or to take yours back."
         completed: true
         time: "12:10"

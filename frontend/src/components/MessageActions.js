@@ -10,6 +10,7 @@ import { flushSync } from 'react-dom'
 
 import {
   Clock,
+  Copy,
   SmilePlus,
   MoreVertical,
   Pencil,
@@ -172,6 +173,16 @@ const MessageActions = forwardRef(
       }
     }
 
+    const handleCopy = async () => {
+      try {
+        await navigator.clipboard.writeText(message.content)
+        setToast({ message: 'Message copied', type: 'success' })
+      } catch (err) {
+        console.error('Failed to copy message:', err)
+        setToast({ message: 'Could not copy the message', type: 'error' })
+      }
+    }
+
     // Expose closeMenus method to parent via ref
     useImperativeHandle(ref, () => ({
       react: handleReactToMessage,
@@ -236,6 +247,11 @@ const MessageActions = forwardRef(
         {onReply && (
           <button onClick={() => choose(() => onReply(message))}>
             <Reply size={14} /> Reply
+          </button>
+        )}
+        {message.message_type === 'text' && (
+          <button onClick={() => choose(handleCopy)}>
+            <Copy size={14} /> Copy
           </button>
         )}
         {!message.is_thread_parent && !message.thread_id && onStartThread && (

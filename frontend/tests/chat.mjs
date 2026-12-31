@@ -441,6 +441,14 @@ try {
   assert.ok(await boxHeight() <= 152 && await boxHeight() > tall)
   await field.fill('')
   console.log('Line breaks kept and message box grown')
+  // The text is copied as it was written
+  await bob.context().grantPermissions(['clipboard-read', 'clipboard-write'])
+  await rows(bob).filter({ hasText: 'fourth' }).hover()
+  await rows(bob).filter({ hasText: 'fourth' }).getByTitle('Message actions').click()
+  await bob.getByRole('button', { name: 'Copy', exact: true }).click()
+  await bob.getByText('Message copied').waitFor()
+  assert.equal((await bob.evaluate(() => navigator.clipboard.readText())).replaceAll('\r', ''), 'first\nsecond\n\nfourth')
+  console.log('Message copied')
   // A link gets a preview with the page's title and picture.
   await field.fill(`Look at ${process.env.PREVIEW_PAGE}/.`)
   await field.press('Enter')
