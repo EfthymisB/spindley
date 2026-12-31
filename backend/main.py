@@ -3077,7 +3077,7 @@ async def get_message_receipts(
 
 # ==================== MESSAGE REACTIONS ====================
 
-ALLOWED_REACTIONS = ["thumbs_up", "love", "laugh", "cry", "thumbs_down", "curious"]
+ALLOWED_REACTIONS = ["thumbs_up", "love", "laugh", "wow", "cry", "thumbs_down", "curious"]
 
 
 @api.post("/messages/{message_id}/reactions/{reaction_type}")

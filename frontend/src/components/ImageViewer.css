@@ -4,6 +4,8 @@
   position: fixed;
   inset: 0;
   z-index: var(--z-toast);
+  display: flex;
+  flex-direction: column;
   background: rgba(0, 0, 0, 0.92);
   color: white;
   outline: none;
@@ -11,7 +13,8 @@
 
 .image-viewer-track {
   display: flex;
-  height: 100%;
+  flex: 1;
+  min-height: 0;
   overflow-x: auto;
   overflow-y: hidden;
   scroll-snap-type: x mandatory;
@@ -22,17 +25,18 @@
 .image-viewer-slide {
   flex: 0 0 100%;
   display: grid;
+  grid-template: minmax(0, 1fr) / minmax(0, 1fr);
   place-items: center;
   box-sizing: border-box;
   height: 100%;
-  padding: 64px 72px;
+  padding: calc(64px + env(safe-area-inset-top)) 72px 0;
   scroll-snap-align: center;
   scroll-snap-stop: always;
 }
 
 .image-viewer-slide img {
   max-width: 100%;
-  max-height: calc(100dvh - 128px);
+  max-height: 100%;
   border-radius: var(--radius-md);
 }
 
@@ -79,15 +83,42 @@
   right: var(--spacing-md);
 }
 
+/* Below the images, never over them. As high for an image without a name, so that the next one does not jump */
 .image-viewer-info {
-  position: absolute;
-  bottom: calc(var(--spacing-sm) + env(safe-area-inset-bottom));
-  left: 50%;
-  transform: translateX(-50%);
-  max-width: calc(100% - 2 * var(--spacing-md));
-  text-align: center;
-  font-size: var(--font-size-sm);
-  overflow-wrap: anywhere;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  box-sizing: border-box;
+  min-height: calc(92px + env(safe-area-inset-bottom));
+  padding: 12px var(--spacing-md) calc(12px + env(safe-area-inset-bottom));
+  color: #c3c7d9;
+  font-size: 12px;
+  line-height: 16px;
+}
+
+.image-viewer-info > div {
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.image-viewer-info strong {
+  margin-right: 8px;
+  color: white;
+  font-size: 13px;
+}
+
+.image-viewer-facts {
+  display: flex;
+  gap: 6px;
+}
+
+.image-viewer-facts span {
+  padding: 1px 8px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.12);
 }
 
 /* Phones swipe instead */
@@ -97,6 +128,6 @@
   }
 
   .image-viewer-slide {
-    padding: 64px 0;
+    padding-inline: 0;
   }
 }

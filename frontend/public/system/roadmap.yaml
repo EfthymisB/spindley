@@ -1,6 +1,10 @@
 roadmap:
   - date: "Dec 31 2026"
     items:
+      - feature: "**Wow** 😮 is a new reaction to messages."
+        completed: true
+        time: "16:25"
+        issue: 109
       - feature: "**Android app:** notifications show the photo of the sender, and buttons to **reply, mark as read or mute** without opening the app."
         completed: true
         time: "16:00"
@@ -68,6 +72,14 @@ roadmap:
         completed: true
         time: "02:10"
     bugfixes:
+      - bug: "**The menus of a message** are no longer cut off next to wide messages or in threads."
+        fixed: true
+        time: "16:30"
+        issue: 109
+      - bug: "**Image details** are easier to read, and no longer cover the image on phones."
+        fixed: true
+        time: "16:25"
+        issue: 110
       - bug: "**App Roadmap and Privacy** no longer hide behind a minimized call on phones."
         fixed: true
         time: "15:25"

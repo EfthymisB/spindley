@@ -8,6 +8,7 @@ const reactions = {
   thumbs_down: '👎',
   love: '❤️',
   laugh: '😂',
+  wow: '😮',
   cry: '😢',
   curious: '🤔'
 }
