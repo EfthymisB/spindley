@@ -8,6 +8,7 @@ import java.nio.charset.StandardCharsets;
 import java.security.GeneralSecurityException;
 import java.security.Key;
 import java.security.KeyStore;
+import java.security.SecureRandom;
 import java.util.Arrays;
 import java.util.Base64;
 import javax.crypto.Cipher;
@@ -35,6 +36,23 @@ final class Previews {
         return new String(open(new SecretKeySpec(Base64.getDecoder().decode(key), "AES"), sealed, context), StandardCharsets.UTF_8);
     }
 
+    /** The nonce in front, then the text. */
+    private static String seal(Cipher cipher, String text) throws GeneralSecurityException {
+        byte[] sealed = cipher.doFinal(text.getBytes(StandardCharsets.UTF_8));
+        byte[] bytes = Arrays.copyOf(cipher.getIV(), 12 + sealed.length);
+        System.arraycopy(sealed, 0, bytes, 12, sealed.length);
+        return Base64.getEncoder().encodeToString(bytes);
+    }
+
+    /** Encrypts a message as encryptForGroup in crypto.js does. */
+    static String sealText(String key, String text) throws GeneralSecurityException {
+        byte[] nonce = new byte[12];
+        new SecureRandom().nextBytes(nonce);
+        Cipher cipher = Cipher.getInstance("AES/GCM/NoPadding");
+        cipher.init(Cipher.ENCRYPT_MODE, new SecretKeySpec(Base64.getDecoder().decode(key), "AES"), new GCMParameterSpec(128, nonce));
+        return seal(cipher, text);
+    }
+
     private static SharedPreferences file(Context context) {
         return context.getSharedPreferences(ALIAS, Context.MODE_PRIVATE);
     }
@@ -56,10 +74,7 @@ final class Previews {
     static void save(Context context, JSONObject rooms) throws Exception {
         Cipher cipher = Cipher.getInstance("AES/GCM/NoPadding");
         cipher.init(Cipher.ENCRYPT_MODE, deviceKey());
-        byte[] sealed = cipher.doFinal(rooms.toString().getBytes(StandardCharsets.UTF_8));
-        byte[] bytes = Arrays.copyOf(cipher.getIV(), 12 + sealed.length);
-        System.arraycopy(sealed, 0, bytes, 12, sealed.length);
-        file(context).edit().putString("rooms", Base64.getEncoder().encodeToString(bytes)).apply();
+        file(context).edit().putString("rooms", seal(cipher, rooms.toString())).apply();
     }
 
     static JSONObject load(Context context) throws Exception {

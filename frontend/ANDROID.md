@@ -152,6 +152,13 @@ room keys that the app stores under a key in Android's Keystore. It shows
 stored keys go at sign-out and when alerts are switched off. An APK from before
 previews keeps getting alerts with a generic title and body.
 
+The preview also names the sender's photo, which the app then downloads from
+your server. **Reply**, **Mark as read** and **Mute** send to your server with
+the session the app is signed in with, so they need Tailscale. A reply is
+encrypted on the phone. The notification only offers **Reply** when it could
+open the text of the message, because that proves the phone has the current key
+of the room. From the lock screen Android 12 and newer ask to unlock first.
+
 The launcher decides how it shows unread messages on the app icon. Some show
 the number, others only a dot. The alert expires after five
 minutes if undelivered. Session revocation removes registration through

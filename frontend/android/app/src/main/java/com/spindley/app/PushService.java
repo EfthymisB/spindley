@@ -1,6 +1,5 @@
 package com.spindley.app;
 
-import android.app.Notification;
 import android.app.NotificationManager;
 import android.app.PendingIntent;
 import android.content.Context;
@@ -8,6 +7,7 @@ import android.content.Intent;
 import android.util.Log;
 import androidx.annotation.NonNull;
 import androidx.core.app.NotificationCompat;
+import androidx.core.app.Person;
 import com.capacitorjs.plugins.pushnotifications.MessagingService;
 import com.google.firebase.messaging.RemoteMessage;
 import java.util.Map;
@@ -31,14 +31,28 @@ public class PushService extends MessagingService {
         String title = "Spindley";
         String text = "New message";
         int unread = 0;
+        Person.Builder sender = new Person.Builder();
+        boolean named = false;
+        JSONObject actions = null;
+        boolean canReply = false;
+        NotificationCompat.MessagingStyle style = new NotificationCompat.MessagingStyle(new Person.Builder().setName("You").build());
         // Every step that fails, such as a room key that changed since the app was open, leaves the general text
         try {
             JSONObject room = Previews.load(context).getJSONObject(route);
             JSONObject preview = new JSONObject(Previews.openText(room.getString("seal"), data.get("preview"), route));
             title = preview.getString("sender") + (preview.isNull("room") ? "" : " · " + preview.getString("room"));
+            sender.setName(preview.getString("sender"));
+            named = true;
+            if (!preview.isNull("avatar")) sender.setIcon(Photos.load(context, preview.getString("avatar")));
+            if (!preview.isNull("room")) style.setConversationTitle(preview.getString("room")).setGroupConversation(true);
+            // Not from a server before these buttons, nor before the app has stored the name of the room
+            if (preview.has("id") && room.has("name")) actions = preview;
             unread = preview.getInt("unread");
             text = preview.optString("text", describe(preview.optString("type")));
-            if (!preview.isNull("content")) text = Previews.openText(room.getString("key"), preview.getString("content"), null);
+            if (!preview.isNull("content")) {
+                text = Previews.openText(room.getString("key"), preview.getString("content"), null);
+                canReply = true;
+            }
         } catch (Exception error) {
             Log.w("Spindley", "Preview not available: " + error.getClass().getSimpleName());
         }
@@ -47,19 +61,20 @@ public class PushService extends MessagingService {
             .putExtra("google.message_id", route) // How the push plugin recognises a tapped notification
             .putExtra("route", route);
         NotificationCompat.Builder general = builder(context, data).setContentTitle("Spindley").setContentText("New message");
-        Notification notification = builder(context, data)
+        // Android draws the photo or the first letter of the sender
+        NotificationCompat.Builder builder = builder(context, data)
             .setContentTitle(title)
             .setContentText(text)
-            .setStyle(new NotificationCompat.BigTextStyle().bigText(text))
+            .setStyle(named ? style.addMessage(text, System.currentTimeMillis(), sender.build()) : new NotificationCompat.BigTextStyle().bigText(text))
             .setNumber(unread)
             .setAutoCancel(true)
             .setCategory(NotificationCompat.CATEGORY_MESSAGE)
             .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
             .setPublicVersion(general.build())
             .setContentIntent(PendingIntent.getActivity(context, route.hashCode(), open,
-                PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE))
-            .build();
-        context.getSystemService(NotificationManager.class).notify(route, 0, notification);
+                PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE));
+        if (actions != null) NotificationActions.add(context, builder, route, actions, canReply);
+        context.getSystemService(NotificationManager.class).notify(route, 0, builder.build());
     }
 
     private static NotificationCompat.Builder builder(Context context, Map<String, String> data) {

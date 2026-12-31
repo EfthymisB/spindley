@@ -13,6 +13,7 @@ export async function syncPreviews (rooms, currentRoom, exportKey) {
   await previews.sync({
     rooms: await Promise.all(rooms.filter(room => room.push_key).map(async room => ({
       route: room.push_route,
+      name: room.name,
       seal: room.push_key,
       key: await exportKey(room.name),
       unread: room.name === currentRoom ? 0 : room.unread_count

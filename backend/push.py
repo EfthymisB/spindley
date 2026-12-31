@@ -171,12 +171,15 @@ def _start(sessions, find):
         task.add_done_callback(_tasks.discard)
 
 
-def dispatch(sessions, room, msg, sender):
+def dispatch(sessions, room, msg, sender, key_version=None):
     message = {
-        "sender": sender,
+        "sender": sender.shown_name,
+        "avatar": sender.avatar_url,
         "room": None if room.room_type == "dm" else room.display_name or room.name,
         "type": msg.message_type,
         "content": msg.content if msg.message_type == "text" else None,  # Still end-to-end encrypted
+        # For the buttons of the notification
+        "id": msg.id, "thread": msg.thread_id, "key_version": key_version,
     }
     if msg.message_type.startswith("system."):
         message["text"] = msg.content
