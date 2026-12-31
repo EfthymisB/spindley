@@ -55,12 +55,12 @@ jobs:
           distribution: temurin
           java-version: 21
           cache: gradle
-      # Only checks that the app builds. The APK is not kept: it has no server address or Firebase settings.
-      - name: Build the Android app
+      # Checks that the app builds and passes its unit tests. The APK is not kept: it has no server address or Firebase settings.
+      - name: Build and test the Android app
         working-directory: frontend
         run: |
           npm ci
           cp capacitor.config.example.json capacitor.config.json
           npm run android:sync
           cd android
-          ./gradlew assembleDebug
+          ./gradlew testDebugUnitTest assembleDebug

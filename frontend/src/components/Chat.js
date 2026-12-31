@@ -12,7 +12,7 @@ import io from 'socket.io-client'
 import { Capacitor } from '@capacitor/core'
 import { App as NativeApp } from '@capacitor/app'
 import { LocalNotifications } from '@capacitor/local-notifications'
-import { android, enableAlerts, firebase, notifyMessage, preference } from '../utils/notifications'
+import { android, clearPreviews, enableAlerts, firebase, notifyMessage, preference, syncPreviews } from '../utils/notifications'
 import { PushNotifications } from '@capacitor/push-notifications'
 import api from '../services/api'
 import { alertAudio } from '../utils/alertAudio'
@@ -1681,7 +1681,7 @@ function Chat ({ username, userId, onLogout }) {
       PushNotifications.addListener('registration', async ({ value }) => {
         if (!active) return
         try {
-          const { data } = await api.put('/push/device', { token: value, sound: soundEnabled })
+          const { data } = await api.put('/push/device', { token: value, sound: soundEnabled, previews: true })
           if (!data?.registered) failed()
         } catch { failed() }
       })
@@ -1699,6 +1699,13 @@ function Chat ({ username, userId, onLogout }) {
       listeners.forEach(listener => listener.then(handle => handle.remove()))
     }
   }, [alerts, soundEnabled, userId])
+
+  // Not in the background, where the open room can have unread messages too. Coming back loads the rooms again
+  useEffect(() => {
+    if (!firebase || !alerts || !e2eeReady || !rooms.length || inBackground()) return
+    syncPreviews(rooms, currentRoom, name => cryptoService.exportGroupKey(name))
+      .catch(error => console.warn('Could not update message previews:', error.message))
+  }, [rooms, currentRoom, alerts, e2eeReady])
 
   useEffect(() => {
     if (!notificationRoom) return
@@ -2021,6 +2028,7 @@ function Chat ({ username, userId, onLogout }) {
                   if (firebase) {
                     await api.delete('/push/device')
                     await PushNotifications.unregister()
+                    await clearPreviews()
                   }
                   await LocalNotifications.removeAllDeliveredNotifications()
                 }

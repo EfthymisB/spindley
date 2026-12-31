@@ -145,7 +145,7 @@ function UserTab ({
               <input type='checkbox' checked={alerts} onChange={event => onAlertsChange(event.target.checked)} />
               <Bell size={18} /> Background message notifications
             </label>
-            <small>{firebase ? 'Generic alerts via Firebase, without message text or names.' : 'Alerts require a live connection in this build.'} Muted rooms, Focus and Do Not Disturb stay quiet.</small>
+            <small>{firebase ? 'Google delivers the alerts, but cannot read who wrote or what.' : 'Alerts require a live connection in this build.'} Muted rooms, Focus and Do Not Disturb stay quiet.</small>
           </>}
         </section>
 

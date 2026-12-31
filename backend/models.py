@@ -8,6 +8,7 @@ from sqlalchemy import (
     LargeBinary,
     Text,
     UniqueConstraint,
+    or_,
 )
 from sqlalchemy.dialects.postgresql import ARRAY, JSONB
 from sqlalchemy.ext.declarative import declarative_base
@@ -151,6 +152,14 @@ class Message(Base):
     )
 
 
+# Key rotations and calls that came and went are not something to read
+COUNTS_AS_UNREAD = or_(
+    Message.message_type.is_(None),
+    Message.message_type.not_like("system.%"),
+    Message.message_type == "system.missed_call",
+)
+
+
 class Room(Base):
     """Chat rooms for group chats and DMs"""
 
@@ -275,6 +284,7 @@ class PushDevice(Base):
     session_id = Column(String(32), ForeignKey("login_sessions.id", ondelete="CASCADE"), primary_key=True)
     token = Column(String(2048), nullable=False, unique=True)
     sound = Column(Boolean, nullable=False)
+    previews = Column(Boolean, nullable=False, server_default="false")  # The app can open sealed previews
 
 
 class Invitation(Base):

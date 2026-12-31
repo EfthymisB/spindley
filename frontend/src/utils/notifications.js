@@ -1,10 +1,26 @@
-import { Capacitor } from '@capacitor/core'
+import { Capacitor, registerPlugin } from '@capacitor/core'
 import { LocalNotifications } from '@capacitor/local-notifications'
 import { messagesAreSilent } from './people'
 
 export const android = Capacitor.getPlatform() === 'android'
 export const firebase = android && import.meta.env.FCM_CONFIGURED
 export const preference = id => (firebase ? 'spindley.push.' : 'spindley.notifications.') + id
+
+const previews = registerPlugin('MessagePreviews')
+
+// What the phone needs to open the previews in notifications while the app is closed
+export async function syncPreviews (rooms, currentRoom, exportKey) {
+  await previews.sync({
+    rooms: await Promise.all(rooms.filter(room => room.push_key).map(async room => ({
+      route: room.push_route,
+      seal: room.push_key,
+      key: await exportKey(room.name),
+      unread: room.name === currentRoom ? 0 : room.unread_count
+    })))
+  })
+}
+
+export const clearPreviews = async () => { if (firebase) await previews.clear() }
 
 export async function enableAlerts () {
   const { display } = await LocalNotifications.requestPermissions()

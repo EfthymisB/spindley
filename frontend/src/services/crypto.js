@@ -748,6 +748,11 @@ class CryptoService {
     await saveSecret(this.db, `account_${this.accountId}_groupKey_${roomName}`, base64)
   }
 
+  async exportGroupKey (roomName) {
+    const key = this.groupKeys[roomName]
+    return key ? btoa(String.fromCharCode(...new Uint8Array(await crypto.subtle.exportKey('raw', key)))) : null
+  }
+
   // Save group key history to IndexedDB
   async saveGroupKeyHistory (roomName) {
     await this.ensureDB()

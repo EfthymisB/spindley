@@ -4,9 +4,12 @@ roadmap:
       - feature: "**Spindley for Android,** a first beta. Your chats in an app of their own that follows your phone's light or dark theme and back button."
         completed: true
         time: "17:51"
-      - feature: "**Notifications in the Android app.** Switch on background message notifications in the You tab. They only say that there is a new message, never who wrote or what."
+      - feature: "**Notifications in the Android app.** Switch on background message notifications in the You tab."
         completed: true
         time: "17:51"
+      - feature: "**Notifications show who wrote and what,** and how many messages are unread. Only your phone can open them: Google delivers them without being able to read them. Install the latest Android app for this."
+        completed: true
+        time: "20:19"
     bugfixes:
       - bug: "**Message actions on phones** no longer squeeze in next to wide messages. Tap the three dots to react, star, reply, start a thread, edit or delete."
         fixed: true

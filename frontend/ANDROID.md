@@ -50,6 +50,20 @@ receive a message from another client and confirm the app stays open for
 at least 30 seconds. BlueStacks WebView 140 crashed about 15 seconds after
 starting HTML audio, so Android uses the AlertAudio plugin for bundled sounds.
 
+## Notification tests
+
+`PushServiceTest` shows real notifications on a device where alerts are on.
+Never run Gradle's `connectedAndroidTest` on a device you use: it uninstalls
+the app afterwards, and its encryption keys go with it. From frontend run
+
+```powershell
+Push-Location android; .\gradlew.bat assembleDebug assembleDebugAndroidTest; Pop-Location
+& $adb -s $serial install -r android/app/build/outputs/apk/debug/app-debug.apk
+& $adb -s $serial install -r -t android/app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk
+& $adb -s $serial shell am instrument -w com.spindley.app.test/androidx.test.runner.AndroidJUnitRunner
+& $adb -s $serial uninstall com.spindley.app.test
+```
+
 ## Camera and microphone
 
 Android asks the first time a call or voice memo needs them. After a refusal,
@@ -93,8 +107,18 @@ swiped away. Tap the alert and confirm that only the intended room opens.
 Repeat with the room muted and after logout. A force-stopped app must
 be reopened. Tailscale is required to load or send messages.
 
-FCM receives the device token, delivery timing, generic title/body, channel,
-and a per-session opaque room reference. The alert expires after five
+FCM receives the device token, delivery timing, channel, a per-session opaque
+room reference and a sealed preview. The preview has the sender, the room, the
+unread count and the end-to-end encrypted text. Its key comes from the login
+session and reaches the app in `GET /rooms`, so Google cannot open it and the
+server still cannot read the text. `PushService` opens it on the device, with
+room keys that the app stores under a key in Android's Keystore. It shows
+"New message" for a room key that changed since the app was last open. The
+stored keys go at sign-out and when alerts are switched off. An APK from before
+previews keeps getting alerts with a generic title and body.
+
+The launcher decides how it shows unread messages on the app icon. Some show
+the number, others only a dot. The alert expires after five
 minutes if undelivered. Session revocation removes registration through
 the database foreign key. Without the Android JSON file only best-effort
 local alerts are available while the WebView and socket remain active.
