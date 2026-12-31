@@ -1,6 +1,17 @@
 roadmap:
   - date: "Dec 31 2026"
     items:
+      - feature: "**See who reacted to a message:** point at an emoji under it, or open the message menu on a phone. Select the emoji to react with it too, or to take yours back."
+        completed: true
+        time: "12:10"
+        issue: 95
+      - feature: "**Move, zoom and rotate photos of rooms,** the same way as your profile photo. Photos of any size work for both."
+        completed: true
+        time: "12:10"
+        issue: 96
+      - feature: "**Android app:** take a photo or video with the camera when you add one to a chat, your profile or a room."
+        completed: true
+        time: "12:10"
       - feature: "**See which version you are using** at the bottom of your profile."
         completed: true
         time: "11:30"
@@ -49,6 +60,10 @@ roadmap:
         fixed: true
         time: "10:24"
         issue: 89
+      - bug: "**App Roadmap and Privacy** no longer scroll sideways."
+        fixed: true
+        time: "12:10"
+        issue: 94
       - bug: "**Direct chats open at once,** and no longer pull you back when you went somewhere else meanwhile."
         fixed: true
         time: "11:43"

@@ -4,6 +4,7 @@ import android.content.ActivityNotFoundException;
 import android.content.Intent;
 import android.net.Uri;
 import android.os.Bundle;
+import android.os.Environment;
 import android.content.res.Configuration;
 import androidx.core.view.WindowCompat;
 import androidx.core.view.WindowInsetsControllerCompat;
@@ -17,6 +18,7 @@ import androidx.activity.EdgeToEdge;
 import androidx.core.splashscreen.SplashScreen;
 import com.getcapacitor.BridgeActivity;
 import com.getcapacitor.BridgeWebViewClient;
+import java.io.File;
 
 public class MainActivity extends BridgeActivity {
     // No notifications for messages that arrive while the chat is on the screen
@@ -52,6 +54,13 @@ public class MainActivity extends BridgeActivity {
         if (bridge != null) syncTheme(bridge.getWebView(), config);
     }
 
+    // Photos taken from the app are sent encrypted. The camera leaves its own copy in the app's folder
+    private void deletePhotos() {
+        File folder = getExternalFilesDir(Environment.DIRECTORY_PICTURES);
+        File[] photos = folder == null ? null : folder.listFiles();
+        if (photos != null) for (File photo : photos) photo.delete();
+    }
+
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         SplashScreen.installSplashScreen(this);
@@ -61,6 +70,7 @@ public class MainActivity extends BridgeActivity {
         registerPlugin(CallsPlugin.class);
         registerPlugin(SaveFilePlugin.class);
         super.onCreate(savedInstanceState);
+        if (savedInstanceState == null) deletePhotos();
         // Keep bundled UI assets local, but let WebView handle HTTPS and session cookies.
         bridge.setWebViewClient(new BridgeWebViewClient(bridge) {
             @Override

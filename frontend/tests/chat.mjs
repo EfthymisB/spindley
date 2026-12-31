@@ -135,10 +135,16 @@ try {
   assert.equal(await alice.locator('.roadmap-date').count(), 1)
   await alice.locator('.roadmap-close').click()
   await alice.setViewportSize({ width: 320, height: 640 })
+  const fits = selector => alice.locator(selector).evaluate(node => node.scrollWidth <= node.clientWidth)
+  await alice.getByTitle('Privacy & Security FAQ').click()
+  assert.ok(await fits('.faq-content'), 'Horizontal overflow in the privacy questions')
+  await alice.locator('.faq-close').click()
   await alice.getByTitle('View Roadmap').click()
+  await alice.locator('.roadmap-date').first().waitFor()
+  assert.ok(await fits('.roadmap-content'), 'Horizontal overflow in the roadmap')
   await alice.getByRole('radio', { name: 'Bugs' }).click()
   await alice.getByText('Nothing found.').waitFor()
-  assert.ok(await alice.locator('.roadmap-modal').evaluate(node => node.scrollWidth <= node.clientWidth), 'Horizontal overflow in the roadmap')
+  assert.ok(await fits('.roadmap-modal'), 'Horizontal overflow in the roadmap')
   await alice.locator('.roadmap-close').click()
   await alice.setViewportSize({ width: 1440, height: 960 })
   assert.match(await alice.getByTitle('Spindley on GitHub').getAttribute('href'), /^https:\/\/github\.com\//)
@@ -756,8 +762,18 @@ try {
   for (const name of ['thumbs up', 'love', 'laugh', 'cry', 'curious']) {
     await saved.getByTitle('Message actions').click()
     await panel.getByRole('button', { name }).click()
-    await saved.locator('.reaction').and(bob.getByTitle(name)).waitFor()
+    await saved.getByRole('button', { name: name + ': You', exact: true }).waitFor()
   }
+  // Selecting an emoji adds or removes your own reaction. Everyone sees who reacted
+  const hers = rows(alice).filter({ hasText: 'edit one' }).first()
+  await hers.getByRole('button', { name: 'love: bob', exact: true }).click()
+  await saved.locator('.reaction').and(bob.getByTitle('You, alice')).getByText('2').waitFor()
+  await saved.getByTitle('Message actions').click()
+  await panel.getByText('❤️ You, alice').waitFor()
+  await panel.getByLabel('Close').click()
+  await hers.getByRole('button', { name: 'love: You, bob', exact: true }).click()
+  await saved.getByRole('button', { name: 'love: You', exact: true }).waitFor()
+  await hers.getByRole('button', { name: 'love: bob', exact: true }).waitFor()
   for (const width of [320, 390, size.width]) {
     await bob.setViewportSize({ width, height: 844 })
     assert.ok(await saved.evaluate(message => {
@@ -1839,6 +1855,67 @@ try {
   assert.equal(await alice.evaluate(() => fetch('/api/users/me').then(r => r.status)), 200)
   console.log('Sign-out of this device and of the others verified')
 
+  // Photos of people and rooms are adjusted the same way, and can be of any size
+  const big = Buffer.from(await alice.evaluate(() => {
+    const canvas = Object.assign(document.createElement('canvas'), { width: 2000, height: 1500 })
+    const context = canvas.getContext('2d')
+    const image = context.createImageData(2000, 1500)
+    // Red on the left and blue on the right, with noise that PNG cannot make smaller
+    for (let i = 0; i < image.data.length; i += 4) {
+      const left = i / 4 % 2000 < 1000
+      const [low, high] = [Math.random() * 60, 195 + Math.random() * 60]
+      image.data.set([left ? high : low, Math.random() * 60, left ? low : high, 255], i)
+    }
+    context.putImageData(image, 0, 0)
+    return canvas.toDataURL('image/png').split(',')[1]
+  }), 'base64')
+  assert.ok(big.length > 5 * 1024 * 1024)
+  const adjust = alice.getByRole('dialog', { name: 'Adjust photo' })
+  // Colours in the corners of the saved photo, clockwise from the top left
+  const corners = url => alice.evaluate(async url => {
+    const photo = await createImageBitmap(await (await fetch(url)).blob())
+    const context = Object.assign(document.createElement('canvas'), { width: photo.width, height: photo.height }).getContext('2d')
+    context.drawImage(photo, 0, 0)
+    const end = photo.width - 5
+    return [[4, 4], [end, 4], [end, end], [4, end]].map(([x, y]) => {
+      const [red, green, blue] = context.getImageData(x, y, 1, 1).data
+      return green > 150 ? 'white' : red > blue ? 'red' : 'blue'
+    }).join()
+  }, url)
+  const adjustPhoto = async (input, path, change) => {
+    await input.setInputFiles({ name: 'big.png', mimeType: 'image/png', buffer: big })
+    await adjust.getByRole('button', { name: 'Save photo' }).and(alice.locator(':enabled')).waitFor()
+    await change()
+    assert.ok(await adjust.evaluate(node => node.scrollWidth <= node.clientWidth), 'Horizontal overflow in the photo dialog')
+    const saved = alice.waitForResponse(response => new URL(response.url()).pathname.endsWith(path))
+    await adjust.getByRole('button', { name: 'Save photo' }).click()
+    const { avatar_url } = await (await saved).json()
+    await adjust.waitFor({ state: 'detached' })
+    return corners(avatar_url)
+  }
+  await alice.setViewportSize({ width: 390, height: 844 })
+  await openTab(alice, 'You')
+  assert.equal(await adjustPhoto(alice.locator('.avatar-upload-container input'), '/upload-avatar',
+    () => adjust.getByTitle('Rotate').click()), 'red,red,blue,blue')
+  await openTab(alice, 'Rooms')
+  await alice.setViewportSize({ width: 1440, height: 960 })
+  await alice.locator('.room-item').filter({ has: alice.locator('.room-name').getByText('trio', { exact: true }) }).click()
+  await alice.getByTitle('Room settings').click()
+  assert.equal(await adjustPhoto(alice.locator('.avatar-upload-section input'), '/avatar', async () => {
+    const box = await adjust.locator('canvas').boundingBox()
+    await alice.mouse.move(box.x + box.width / 2, box.y + box.height / 2)
+    await alice.mouse.down()
+    await alice.mouse.move(box.x + box.width * 0.9, box.y + box.height / 2, { steps: 4 })
+    await alice.mouse.up()
+  }), 'white,red,red,white')
+  await alice.locator('.avatar-upload-section input').setInputFiles({ name: 'broken.png', mimeType: 'image/png', buffer: Buffer.from('no') })
+  await alice.getByText('This photo cannot be opened').waitFor()
+  await alice.locator('.avatar-upload-section input').setInputFiles({ name: 'big.png', mimeType: 'image/png', buffer: big })
+  await adjust.waitFor()
+  await alice.keyboard.press('Escape')
+  await adjust.waitFor({ state: 'detached' })
+  await alice.locator('.room-preferences').getByLabel('Close settings').click()
+  console.log('Large photos of people and rooms adjusted')
   // The administrator invites, restricts, resets and bans people
   await alice.setViewportSize({ width: 1440, height: 960 })
   await openTab(alice, 'You')

@@ -31,6 +31,8 @@ import {
   setRoomBackground
 } from '../services/api'
 import Avatar from './Avatar'
+import FileInput from './FileInput'
+import PhotoCropper from './PhotoCropper'
 import Utils from './Utils'
 import StatusDot from './StatusDot'
 import { useName } from '../utils/people'
@@ -54,7 +56,7 @@ function RoomSettings ({
   const [selectedUser, setSelectedUser] = useState('')
   const [slowModeEnabled, setSlowModeEnabled] = useState(false)
   const [slowModeInterval, setSlowModeInterval] = useState(5)
-  const [uploadingAvatar, setUploadingAvatar] = useState(false)
+  const [newAvatar, setNewAvatar] = useState(null) // The file, until it is adjusted
   const [editingName, setEditingName] = useState(false)
   const [newDisplayName, setNewDisplayName] = useState(
     roomData.display_name || roomData.name
@@ -200,47 +202,10 @@ function RoomSettings ({
     }
   }
 
-  const handleAvatarChange = async e => {
-    const file = e.target.files[0]
-    if (!file) return
-
-    // Validate
-    if (!file.type.startsWith('image/')) {
-      setToast({
-        message: 'Please select an image file.',
-        type: 'error'
-      })
-      return
-    }
-
-    if (file.size > 2 * 1024 * 1024) {
-      setToast({
-        message: 'Image too large. Maximum size: 2MB',
-        type: 'error'
-      })
-      return
-    }
-
-    setUploadingAvatar(true)
-    try {
-      const response = await uploadRoomAvatar(roomData.name, file)
-
-      onRoomUpdate(roomData.name, { avatar_url: response.data.avatar_url })
-
-      setToast({
-        message: 'Room avatar updated!',
-        type: 'success'
-      })
-    } catch (err) {
-      console.error('Failed to upload avatar:', err)
-      setToast({
-        message: err.response?.data?.detail || 'Failed to upload avatar',
-        type: 'error'
-      })
-    } finally {
-      setUploadingAvatar(false)
-      e.target.value = ''
-    }
+  const saveAvatar = async file => {
+    const response = await uploadRoomAvatar(roomData.name, file)
+    onRoomUpdate(roomData.name, { avatar_url: response.data.avatar_url })
+    setToast({ message: 'Room photo updated!', type: 'success' })
   }
 
   const handleDisplayNameSave = async () => {
@@ -371,7 +336,7 @@ function RoomSettings ({
   return (
     <aside className='room-preferences' aria-label='Room settings'
       onKeyDown={event => {
-        if (event.key === 'Escape' && !confirmRef.current?.open) onClose()
+        if (event.key === 'Escape' && !document.querySelector('dialog[open]')) onClose()
       }}>
       <div className='room-settings-header'>
         <div>
@@ -396,20 +361,16 @@ function RoomSettings ({
                       <Avatar avatarUrl={roomData.avatar_url} username={roomName} size='medium' className='group-avatar' />
                       <button
                         className='upload-avatar-btn'
-                        onClick={() => avatarInputRef.current?.click()}
-                        disabled={uploadingAvatar}
+                        onClick={() => avatarInputRef.current.open()}
                       >
                         <Camera size={18} />
-                        {uploadingAvatar ? 'Uploading...' : 'Change photo'}
+                        Change photo
                       </button>
 
-                      <input
-                        ref={avatarInputRef}
-                        type='file'
-                        accept='image/*'
-                        onChange={handleAvatarChange}
-                        style={{ display: 'none' }}
-                      />
+                      <FileInput ref={avatarInputRef} accept='image/*' onFile={setNewAvatar} />
+                      {newAvatar && (
+                        <PhotoCropper file={newAvatar} onSave={saveAvatar} onClose={() => setNewAvatar(null)} setToast={setToast} />
+                      )}
                     </div>
                   </div>
 

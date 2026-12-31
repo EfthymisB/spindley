@@ -35,7 +35,7 @@ const onPhone = () => window.matchMedia('(max-width: 768px), (hover: none)').mat
 
 const MessageActions = forwardRef(
   (
-    { message, currentUserId, onEdit, onReply, onStartThread, setToast },
+    { message, reactedBy, currentUserId, onEdit, onReply, onStartThread, setToast },
     ref
   ) => {
     const [showActionsMenu, setShowActionsMenu] = useState(false)
@@ -174,6 +174,7 @@ const MessageActions = forwardRef(
 
     // Expose closeMenus method to parent via ref
     useImperativeHandle(ref, () => ({
+      react: handleReactToMessage,
       closeMenus: () => {
         setShowActionsMenu(false)
         setShowReactionsMenu(false)
@@ -197,8 +198,8 @@ const MessageActions = forwardRef(
       try {
         await addMessageReaction(message.id, emoji_name)
       } catch (err) {
-        console.error('Failed to add reaction to message:', err)
-        alert(err.response?.data?.detail || 'Failed to delete message')
+        console.error('Failed to react to message:', err)
+        setToast({ message: err.response?.data?.detail || 'Failed to react to message', type: 'error' })
       }
     }
 
@@ -324,6 +325,10 @@ const MessageActions = forwardRef(
           <Dialog title='Message actions' onClose={() => setShowActionsMenu(false)}>
             <div className='message-sheet'>
               <div className='message-reactions-container'>{reactions}</div>
+              {/* Without a mouse there is no title to read */}
+              {reactedBy.map(({ emoji, people }) => (
+                <p key={emoji} className='message-reacted-by'>{Utils.reactions[emoji]} {people.join(', ')}</p>
+              ))}
               {canStar && (
                 <button onClick={() => choose(handleStar)}>
                   <Star size={14} /> {message.is_starred ? 'Unstar' : 'Star'}

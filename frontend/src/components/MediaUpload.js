@@ -1,6 +1,7 @@
 import React, { useRef, useState, forwardRef, useImperativeHandle } from 'react'
 import { createPortal } from 'react-dom'
 import { Image, X, Upload, FileText } from 'lucide-react'
+import FileInput from './FileInput'
 import { canCompress } from '../utils/compressMedia'
 import './MediaUpload.css'
 
@@ -81,16 +82,6 @@ const MediaUpload = forwardRef(({ onPreview, onSend, disabled }, ref) => {
       onPreview()
     }
     reader.readAsDataURL(selectedFile)
-  }
-
-  const handleFileSelect = e => {
-    const selectedFile = e.target.files[0]
-    if (!selectedFile) return
-
-    handleFilePreview(selectedFile)
-
-    // Reset input
-    e.target.value = ''
   }
 
   const handleSend = async () => {
@@ -192,19 +183,18 @@ const MediaUpload = forwardRef(({ onPreview, onSend, disabled }, ref) => {
         )}
       <div className='input-action media-upload-container'>
         <button
-          onClick={() => fileInputRef.current?.click()}
+          onClick={() => fileInputRef.current.open()}
           disabled={disabled}
           className='media-upload-button'
           title='Upload image or video'
         >
           <Image size={18} />
         </button>
-        <input
+        <FileInput
           ref={fileInputRef}
-          type='file'
+          video
           accept='image/*,video/*,.pdf,.doc,.docx,.xls,.xlsx,.txt,.zip,.rar'
-          onChange={handleFileSelect}
-          style={{ display: 'none' }}
+          onFile={handleFilePreview}
         />
       </div>
     </>
