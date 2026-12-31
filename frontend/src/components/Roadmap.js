@@ -170,7 +170,7 @@ function Roadmap () {
         onClick={() => setShowRoadmap(true)}
         title='View Roadmap'
       >
-        <Map size={24} />
+        <Map size={24} /> What’s new
       </button>
 
       {showRoadmap && (

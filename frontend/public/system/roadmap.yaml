@@ -1,6 +1,25 @@
 roadmap:
   - date: "Dec 31 2026"
     items:
+      - feature: "**New sounds** for messages and calls."
+        completed: true
+        time: "11:10"
+      - feature: "**The Spindley logo comes together on the web too,** when you open or refresh the page. Click to skip it."
+        completed: true
+        time: "11:10"
+      - feature: "**All your chats in one list.** It is the first screen on a phone, with filters for unread, direct chats and rooms. **New chat** finds people and creates rooms. Your profile and settings open from your picture."
+        completed: true
+        time: "10:45"
+      - feature: "**Join a running call from the list of chats** with one tap."
+        completed: true
+        time: "10:45"
+      - feature: "**See which rooms you share with someone.** Select their picture, or their name at the top of a direct chat, to see them and to write or call."
+        completed: true
+        time: "10:45"
+      - feature: "**Choose who sees when you're online:** everyone, people you share a chat with, or nobody. The setting is in your profile."
+        completed: true
+        time: "10:45"
+        issue: 90
       - feature: "**Calls ring in the Android app even when it is closed** or the phone is locked. Answer or decline from the notification. Needs the latest Android app."
         completed: true
         time: "02:31"
@@ -23,6 +42,19 @@ roadmap:
         completed: true
         time: "02:10"
     bugfixes:
+      - bug: "**Opening a chat with someone** no longer creates it for both of you. It appears, and gets its encryption keys, when something is first sent. Chats that were never used are gone from the list."
+        fixed: true
+        time: "10:24"
+        issue: 89
+      - bug: "**Direct chats open at once,** and no longer pull you back when you went somewhere else meanwhile."
+        fixed: true
+        time: "11:43"
+      - bug: "**Several reactions on a short message** no longer cover the button beside it."
+        fixed: true
+        time: "11:14"
+      - bug: "**Threads in the list of chats** open again when you select them."
+        fixed: true
+        time: "10:45"
       - bug: "**Android app:** saving photos, videos, documents and your key backup works. You choose the folder."
         fixed: true
         time: "02:31"

@@ -55,6 +55,8 @@ class User(Base):
     username = Column(String(50), unique=True, nullable=False, index=True)
     display_name = Column(String(50), nullable=True)  # Shown instead of the username, which never changes
     status = Column(String(20), nullable=False, default="available", server_default="available")
+    # Who sees when they are online: 'everyone', 'shared' (rooms and direct chats they wrote in) or 'nobody'
+    presence = Column(String(10), nullable=False, default="everyone", server_default="everyone")
     email = Column(String(100), unique=True, nullable=False)
     hashed_password = Column(String(255), nullable=False)
     created_at = Column(

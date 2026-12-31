@@ -10,7 +10,7 @@ export function alertAudio (name) {
     }
   }
   const audio = new Audio(`/audio/${name}.mp3`)
-  audio.volume = 0.5
+  audio.volume = name === 'message_received' ? 0.5 : 1 // As in AlertAudioPlugin.java
   audio.loop = name === 'call_requested' || name === 'call_received'
   return {
     play () {

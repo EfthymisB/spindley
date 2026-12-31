@@ -32,7 +32,8 @@ public class AlertAudioPlugin extends Plugin {
                 MediaPlayer player = new MediaPlayer();
                 players.put(name, player);
                 player.setDataSource(file);
-                player.setVolume(0.5f, 0.5f);
+                float volume = name.equals("message_received") ? 0.5f : 1f;  // As in alertAudio.js
+                player.setVolume(volume, volume);
                 player.setLooping(name.equals("call_requested") || name.equals("call_received"));
                 player.setOnCompletionListener(done -> {
                     if (players.get(name) == done) release(name);

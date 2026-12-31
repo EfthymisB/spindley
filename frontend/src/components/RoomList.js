@@ -14,17 +14,12 @@ import {
   getAllUsersStatus,
   getRoomThreads
 } from '../services/api'
-import { Check, Hash, MessageCircle, X } from 'lucide-react'
+import { Check, X } from 'lucide-react'
 import './RoomList.css'
 import Avatar from './Avatar'
 import cryptoService from '../services/crypto'
 import Utils from './Utils'
 import RoomItem from './RoomItem'
-
-const SECTIONS = [
-  { title: 'Direct chats', Icon: MessageCircle, holds: room => room.room_type === 'dm' },
-  { title: 'Group rooms', Icon: Hash, holds: room => room.room_type !== 'dm' }
-]
 
 const RoomList = forwardRef(
   (
@@ -34,7 +29,9 @@ const RoomList = forwardRef(
       userId,
       onRoomsLoaded,
       roomChanges,
-      searching,
+      hidden,
+      empty,
+      children,
       rooms,
       users,
       onThreadClick
@@ -55,9 +52,10 @@ const RoomList = forwardRef(
     const reloadRef = useRef(false)
     const roomsContainerRef = useRef(null)
 
+    // Also when it is shown again, as threads bring no event for the list
     useEffect(() => {
-      loadRooms()
-    }, [])
+      if (!hidden) loadRooms()
+    }, [hidden])
 
     // Decrypt thread previews only
     useEffect(() => {
@@ -209,13 +207,6 @@ const RoomList = forwardRef(
       }))
     }
 
-    const handleThreadClick = (e, thread) => {
-      e.stopPropagation() // Prevent room selection
-      if (onThreadClick) {
-        onThreadClick(thread)
-      }
-    }
-
     // Memoize sorted rooms - only resort when rooms array changes
     const sortedRooms = useMemo(() => {
       return [...rooms].sort((a, b) => {
@@ -238,34 +229,24 @@ const RoomList = forwardRef(
 
     return (
       <>
-        <div className='room-list'>
+        <div className='room-list' hidden={hidden}>
           <div className='rooms' ref={roomsContainerRef}>
-            {sortedRooms.length === 0 ? (
-              <div className='no-rooms'>
-                <p>{searching ? 'No matching rooms' : 'No chats yet'}</p>
-                <p className='no-rooms-hint'>{searching ? 'Try another search.' : 'Create a room above or message someone in People.'}</p>
-              </div>
-            ) : (
-              SECTIONS.map(({ title, Icon, holds }) => sortedRooms.some(holds) && (
-                <section key={title} aria-label={title}>
-                  <h3 className='room-section-title'><Icon size={15} aria-hidden /> {title}</h3>
-                  {sortedRooms.filter(holds).map(room => (
-                    <RoomItem
-                      key={room.id}
-                      room={room}
-                      currentRoom={currentRoom}
-                      userId={userId}
-                      onRoomChange={onRoomChange}
-                      threads={roomThreads[room.name] || []}
-                      isExpanded={expandedThreads[room.name]}
-                      onToggleThreads={toggleThreadsExpanded}
-                      onThreadClick={handleThreadClick}
-                      decryptedThreadPreviews={decryptedThreadPreviews}
-                    />
-                  ))}
-                </section>
-              ))
-            )}
+            {!sortedRooms.length && empty && <p className='no-rooms' role='status'>{empty}</p>}
+            {sortedRooms.map(room => (
+              <RoomItem
+                key={room.id}
+                room={room}
+                currentRoom={currentRoom}
+                userId={userId}
+                onRoomChange={onRoomChange}
+                threads={roomThreads[room.name] || []}
+                isExpanded={expandedThreads[room.name]}
+                onToggleThreads={toggleThreadsExpanded}
+                onThreadClick={onThreadClick}
+                decryptedThreadPreviews={decryptedThreadPreviews}
+              />
+            ))}
+            {children}
           </div>
         </div>
 

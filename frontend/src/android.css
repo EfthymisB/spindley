@@ -3,18 +3,16 @@ html.android { background: var(--bg-app); color-scheme: dark; }
 .android body { overscroll-behavior: none; }
 .android .chat-container, .android .sidebar { height: 100dvh; }
 .android :is(.chat-main, .messages, .room-list, .thread-view) { min-height: 0; }
-.android :is(.input-area, .chat-header, .sidebar-tabs) { flex-shrink: 0; }
+.android :is(.input-area, .chat-header) { flex-shrink: 0; }
 .android .input-area textarea { font-size: 16px; max-height: 28dvh; }
 .android button { touch-action: manipulation; }
 .android :is(.chat-header, .thread-header, .room-sidebar-header, .input-area) button,
-.android :is(.sidebar-close-btn, .sidebar-tab, .home-menu) {
+.android .sidebar-back {
   min-width: 48px;
   min-height: 48px;
   box-sizing: border-box;
 }
 .android .sidebar .room-item { min-height: 56px; box-sizing: border-box; }
-.android .sidebar-close-btn { top: 10px; right: 10px; }
-.android .sidebar-header { padding-right: 48px; }
 .android :is(.room-title, .room-name, .mention-input-container) { min-width: 0; }
 .android .panel-divider { display: none; }
 .android .login-container { min-height: 100dvh; }
@@ -35,8 +33,6 @@ html.android { background: var(--bg-app); color-scheme: dark; }
 }
 @media (max-height: 480px) {
   .android .sidebar-header, .android .chat-header, .android .input-area { padding-block: 2px; }
-  .android .sidebar-tabs { margin-top: 2px; }
-  .android .sidebar-header-e2ee { display: none; }
 }
 html.android[data-android-theme="light"] {
   color-scheme: light;
@@ -63,7 +59,7 @@ html.android[data-android-theme="light"] {
   & .login-container { background: var(--bg-app); }
   & .login-box .error { color: var(--error); }
   & .sidebar .room-item.active { background: var(--bg-active); }
-  & :is(.sidebar .sidebar-tab.active, .recent-chat svg, .recent-chat b, .login-box .link-button) {
+  & :is(.recent-chat svg, .recent-chat b, .login-box .link-button) {
     color: var(--accent-primary);
   }
 }

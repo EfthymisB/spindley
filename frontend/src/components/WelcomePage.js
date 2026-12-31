@@ -1,8 +1,8 @@
-import { ArrowRight, Users, Menu, Hash, MessageCircle } from 'lucide-react'
+import { ArrowRight, Users, Hash, MessageCircle } from 'lucide-react'
 import SpindleMark from './SpindleMark'
 import './WelcomePage.css'
 
-export default function WelcomePage ({ username, stats, onRoomSelect, rooms, openSidebar }) {
+export default function WelcomePage ({ username, onRoomSelect, rooms, openSidebar }) {
   const unread = rooms.filter(room => room.unread_count > 0)
   const recent = [...rooms].sort((a, b) =>
     Number(b.unread_count > 0) - Number(a.unread_count > 0) ||
@@ -11,9 +11,6 @@ export default function WelcomePage ({ username, stats, onRoomSelect, rooms, ope
 
   return (
     <main className='welcome-page'>
-      <button className='home-menu' onClick={() => openSidebar('rooms')}>
-        <Menu size={19} /> Chats
-      </button>
       <div className='home-body'>
         <SpindleMark className='home-symbol' size={36} />
         <h1>{rooms.length ? 'Welcome back' : 'Welcome'}, {username}</h1>
@@ -33,18 +30,6 @@ export default function WelcomePage ({ username, stats, onRoomSelect, rooms, ope
         <button className='find-people' onClick={() => openSidebar('users')}>
           <Users size={18} /> Find people
         </button>
-        {stats && <details className='my-activity'>
-          <summary>My activity</summary>
-          <dl>
-            <dt>Messages sent today</dt><dd>{stats.messages_sent_today}</dd>
-            <dt>People online</dt><dd>{stats.online_users}</dd>
-            <dt>Minutes in calls this week</dt><dd>{stats.total_call_time}</dd>
-            <dt>Unread messages</dt><dd>{stats.unread_messages}</dd>
-            <dt>Mentions</dt><dd>{stats.unread_mentions}</dd>
-            <dt>Missed calls</dt><dd>{stats.missed_calls}</dd>
-            <dt>Active rooms</dt><dd>{stats.active_rooms}</dd>
-          </dl>
-        </details>}
       </div>
     </main>
   )

@@ -33,6 +33,7 @@ async def migrate_schema():
         await conn.execute(text(
             "ALTER TABLE users ADD COLUMN IF NOT EXISTS display_name VARCHAR(50), "
             "ADD COLUMN IF NOT EXISTS status VARCHAR(20) NOT NULL DEFAULT 'available', "
+            "ADD COLUMN IF NOT EXISTS presence VARCHAR(10) NOT NULL DEFAULT 'everyone', "
             "ADD COLUMN IF NOT EXISTS ban VARCHAR(10)"
         ))
         await conn.execute(text("ALTER TABLE room_members ADD COLUMN IF NOT EXISTS background VARCHAR(30)"))

@@ -166,7 +166,8 @@ function GroupVideoCall ({ socket, username, userId, roomName, rooms, buttonSlot
       // If we already have a peer for this user, add their signal
       if (peersRef.current[fromUserId]) {
         console.log('Adding signal to existing peer')
-        peersRef.current[fromUserId].peer.signal(signal)
+        const { peer } = peersRef.current[fromUserId]
+        if (!peer.destroyed) peer.signal(signal) // Closed by itself just before they leave
       } else {
         // Create a new peer for incoming connection
         console.log('Creating new peer for signal from', fromUserId)
@@ -275,7 +276,7 @@ function GroupVideoCall ({ socket, username, userId, roomName, rooms, buttonSlot
     }
   }, [socket])
 
-  const startCall = async (withVideo = false) => {
+  const startCall = async (withVideo = false, room = roomName) => {
     const attempt = ++requestId.current
     onStart()
     // Created during the tap, or phones keep it suspended
@@ -315,7 +316,7 @@ function GroupVideoCall ({ socket, username, userId, roomName, rooms, buttonSlot
         stream.getTracks().forEach(track => track.stop())
         return
       }
-      activeRoomRef.current = roomName
+      activeRoomRef.current = room
       iceServersRef.current = iceServers
       qualityRef.current = videoQuality
       localStreamRef.current = stream
@@ -324,10 +325,10 @@ function GroupVideoCall ({ socket, username, userId, roomName, rooms, buttonSlot
       setAudioEnabled(true)
       setVideoEnabled(true)
       setInCall(true)
-      setCallRoomName(roomName)
+      setCallRoomName(room)
 
       console.log('📡 Emitting join_call')
-      socket.timeout(10000).emit('join_call', { roomName, isVideo: withVideo }, (err, joined) => {
+      socket.timeout(10000).emit('join_call', { roomName: room, isVideo: withVideo }, (err, joined) => {
         if (attempt === requestId.current && (err || !joined)) endCall(Boolean(err))
       })
     } catch (err) {

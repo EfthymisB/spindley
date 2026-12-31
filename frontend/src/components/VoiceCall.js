@@ -107,6 +107,7 @@ const VoiceCall = forwardRef(({ socket, username, onPeerChange, output, silent }
 
     // Connection details keep arriving after the call itself. Hold them until we answer.
     socket.on('direct_signal', ({ signal }) => {
+      if (peerRef.current?.destroyed) return // Closed by itself just before the call ends
       if (peerRef.current) peerRef.current.signal(signal)
       else pendingSignals.current.push(signal)
     })
@@ -118,7 +119,7 @@ const VoiceCall = forwardRef(({ socket, username, onPeerChange, output, silent }
 
       remoteSidRef.current = data.from_sid
 
-      if (peerRef.current) {
+      if (peerRef.current && !peerRef.current.destroyed) {
         peerRef.current.signal(data.signal)
       }
     })

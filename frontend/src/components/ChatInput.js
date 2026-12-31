@@ -42,6 +42,7 @@ const ChatInput = React.memo(
       mediaTypes,
       setToast,
       messagesEndRef,
+      roomKeyVersion, // Of the current key, which it makes when there is none
       onMessageSent, // Callback when message is sent (for optimistic updates)
       members = [], // Of the room, for @all and @here
       messages = [], // Arrow up edits the latest of our own
@@ -57,6 +58,7 @@ const ChatInput = React.memo(
     const name = useName()
     // Input state
     const [inputMessage, setInputMessage] = useState('')
+    const sendingRef = useRef(false) // The first message waits for a key. Enter must not send it twice
     const [replyingTo, setReplyingTo] = useState(null)
     const [editingMessage, setEditingMessage] = useState(null)
     // Message to edit next, while asking what to do with the changes to this one
@@ -233,10 +235,17 @@ const ChatInput = React.memo(
     }
 
     // Handle GIF select
-    const handleGifSelect = gifUrl => {
+    const handleGifSelect = async gifUrl => {
       if (socket) {
+        let keyVersion
+        try {
+          keyVersion = await roomKeyVersion()
+        } catch {
+          setToast({ message: 'Failed to send GIF', type: 'error' })
+          return
+        }
         socket.emit('send_message', {
-          key_version: cryptoService.roomVersions.get(currentRoom),
+          key_version: keyVersion,
           content: '[GIF]',
           user_id: userId,
           room: currentRoom,
@@ -262,7 +271,7 @@ const ChatInput = React.memo(
           compressed = null
         }
         const file = compressed || original
-        const keyVersion = cryptoService.roomVersions.get(currentRoom)
+        const keyVersion = await roomKeyVersion()
 
         // Generate thumbnail before encryption
         console.debug('📸 Generating thumbnail...')
@@ -353,8 +362,8 @@ const ChatInput = React.memo(
 
     // Handle voice memo send. Returns whether it was sent
     const handleSendVoiceMemo = async (audioBlob, duration) => {
-      const keyVersion = cryptoService.roomVersions.get(currentRoom)
       try {
+        const keyVersion = await roomKeyVersion()
         // Encrypt voice memo before upload
         console.debug('🔐 Encrypting voice memo...')
         const encryptedBlob = await cryptoService.encryptBlob(
@@ -395,7 +404,7 @@ const ChatInput = React.memo(
         return false
       }
       try {
-        const keyVersion = cryptoService.roomVersions.get(currentRoom)
+        const keyVersion = await roomKeyVersion()
         if (!cryptoService.groupKeys[currentRoom]) {
           throw new Error(
             `No encryption key available for room: ${currentRoom}`
@@ -423,8 +432,7 @@ const ChatInput = React.memo(
 
     // Send message
     const sendMessage = async () => {
-      const keyVersion = cryptoService.roomVersions.get(currentRoom)
-      if (!socket) return
+      if (!socket || sendingRef.current) return
 
       const mediaUpload = mediaUploadRef?.current
       if (mediaUpload && mediaUpload.preview) {
@@ -477,6 +485,7 @@ const ChatInput = React.memo(
         thread_id: threadId // Support threads
       }
 
+      sendingRef.current = true
       // Notify parent of optimistic message (only for main chat, not threads)
       if (onMessageSent && !threadId) {
         onMessageSent(optimisticMessage)
@@ -488,6 +497,7 @@ const ChatInput = React.memo(
 
       try {
         // Use shared key encryption for BOTH DMs and groups
+        const keyVersion = await roomKeyVersion()
         if (!cryptoService.groupKeys[currentRoom]) {
           throw new Error(
             `No encryption key available for room: ${currentRoom}`
@@ -532,6 +542,8 @@ const ChatInput = React.memo(
         if (onMessageSent && !threadId) {
           onMessageSent(null, clientMessageId) // null message = remove
         }
+      } finally {
+        sendingRef.current = false
       }
     }
 
@@ -561,10 +573,10 @@ const ChatInput = React.memo(
 
     // Handle poll creation
     const handleCreatePoll = async pollData => {
-      const keyVersion = cryptoService.roomVersions.get(currentRoom)
       if (!socket) return
 
       try {
+        const keyVersion = await roomKeyVersion()
         // Encrypt poll question and options only
         const pollContent = {
           question: pollData.question,

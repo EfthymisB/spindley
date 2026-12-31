@@ -98,15 +98,6 @@
   padding: var(--spacing-md);
 }
 
-.sidebar-header-e2ee {
-  display: flex;
-  font-size: var(--font-size-xs);
-  align-items: center;
-  gap: var(--spacing-sm);
-  font-style: italic;
-  color: var(--text-secondary);
-}
-
 .logo {
   cursor: pointer;
   color: var(--text-primary);
@@ -309,7 +300,7 @@
 }
 
 .message.with-reactions {
-  margin-bottom: var(--spacing-md);
+  margin-bottom: var(--spacing-lg);
 }
 
 /* A gold edge facing the middle of the chat. A shadow, so nothing moves when it appears */
@@ -542,18 +533,18 @@
 
 .message-reactions {
   display: flex;
-  /* flex-wrap: wrap; */
+  flex-wrap: wrap;
   gap: var(--spacing-xs);
-  position: absolute;
-  bottom: calc(-1 * var(--spacing-xl));
+  /* Part of the bubble, so it is wide enough for them. They hang over its lower edge */
+  margin: var(--spacing-xs) 0 calc(-1 * var(--spacing-xl));
+  position: relative;
   z-index: 1;
-  /* right: calc(-1 * var(--spacing-lg)); */
   align-items: center;
   cursor: pointer;
 }
 
 .message-reactions.own-message {
-  right: 0px;
+  justify-content: flex-end;
 }
 
 .message-reactions .reaction {
@@ -1045,17 +1036,13 @@ p.message-paragraph + p.message-paragraph {
   display: none;
 }
 
-.sidebar-overlay {
-  display: none;
-}
-
 @media (max-width: 768px) {
   .chat-container {
     position: relative;
     overflow: hidden;
   }
 
-  /* Hide sidebar by default on mobile */
+  /* The first screen of a phone. An open chat takes its place */
   .sidebar {
     position: fixed;
     top: 0;
@@ -1069,29 +1056,6 @@ p.message-paragraph + p.message-paragraph {
 
   .sidebar.sidebar-open {
     left: 0;
-  }
-
-  /* Overlay when sidebar is open */
-  .sidebar-overlay {
-    display: block;
-    position: fixed;
-    top: 0;
-    left: 0;
-    right: 0;
-    bottom: 0;
-    background: rgba(0, 0, 0, 0.5);
-    z-index: 999;
-    opacity: 1;
-    animation: fadeIn 0.3s;
-  }
-
-  @keyframes fadeIn {
-    from {
-      opacity: 0;
-    }
-    to {
-      opacity: 1;
-    }
   }
 
   /* Show mobile-only elements */
@@ -1126,24 +1090,6 @@ p.message-paragraph + p.message-paragraph {
   }
 
   .mobile-back-btn:hover {
-    background: var(--bg-hover);
-    border-radius: var(--radius-lg);
-  }
-
-  /* Sidebar close button */
-  .sidebar-close-btn {
-    position: absolute;
-    top: var(--spacing-lg);
-    right: var(--spacing-lg);
-    background: none;
-    border: none;
-    padding: var(--spacing-sm);
-    cursor: pointer;
-    color: var(--text-primary);
-    z-index: 10;
-  }
-
-  .sidebar-close-btn:hover {
     background: var(--bg-hover);
     border-radius: var(--radius-lg);
   }
@@ -1281,43 +1227,6 @@ p.message-paragraph + p.message-paragraph {
   gap: var(--spacing-sm);
 } */
 
-/* Sidebar Tabs */
-.sidebar-tabs {
-  display: flex;
-  gap: var(--spacing-sm);
-  padding: 0 var(--spacing-lg);
-  margin-bottom: var(--spacing-lg);
-  border-bottom: 2px solid var(--border-strong);
-  /* font-family: "Averia Libre"; */
-}
-
-.sidebar-tab {
-  flex: 1;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: var(--spacing-sm);
-  padding: var(--font-size-xs) var(--spacing-lg);
-  background: none;
-  border: none;
-  border-bottom: 3px solid transparent;
-  cursor: pointer;
-  font-weight: var(--font-weight-semibold);
-  color: var(--text-secondary);
-  transition: all 0.2s;
-  margin-bottom: -2px;
-}
-
-.sidebar-tab:hover {
-  color: var(--text-primary);
-  background: none;
-}
-
-.sidebar-tab.active {
-  color: var(--accent-primary);
-  border-bottom-color: var(--accent-primary);
-}
-
 /* Tab Content */
 .tab-content {
   flex: 1;
@@ -1430,15 +1339,6 @@ p.message-paragraph + p.message-paragraph {
 
 /* Mobile adjustments */
 @media (max-width: 768px) {
-  .sidebar-tabs {
-    padding: 0 var(--spacing-md);
-  }
-
-  .sidebar-tab {
-    padding: var(--spacing-sm) var(--spacing-md);
-    font-size: 0.9rem;
-  }
-
   .search-bar {
     margin: 0 var(--spacing-md) var(--spacing-md) var(--spacing-md);
   }
@@ -1497,18 +1397,57 @@ p.message-paragraph + p.message-paragraph {
 .chat-main, .chat-header-container, .chat-header-buttons, .room-settings-container,
 .chat-header .room-name, .mention-input-container { min-width: 0; }
 .sidebar { box-sizing: border-box; border-right: 1px solid var(--border-subtle); padding: 12px; }
-.sidebar-header { align-items: flex-start; padding: 10px 8px 18px; }
+.sidebar-header { flex-direction: row; justify-content: flex-start; min-height: 44px; padding: 4px 4px 12px 8px; }
+.sidebar-header h1 { flex: 1; min-width: 0; margin: 0; font-size: 24px; font-weight: 700; letter-spacing: -.02em; }
+.sidebar-header .logo { display: flex; }
+:is(.new-chat-btn, .sidebar-back) {
+  display: flex; align-items: center; justify-content: center; flex: none; gap: 10px; width: 44px; height: 44px;
+  padding: 0; border: none; border-radius: 50%; background: none; color: var(--text-primary); cursor: pointer;
+}
+.sidebar-back { margin-left: -8px; }
+.sidebar-back:hover { background: var(--bg-hover); }
+.new-chat-btn { background: var(--accent-muted); color: var(--accent-primary); font-size: 16px; font-weight: 600; }
+.new-chat-btn:hover { background: var(--bg-active); }
+.room-filters { display: flex; flex-wrap: wrap; flex: none; gap: 6px; margin: 0 var(--spacing-sm) 10px; }
+.room-filters button {
+  min-height: 34px; padding: 0 12px; border: 1px solid var(--border-strong); border-radius: 17px;
+  background: none; color: var(--text-secondary); font-size: 14px; font-weight: 600; cursor: pointer;
+}
+.room-filters button:hover { background: var(--bg-hover); }
+.room-filters button[aria-pressed=true] { border-color: transparent; background: var(--button-primary); color: white; }
+.call-card {
+  display: flex; align-items: center; flex: none; gap: 12px; margin: 0 var(--spacing-sm) 10px; padding: 10px 12px;
+  border: 1px solid var(--success); border-radius: 14px;
+}
+.call-card > svg { flex: none; color: var(--success); }
+.call-card > div { flex: 1; display: grid; gap: 2px; min-width: 0; }
+.call-card :is(strong, small) { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.call-card strong { font-size: 15px; }
+.call-card small { color: var(--text-secondary); font-size: 13px; }
+.call-card button {
+  flex: none; min-height: 40px; padding: 0 18px; border: none; border-radius: 20px;
+  background: var(--button-primary); color: white; font-size: 15px; font-weight: 600; cursor: pointer;
+}
+.call-card button:hover:enabled { background: var(--button-primary-hover); }
+.call-card button:disabled { opacity: .5; cursor: not-allowed; }
+.profile-btn {
+  display: flex; align-items: center; flex: none; gap: 12px; margin-top: 8px; padding: 8px; border: none;
+  border-radius: 12px; background: none; color: var(--text-primary); text-align: left; cursor: pointer;
+}
+.profile-btn:hover { background: var(--bg-hover); }
+.profile-btn-text { display: grid; gap: 2px; min-width: 0; }
+.profile-btn strong { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 15px; }
+.profile-btn small { color: var(--text-muted); font-size: 13px; }
+.online-users h3 { padding: 10px 4px 4px; text-align: left; font-size: 13px; font-weight: 600; color: var(--text-muted); }
+button.user-icon-wrapper { flex: none; padding: 0; border: none; border-radius: 50%; background: none; cursor: pointer; z-index: 1; }
+.chat-header button.room-name { justify-content: flex-start; padding: 0; border: none; background: none; color: inherit; text-align: left; cursor: pointer; }
+.sidebar-footer { flex: none; flex-wrap: wrap; border-top: 1px solid var(--border-subtle); }
+.sidebar-footer > * { flex: 1; justify-content: center; white-space: nowrap; text-decoration: none; }
 .sidebar-header .logo { background: none; border: none; padding: 0; }
-.sidebar-header-e2ee { font-style: normal; color: var(--text-muted); gap: 6px; font-size: 12px; }
-.sidebar-header-e2ee svg { color: var(--success); }
-.sidebar-tabs { margin-top: 12px; padding: 0; gap: 0; }
-.sidebar .sidebar-tab { padding-inline: 4px; }
-.sidebar-tab .status-dot { right: -3px; bottom: -3px; width: 9px; height: 9px; }
 .person-status { flex: none; color: var(--text-muted); font-size: 12px; white-space: nowrap; }
-/* A dialog stays when a swipe closes the sidebar behind it */
+/* A dialog stays when a chat opens behind it */
 .sidebar dialog { visibility: visible; }
-.sidebar .sidebar-tab.active { color: #b6baff; }
-.sidebar .search-bar { border-radius: 12px; background: var(--bg-surface); }
+.sidebar .search-bar { border: 1px solid var(--border-subtle); border-radius: 12px; background: var(--bg-surface); }
 .sidebar .search-bar:focus-within { box-shadow: 0 0 0 2px var(--border-accent); }
 .sidebar .search-bar input { outline: none; }
 .sidebar .room-item { padding: 10px 8px; border-radius: 12px; gap: 10px; }
@@ -1529,12 +1468,28 @@ p.message-paragraph + p.message-paragraph {
 .input-area textarea:focus { outline: 0; border-color: #969dff; box-shadow: none; }
 .input-area .send-button:not(:disabled) { background: #5858d9; color: white; border-radius: 12px; }
 @media (min-width: 769px) {
+  .new-chat-btn span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
   .sidebar { width: clamp(280px, 24vw, 344px); flex-shrink: 0; }
   .message-container:not(.system) .message { max-width: min(65%, 640px); }
 }
 @media (max-width: 768px) {
   .sidebar { height: 100dvh; padding-bottom: max(12px,env(safe-area-inset-bottom)); }
   .sidebar:not(.sidebar-open) { visibility: hidden; }
+  .sidebar-header { min-height: 52px; }
+  .sidebar-header h1 { font-size: 28px; }
+  .sidebar-header .logo, .profile-btn-text { display: none; }
+  .profile-btn { position: absolute; top: 12px; right: 12px; margin: 0; }
+  .new-chat-btn {
+    position: absolute; right: 16px; bottom: max(20px, env(safe-area-inset-bottom)); z-index: 3; width: auto; height: 56px; padding: 0 22px;
+    border-radius: 28px; background: var(--button-primary); color: white; box-shadow: 0 6px 18px #0006;
+  }
+  .new-chat-btn:hover { background: var(--button-primary-hover); }
+  /* The last chat can scroll clear of the button */
+  .sidebar .room-list { padding: 0 0 80px; }
+  .sidebar .room-item .room-name { font-size: 16px; }
+  .sidebar :is(.preview-text, .threads-label) { font-size: 14px; }
+  .sidebar :is(.room-timestamp, .room-call, .unread-badge) { font-size: 12px; }
+  .room-filters button { min-height: 40px; padding: 0 12px; border-radius: 20px; }
   .chat-header { padding: 9px 10px; gap: 4px; }
   .input-area { padding: 6px 6px max(6px, env(safe-area-inset-bottom)); gap: 5px; }
   .sidebar .search-bar input, .modal-content input, .new-group-modal input { font-size: 16px; }

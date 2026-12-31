@@ -1,0 +1,19 @@
+.person-card { display: flex; flex-direction: column; gap: 14px; }
+.person-card-who { display: flex; align-items: center; gap: 16px; }
+.person-card-who > div:last-child { display: grid; gap: 4px; min-width: 0; color: var(--text-secondary); font-size: 14px; overflow-wrap: anywhere; }
+.person-card-actions { display: flex; gap: 10px; }
+.person-card-actions .settings-button { flex: 1; justify-content: center; min-height: 46px; }
+.person-card h3 { margin: 6px 0 0; font-size: 14px; font-weight: 600; color: var(--text-secondary); }
+.person-card-room {
+  display: flex; align-items: center; gap: 12px; min-height: 48px; padding: 4px 8px; margin-top: -6px;
+  border: none; border-radius: 12px; background: none; color: var(--text-primary);
+  font: inherit; font-size: 15px; text-align: left; cursor: pointer;
+}
+.person-card-room span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.person-card-room:hover { background: var(--bg-hover); }
+@media (max-width: 768px) {
+  .feedback-dialog:has(.person-card) {
+    width: 100%; max-width: none; margin-bottom: 0; border-width: 1px 0 0; border-radius: 24px 24px 0 0;
+    padding-bottom: max(20px, env(safe-area-inset-bottom));
+  }
+}
