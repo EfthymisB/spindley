@@ -1,5 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
-import { ChevronLeft, ChevronRight, Download, LoaderCircle, X } from 'lucide-react'
+import { ChevronLeft, ChevronRight, Download, X } from 'lucide-react'
+import { SpindleySpinner } from '../motion/Loading'
 import { getFullMediaUrl } from '../config'
 import { downloadFile, useDecryptedFile } from '../utils/decryptedFile'
 import fileHelpers from '../utils/fileHelpers'
@@ -19,7 +20,7 @@ function Slide ({ message }) {
   const url = useImageUrl(message)
   return url
     ? <img src={url} alt={message.media_filename || 'Image'} />
-    : <LoaderCircle className='loading-spinner' aria-label='Loading' />
+    : <SpindleySpinner size={36} label='Loading' />
 }
 
 // Full screen images of a chat. Swipe, use the arrow keys or the buttons to move between them.
@@ -129,7 +130,7 @@ function ImageViewer ({ messages, openedId, onClose, hasOlder = false, loadingOl
         {ids.map((id, i) => (
           <div className='image-viewer-slide' key={id} aria-hidden={i !== index}>
             {id === OLDER
-              ? <LoaderCircle className='loading-spinner' aria-label='Loading older images' />
+              ? <SpindleySpinner label='Loading older images' />
               : Math.abs(i - index) <= 2 && <Slide message={images.find(msg => msg.id === id)} />}
           </div>
         ))}

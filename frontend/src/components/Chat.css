@@ -752,13 +752,6 @@ p.message-paragraph + p.message-paragraph {
   color: var(--text-secondary);
   font-size: var(--font-size-sm);
 }
-.loading-more .loading-spinner {
-  display: block;
-  width: 18px;
-  height: 18px;
-  transform-origin: center;
-  animation: spin 1s linear infinite;
-}
 
 @keyframes spin {
   0% {

@@ -1,0 +1,16 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="64" height="64" viewBox="0 0 64 64" role="img" aria-label="Loading">
+<style>
+.orbit,.core{transform-origin:32px 32px}
+.orbit{animation:round 1.16s linear infinite}
+.core{animation:beat 1.16s cubic-bezier(.65,0,.35,1) infinite}
+@keyframes round{to{transform:rotate(360deg)}}
+@keyframes beat{0%,100%{transform:scale(.92)}50%{transform:scale(1.06)}}
+@media(prefers-reduced-motion:reduce){*{animation:none!important}}
+</style>
+<defs><linearGradient id="ink"><stop stop-color="#8279ff" stop-opacity=".06"/><stop offset="1" stop-color="#8e82ff"/></linearGradient>
+<linearGradient id="ice"><stop stop-color="#8279ff" stop-opacity=".06"/><stop offset="1" stop-color="#40d9cd"/></linearGradient></defs>
+<g class="core"><path transform="translate(10.24 10.24) scale(.085)" fill="#8b84fa" d="M165.336 174.366 C229.124 103.523 321.298 65.223 416.27 69.798 C420.39 69.997 423.801 73.068 424.429 77.145 C429.946 112.954 429.229 149.01 422.698 183.845 C421.92 187.994 418.255 191 413.975 191 L224 191 C212.954 191 204 199.954 204 211 C204 222.046 212.954 231 224 231 L397.314 231 C403.542 231 407.837 237.201 405.562 242.908 C391.847 277.302 372.054 309.435 346.664 337.634 C282.876 408.477 190.702 446.777 95.73 442.202 C91.61 442.003 88.199 438.932 87.571 434.855 C82.054 399.046 82.771 362.99 89.302 328.155 C90.08 324.006 93.745 321 98.025 321 L288 321 C299.046 321 308 312.046 308 301 C308 289.954 299.046 281 288 281 L114.686 281 C108.458 281 104.163 274.799 106.438 269.092 C120.153 234.698 139.946 202.565 165.336 174.366 Z"/></g>
+<g class="orbit" fill="none" stroke-width="5.5" stroke-linecap="round">
+  <path stroke="url(#ink)" d="M6 32A26 26 0 0 1 52 15.39"/>
+  <path stroke="url(#ice)" transform="rotate(180 32 32)" d="M6 32A26 26 0 0 1 52 15.39"/>
+</g></svg>

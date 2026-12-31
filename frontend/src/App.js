@@ -6,6 +6,8 @@ import { getCurrentUser } from './services/api'
 import { getApiUrl } from './config'
 import { clearPreviews } from './utils/notifications'
 import './App.css'
+import { Capacitor } from '@capacitor/core'
+import { LaunchIntro } from './motion/Loading'
 
 function App () {
   const [user, setUser] = useState(null)
@@ -49,11 +51,10 @@ function App () {
     setUser(null)
   }
 
-  if (checking) return null
-
   return (
     <div className='App'>
-      {!user ? (
+      {Capacitor.isNativePlatform() && <LaunchIntro ready={!checking} />}
+      {checking ? null : !user ? (
         <Login onLogin={setUser} />
       ) : (
         <>
