@@ -16,6 +16,21 @@ import com.getcapacitor.BridgeActivity;
 import com.getcapacitor.BridgeWebViewClient;
 
 public class MainActivity extends BridgeActivity {
+    // No notifications for messages that arrive while the chat is on the screen
+    static volatile boolean visible;
+
+    @Override
+    public void onResume() {
+        super.onResume();
+        visible = true;
+    }
+
+    @Override
+    public void onPause() {
+        visible = false;
+        super.onPause();
+    }
+
     // Some WebViews keep the startup media query when Android switches night mode.
     private void syncTheme(WebView view, Configuration config) {
         boolean dark = (config.uiMode & Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES;
@@ -38,6 +53,7 @@ public class MainActivity extends BridgeActivity {
         SplashScreen.installSplashScreen(this);
         registerPlugin(AlertAudioPlugin.class);
         registerPlugin(VoiceMemoPlugin.class);
+        registerPlugin(MessagePreviewsPlugin.class);
         super.onCreate(savedInstanceState);
         // Keep bundled UI assets local, but let WebView handle HTTPS and session cookies.
         bridge.setWebViewClient(new BridgeWebViewClient(bridge) {

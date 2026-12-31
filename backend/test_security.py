@@ -4,6 +4,7 @@ import base64
 import hashlib
 import hmac
 import io
+import json
 import os
 import secrets
 import socket
@@ -18,6 +19,7 @@ from unittest.mock import AsyncMock, patch
 import httpx
 import pyotp
 from cryptography.fernet import Fernet
+from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 from sqlalchemy import select, text
 
 
@@ -431,12 +433,27 @@ async def exercise():
             room = next(r for r in (await request("GET", "rooms", ta))["rooms"] if r["name"] == "private")
             async with main.async_session_maker() as db:
                 assert not (await db.scalars(main.push.recipients(room["id"], 1))).all()
-                [target] = (await db.scalars(main.push.recipients(room["id"], 2))).all()
-                alert = main.push.payload(target, room["id"])["message"]
+                [(target, unread)] = (await db.execute(main.push.recipients(room["id"], 2))).all()
+                assert unread == 0
+                message = {"sender": "Bob", "room": "private", "type": "text", "content": "ciphertext"}
+                alert = main.push.payload(target, room["id"], message, 3)["message"]
                 assert alert["token"] == device["token"]
                 assert alert["data"] == {"route": room["push_route"]}
                 assert alert["notification"] == {"title": "Spindley", "body": "New message"}
                 assert alert["android"]["notification"]["channel_id"] == "messages_quiet"
+            # An app that opens previews gets one that Google cannot read
+            await request("PUT", "push/device", ta, json={**device, "previews": True})
+            async with main.async_session_maker() as db:
+                [target] = (await db.scalars(main.push.recipients(room["id"], 2))).all()
+            for content in ("ciphertext", "x" * 5000):
+                alert = main.push.payload(target, room["id"], {**message, "content": content}, 3)["message"]
+                assert "notification" not in alert and "notification" not in alert["android"]
+                assert set(alert["data"]) == {"route", "channel", "preview"} and len(json.dumps(alert["data"])) < 4096
+                sealed = base64.b64decode(alert["data"]["preview"])
+                opened = json.loads(AESGCM(base64.b64decode(room["push_key"])).decrypt(
+                    sealed[:12], sealed[12:], room["push_route"].encode()))
+                assert opened == {**message, "unread": 3, "content": content if content == "ciphertext" else None}
+            assert room["push_key"] not in str(alert) and b"Bob" not in sealed
             await request("POST", "rooms/private/toggle-mute", ta)
             async with main.async_session_maker() as db:
                 assert not (await db.scalars(main.push.recipients(room["id"], 2))).all()
@@ -472,6 +489,25 @@ async def exercise():
                           json={"new_content":"updated","key_version":"stale"})
             await request("PUT", f"messages/{message_id}", ta,
                           json={"new_content":"updated","key_version":key})
+            # A sent message reaches the other person's phone with its sender, text and unread count
+            await request("POST", "rooms/dm", ta, json={"target_user_id": 2})
+            dm = next(r["name"] for r in (await request("GET", "rooms", ta))["rooms"] if r["room_type"] == "dm")
+            await request("POST", f"rooms/{dm}/keys", ta, json={"encrypted_keys": {"1": "test"}})
+            dm_key = (await request("GET", f"rooms/{dm}/keys", ta))["key_version"]
+            with (patch.dict(os.environ, SPINDLEY_FCM_CREDENTIALS="fixture-only"),
+                  patch.object(main.push, "_authorize", return_value=("project", "access")),
+                  patch.object(main.push, "_send", new_callable=AsyncMock) as sent):
+                await request("PUT", "push/device", tb, json={**device, "previews": True})
+                for unread in (1, 2):
+                    await main.send_message("a", {"room": dm, "content": "opaque", "key_version": dm_key})
+                    await asyncio.gather(*main.push._tasks)
+                    [data] = [c.args[3]["message"]["data"] for c in sent.await_args_list[unread - 1:]]
+                    [target] = [r for r in (await request("GET", "rooms", tb))["rooms"] if r["name"] == dm]
+                    sealed = base64.b64decode(data["preview"])
+                    assert json.loads(AESGCM(base64.b64decode(target["push_key"])).decrypt(
+                        sealed[:12], sealed[12:], target["push_route"].encode())) == {
+                            "sender": "alice", "room": None, "type": "text", "content": "opaque", "unread": unread}
+                await request("DELETE", "push/device", tb)
             # Stars are private to one person and go when the message is deleted
             star = f"messages/{message_id}/star"
             async def starred(token):

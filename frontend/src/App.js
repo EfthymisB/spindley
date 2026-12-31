@@ -4,6 +4,7 @@ import Login from './components/Login'
 import Chat from './components/Chat'
 import { getCurrentUser } from './services/api'
 import { getApiUrl } from './config'
+import { clearPreviews } from './utils/notifications'
 import './App.css'
 
 function App () {
@@ -38,6 +39,7 @@ function App () {
         window.alert('Sign-out could not be confirmed. Clear site cookies on this device before leaving it unattended.')
       }).finally(() => setChecking(false))
     }
+    clearPreviews().catch(error => console.error('Could not remove message previews:', error))
     cryptoService.accountId = null
     cryptoService.keyPair = null
     cryptoService.groupKeys = Object.create(null)

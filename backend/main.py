@@ -76,7 +76,7 @@ from sqlalchemy.orm import selectinload
 
 from database import init_db, get_session, async_session_maker
 import push
-from models import PushDevice
+from models import COUNTS_AS_UNREAD, PushDevice
 from models import Attachment, Feedback, Invitation, LoginSession, LoginChallenge, User, Message, MessageReceipt, Room, RoomMember, MessageReaction, MessageStar
 from auth import (
     decode_session, session_cookie, SESSION_COOKIE, SECURE_COOKIE,
@@ -757,6 +757,7 @@ async def logout(
 class AndroidDevice(BaseModel):
     token: str = Field(min_length=20, max_length=2048, pattern=r"^[a-zA-Z0-9_:-]+$")
     sound: bool
+    previews: bool = False
 
 
 @api.put("/push/device")
@@ -766,9 +767,9 @@ async def register_device(data: AndroidDevice, current_user: User = Depends(get_
         raise HTTPException(503, "Push delivery is not configured")
     sid = decode_session(token)["jti"]
     await session.execute(delete(PushDevice).where(PushDevice.token == data.token, PushDevice.session_id != sid))
-    await session.execute(insert(PushDevice).values(session_id=sid, token=data.token, sound=data.sound)
+    await session.execute(insert(PushDevice).values(session_id=sid, **data.model_dump())
                           .on_conflict_do_update(index_elements=[PushDevice.session_id],
-                                                 set_={"token": data.token, "sound": data.sound}))
+                                                 set_=data.model_dump()))
     await session.commit()
     return {"registered": True}
 
@@ -1366,17 +1367,12 @@ async def get_rooms(
 
     room_data = []
     for room, room_member in user_rooms:
-        # Key rotations and calls that came and went are not something to read
         unread_count = await session.scalar(
             select(func.count(Message.id)).where(
                 Message.room == room.name,
                 Message.id > (room_member.last_read_message_id or 0),
                 Message.sender_id != current_user.id,
-                or_(
-                    Message.message_type.is_(None),
-                    Message.message_type.not_like("system.%"),
-                    Message.message_type == "system.missed_call",
-                ),
+                COUNTS_AS_UNREAD,
             )
         )
 
@@ -1469,7 +1465,9 @@ async def get_rooms(
                     ),
                 },
                 "notifications_muted": room_member.notifications_muted,
-                **({"push_route": push.route(push_session, room.id)} if push_session else {}),
+                **({"push_route": push.route(push_session, room.id),
+                    "push_key": base64.b64encode(push.preview_key(push_session, room.id)).decode()}
+                   if push_session else {}),
                 "background": room_member.background,
                 "avatar_url": avatar_url,
                 "has_online_members": has_online_members,
@@ -4069,7 +4067,7 @@ async def send_message(sid, data):
             },
         )
 
-        push.dispatch(async_session_maker, room_id, user_data["user_id"])
+        push.dispatch(async_session_maker, room, msg)
 
         # Notify sender about delivery receipts
         if delivered_to_users:

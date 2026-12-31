@@ -36,6 +36,8 @@ async def migrate_schema():
             "ADD COLUMN IF NOT EXISTS ban VARCHAR(10)"
         ))
         await conn.execute(text("ALTER TABLE room_members ADD COLUMN IF NOT EXISTS background VARCHAR(30)"))
+        await conn.execute(text(
+            "ALTER TABLE push_devices ADD COLUMN IF NOT EXISTS previews BOOLEAN NOT NULL DEFAULT false"))
         await conn.execute(text("ALTER TABLE messages ADD COLUMN IF NOT EXISTS poll_data JSONB"))
         await conn.execute(text(
             "ALTER TABLE messages ADD COLUMN IF NOT EXISTS media_compressed BOOLEAN NOT NULL DEFAULT false"
