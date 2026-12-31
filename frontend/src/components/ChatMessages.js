@@ -1,13 +1,13 @@
 import React, { useEffect, useState } from 'react'
 import {
   ArrowDown,
-  LoaderCircle,
   MessageCircle,
   MessageCircleOff,
   Upload
 } from 'lucide-react'
 
 import { getMediaTypes } from '../services/api'
+import { SpindleySpinner } from '../motion/Loading'
 
 import ChatMessageItem from './ChatMessageItem'
 import ImageViewer from './ImageViewer'
@@ -203,7 +203,7 @@ const ChatMessages = React.memo(
             {/* Loading more indicator */}
             {loadingOlder && hasMoreMessages && (
               <div className='loading-more' role='status'>
-                <LoaderCircle className='loading-spinner' size={18} aria-hidden />
+                <SpindleySpinner size={20} />
                 Loading older messages...
               </div>
             )}

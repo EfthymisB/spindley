@@ -1,0 +1,16 @@
+.spindley-spinner { display: inline-block; vertical-align: middle; flex: none; }
+.spindley-intro {
+  position: fixed;
+  inset: 0;
+  z-index: 2147483646;
+  background: #10121a;
+  display: grid;
+  place-items: center;
+  transition: opacity .22s ease-out;
+}
+.spindley-intro > img:first-child { width: min(100vw, 83dvh, 420px); }
+.spindley-intro .spindley-spinner { position: absolute; bottom: 9%; }
+.spindley-intro.leaving { opacity: 0; pointer-events: none; }
+@media (prefers-reduced-motion: reduce) {
+  .spindley-intro.leaving { display: none; }
+}
