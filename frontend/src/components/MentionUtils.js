@@ -3,6 +3,7 @@ import rehypeHighlight from 'rehype-highlight'
 import remarkGfm from 'remark-gfm'
 import EmojiConvertor from 'emoji-js'
 import CodeBlock from './CodeBlock'
+import LongText from './LongText'
 import LinkPreview, { firstLink } from './LinkPreview'
 import { useName } from '../utils/people'
 
@@ -69,21 +70,23 @@ export function ProcessContent ({ content, currentUser, mentionedUsers = [], tag
   const link = firstLink(content)
   return (
     <>
-    <ReactMarkdown
-      skipHtml
-      components={{
-        a: LinkRenderer,
-        img: ({ alt }) => alt || null,
-        // The stylesheet keeps the line breaks, so a markdown break would add a second one
-        br: () => null,
-        pre: CodeBlock,
-        p: ({ children }) => <p className='message-paragraph'>{highlight(children)}</p>
-      }}
-      remarkPlugins={remarkPlugins}
-      rehypePlugins={rehypePlugins}
-    >
-      {content}
-    </ReactMarkdown>
+    <LongText>
+      <ReactMarkdown
+        skipHtml
+        components={{
+          a: LinkRenderer,
+          img: ({ alt }) => alt || null,
+          // The stylesheet keeps the line breaks, so a markdown break would add a second one
+          br: () => null,
+          pre: CodeBlock,
+          p: ({ children }) => <p className='message-paragraph'>{highlight(children)}</p>
+        }}
+        remarkPlugins={remarkPlugins}
+        rehypePlugins={rehypePlugins}
+      >
+        {content}
+      </ReactMarkdown>
+    </LongText>
     {link && <LinkPreview url={link} />}
     </>
   )

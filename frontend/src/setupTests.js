@@ -1,3 +1,5 @@
 import '@testing-library/jest-dom/vitest'
 
-window.matchMedia ??= () => ({ matches: false }) // jsdom has none
+// jsdom has none
+window.matchMedia ??= () => ({ matches: false })
+window.ResizeObserver ??= class { observe () {} disconnect () {} }

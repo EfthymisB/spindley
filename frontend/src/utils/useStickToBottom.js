@@ -28,11 +28,18 @@ export const useStickToBottom = (listRef, chatId) => {
       clientHeight = list.clientHeight
     })
 
+    // Opening a long message leaves the reader where they were
+    const onClick = event => {
+      if (event.target.closest('.read-more')) atBottom.current = false
+    }
+
     list.addEventListener('scroll', onScroll)
+    list.addEventListener('click', onClick)
     observer.observe(list)
     observer.observe(contentRef.current)
     return () => {
       list.removeEventListener('scroll', onScroll)
+      list.removeEventListener('click', onClick)
       observer.disconnect()
     }
   }, [])
