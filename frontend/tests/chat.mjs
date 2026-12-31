@@ -449,6 +449,27 @@ try {
   await bob.getByText('Message copied').waitFor()
   assert.equal((await bob.evaluate(() => navigator.clipboard.readText())).replaceAll('\r', ''), 'first\nsecond\n\nfourth')
   console.log('Message copied')
+  // A long message is collapsed. Opening it keeps the place, closing it keeps it on the screen
+  await field.fill('Long story\n' + 'and then\n'.repeat(60) + 'the end')
+  await field.press('Enter')
+  const story = rows(bob).filter({ hasText: 'Long story' })
+  const chat = bob.locator('.messages').first()
+  const storyHeight = async () => (await story.boundingBox()).height
+  await story.getByRole('button', { name: 'Read more' }).waitFor()
+  assert.ok(await storyHeight() < 450)
+  const top = () => story.locator('.message').evaluate(message => message.getBoundingClientRect().top)
+  await bob.waitForTimeout(300)
+  const start = await top()
+  await story.getByRole('button', { name: 'Read more' }).click()
+  await bob.waitForTimeout(100)
+  assert.ok(await storyHeight() > 1000)
+  assert.ok(Math.abs(await top() - start) < 2, 'The chat moved when a message was opened')
+  await story.getByRole('button', { name: 'Read less' }).click()
+  assert.ok(await storyHeight() < 450)
+  await story.getByRole('button', { name: 'Read more' }).waitFor()
+  const [shown, list] = [await story.boundingBox(), await chat.boundingBox()]
+  assert.ok(shown.y >= list.y - 2 && shown.y + shown.height <= list.y + list.height + 2, 'Closed message off the screen')
+  console.log('Long message opened and closed')
   // A link gets a preview with the page's title and picture.
   await field.fill(`Look at ${process.env.PREVIEW_PAGE}/.`)
   await field.press('Enter')

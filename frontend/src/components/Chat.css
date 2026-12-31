@@ -718,6 +718,29 @@
   white-space: pre-line;
 }
 
+.long-text.collapsed {
+  max-height: 320px;
+  overflow: hidden;
+  -webkit-mask-image: linear-gradient(black 75%, transparent);
+  mask-image: linear-gradient(black 75%, transparent);
+}
+
+.read-more {
+  align-self: flex-start;
+  min-height: 32px;
+  padding: 0;
+  border: none;
+  background: none;
+  color: inherit;
+  font: inherit;
+  font-weight: bold;
+  cursor: pointer;
+}
+
+.read-more:hover {
+  text-decoration: underline;
+}
+
 p.message-paragraph + p.message-paragraph {
   margin-top: 1em;
 }
