@@ -42,9 +42,13 @@ public class PushServiceTest {
     private Notification shown(JSONObject rooms) throws Exception {
         Previews.save(context, rooms);
         PushService.show(context, PUSH);
+        return find(ROUTE);
+    }
+
+    private Notification find(String tag) throws Exception {
         for (int i = 0; i < 50; i++) {
             for (StatusBarNotification item : manager.getActiveNotifications()) {
-                if (ROUTE.equals(item.getTag())) return item.getNotification();
+                if (tag.equals(item.getTag())) return item.getNotification();
             }
             Thread.sleep(100);
         }
@@ -67,6 +71,25 @@ public class PushServiceTest {
     @Test
     public void namesTheSenderWithoutTheRoomKey() throws Exception {
         check(shown(new JSONObject().put(ROUTE, new JSONObject().put("seal", SEAL))), "Zoë · Family", "New message", 3);
+    }
+
+    @Test
+    public void ringsUntilTheCallIsOver() throws Exception {
+        String call = "0123456789abcdef0123456789abcdef";
+        Map<String, String> push = Map.of("call", call, "route", ROUTE, "caller", PUSH.get("preview"));
+        Previews.save(context, new JSONObject().put(ROUTE, new JSONObject().put("seal", SEAL)));
+        Ringing.show(context, push);
+        Notification notification = find(call);
+        assertEquals("Zoë", notification.extras.getString(Notification.EXTRA_TITLE));
+        assertEquals(Notification.CATEGORY_CALL, notification.category);
+        assertNotNull(notification.fullScreenIntent);
+        assertTrue((notification.flags & Notification.FLAG_INSISTENT) != 0);
+        assertEquals(android.media.RingtoneManager.getDefaultUri(android.media.RingtoneManager.TYPE_RINGTONE),
+            manager.getNotificationChannel("calls").getSound());
+        Ringing.stop(context, call);
+        Ringing.show(context, push); // Late, after the end
+        Thread.sleep(500);
+        for (StatusBarNotification item : manager.getActiveNotifications()) assertNotEquals(call, item.getTag());
     }
 
     @Test

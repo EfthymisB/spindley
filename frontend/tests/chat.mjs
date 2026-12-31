@@ -1216,8 +1216,9 @@ try {
   await device.locator('.sidebar-tabs').getByText('People').click()
   assert.ok(await device.locator('.user-call-icon').isDisabled())
   await device.locator('.sidebar-tabs').getByText('Rooms').click()
-  // Calls that came and went do not count as unread.
-  assert.equal(await bob.locator('.room-item .unread-badge').count(), 0)
+  // Calls that came and went do not count as unread. The one that Alice cancelled is a missed call.
+  assert.equal(await bob.locator('.room-item .unread-badge').count(), 1)
+  assert.equal(await bob.locator('.room-item').filter({ hasText: 'alice' }).locator('.unread-badge').innerText(), '1')
   console.log('Running call shown in the room and joined from there')
   await alice.locator('.video-container.remote:not(.loading)').waitFor()
   const inspect = () => alice.evaluate(async () => {

@@ -1,12 +1,34 @@
 roadmap:
   - date: "Dec 31 2026"
     items:
+      - feature: "**Calls ring in the Android app even when it is closed** or the phone is locked. Answer or decline from the notification. Needs the latest Android app."
+        completed: true
+        time: "02:31"
+      - feature: "**Call people who are offline.** Their devices ring for 40 seconds, also one they open in the meantime. If nobody answers, they find a missed call in the chat."
+        completed: true
+        time: "02:31"
+      - feature: "**Notifications for room calls:** the Android app tells you when someone starts one."
+        completed: true
+        time: "02:31"
+      - feature: "**Android calls carry on in the background** and with the screen off. A notification shows that you are in a call and lets you hang up."
+        completed: true
+        time: "02:31"
+      - feature: "**The Android app tells you when a new version is ready** and downloads it for you. For this you have to install the app once more: have your recovery phrase at hand, remove the old app and install the new one."
+        completed: true
+        time: "02:31"
       - feature: "**The Spindley logo comes together** when you open the Android app. The animation skips if you have reduced motion turned on."
         completed: true
         time: "02:10"
       - feature: "**A new Spindley spinner** appears while older messages and full-screen images load."
         completed: true
         time: "02:10"
+    bugfixes:
+      - bug: "**Android app:** saving photos, videos, documents and your key backup works. You choose the folder."
+        fixed: true
+        time: "02:31"
+      - bug: "**Missed calls:** a call that is cancelled before you answer now leaves a missed call in the chat."
+        fixed: true
+        time: "02:31"
   - date: "Dec 30 2026"
     items:
       - feature: "**Spindley for Android,** a first beta. Your chats in an app of their own that follows your phone's light or dark theme and back button."

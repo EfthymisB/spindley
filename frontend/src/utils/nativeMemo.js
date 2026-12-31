@@ -1,4 +1,5 @@
 import { registerPlugin } from '@capacitor/core'
+import { toBase64 } from './saveFile'
 
 const memo = registerPlugin('VoiceMemo')
 
@@ -59,12 +60,7 @@ export function nativeMemo (blob, onPlaying, onTime, onError) {
       try {
         indexed ??= await indexedMemo(blob)
         if (id !== token) return
-        const data = await new Promise((resolve, reject) => {
-          const reader = new FileReader()
-          reader.onload = () => resolve(reader.result.split(',')[1])
-          reader.onerror = () => reject(reader.error)
-          reader.readAsDataURL(indexed)
-        })
+        const data = await toBase64(indexed)
         if (id !== token) return
         await memo.play({ id, data, position, speed })
         poll(token)

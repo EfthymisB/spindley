@@ -564,6 +564,65 @@ async def exercise():
             assert not told("call_ended") and main.direct_calls == {"a": {"b"}}
             await main.call_ended("b", {"target_sid":"a"})
             assert told("call_ended") == {"a"} and not main.direct_calls
+            # A phone rings while its app is closed, and the call waits for it to connect
+            await main.disconnect("b")
+            async def call_bob():
+                emit.reset_mock()
+                await main.call_user("a", {"target_username":"bob","signal":"offer"})
+                await asyncio.gather(*main.push._tasks)
+            await call_bob()
+            assert told("call_failed") == {"a"} and not main.direct_calls and not main.ringing
+            def missed():
+                return [c.args[1]["content"] for c in emit.await_args_list if c.args[0] == "new_message"]
+            assert missed() == ["📞 Missed call from alice"]
+            with (patch.dict(os.environ, SPINDLEY_FCM_CREDENTIALS="fixture-only"),
+                  patch.object(main.push, "_authorize", return_value=("project", "access")),
+                  patch.object(main.push, "_send", new_callable=AsyncMock) as sent):
+                await request("PUT", "push/device", tb, json={**device, "previews": True})
+                def pushed():
+                    data = [c.args[3]["message"]["data"] for c in sent.await_args_list]
+                    sent.reset_mock()
+                    return data
+                await call_bob()
+                [alert] = pushed()
+                [target] = [r for r in (await request("GET", "rooms", tb))["rooms"] if r["name"] == dm]
+                sealed = base64.b64decode(alert["caller"])
+                assert "alice" not in str(alert) and json.loads(AESGCM(base64.b64decode(target["push_key"])).decrypt(
+                    sealed[:12], sealed[12:], target["push_route"].encode()))["sender"] == "alice"
+                await main.direct_signal("a", {"signal":"route"})
+                assert await connect("b", tb, 2)
+                await main.user_connected("b", {})
+                assert told("incoming_call") == told("direct_signal") == {"b"}
+                await main.disconnect("b")
+                assert not told("call_ended") and main.direct_calls == {"a": set()}
+                await request("POST", f"calls/{alert['call']}/decline", ta)
+                assert main.ringing
+                await request("POST", f"calls/{alert['call']}/decline", tb)
+                await asyncio.gather(*main.push._tasks)
+                assert told("call_declined") == {"a"} and not main.direct_calls and not main.ringing and not missed()
+                assert pushed() == [{"call": alert["call"], "over": "1"}]
+                # Hanging up before the answer, or waiting too long, leaves a missed call on the phone too
+                await call_bob()
+                await main.call_ended("a", {})
+                await asyncio.gather(*main.push._tasks)
+                assert missed() == ["📞 Missed call from alice"]
+                assert [set(data) for data in pushed()] == [
+                    {"call", "route", "caller"}, {"call", "over"}, {"route", "channel", "preview"}]
+                with patch.object(main, "RING_SECONDS", 0):
+                    await call_bob()
+                    while not missed():  # Stopped by the time limit of this test when it never comes
+                        await asyncio.sleep(0.01)
+                assert told("call_missed") == {"a"} and len(missed()) == 1 and not main.direct_calls
+                await asyncio.gather(*main.push._tasks)
+                # Do Not Disturb stays quiet
+                async with main.async_session_maker() as db:
+                    await db.execute(main.update(main.User).where(main.User.id == 2).values(status="dnd"))
+                    await db.commit()
+                    assert not await main.push.phones(db, 2)
+                    await db.execute(main.update(main.User).where(main.User.id == 2).values(status="available"))
+                    await db.commit()
+                await request("DELETE", "push/device", tb)
+            assert await connect("b", tb, 2)
             with tempfile.TemporaryDirectory() as folder, patch.object(main, "VOICE_MEMOS_DIR", Path(folder)):
                 files = {"file": ("voice.webm", b"ciphertext", "audio/webm")}
                 await request("POST","upload-voice-memo?room=private",tb,403,files=files)

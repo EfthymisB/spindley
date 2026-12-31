@@ -209,6 +209,7 @@
   position: relative;
 }
 
+.user-last-seen + .user-call-icon { margin-left: 0; }
 .user-last-seen {
   display: flex;
   margin-left: auto;
