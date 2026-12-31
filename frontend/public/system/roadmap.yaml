@@ -1,6 +1,10 @@
 roadmap:
   - date: "Dec 31 2026"
     items:
+      - feature: "**Emoji, media, voice memos and polls** are next to the text field when there is room, without the + button. On phones their panel closes once you choose a file."
+        completed: true
+        time: "17:30"
+        issue: 116
       - feature: "**New landing page** on computers. Your latest chats show their icon, last message and time, over slowly drifting threads."
         completed: true
         time: "17:10"

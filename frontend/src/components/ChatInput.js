@@ -64,6 +64,15 @@ const ChatInput = React.memo(
     // Message to edit next, while asking what to do with the changes to this one
     const [nextEdit, setNextEdit] = useState(null)
     const [showInputActions, setShowInputActions] = useState(false)
+    // Too narrow for the options beside the text field, as on phones and in threads
+    const [compact, setCompact] = useState(() => window.innerWidth < 560)
+    const watchWidth = useCallback(area => {
+      const measure = () => area.offsetWidth && setCompact(area.offsetWidth < 560)
+      measure()
+      const observer = new ResizeObserver(measure)
+      observer.observe(area)
+      return () => observer.disconnect()
+    }, [])
     const [showPollCreator, setShowPollCreator] = useState(false)
     // Chats and threads with a voice memo being recorded or waiting to be sent
     const [memoPlaces, setMemoPlaces] = useState([])
@@ -82,7 +91,6 @@ const ChatInput = React.memo(
       setReplyingTo,
       setEditingMessage,
       setInputMessage,
-      setShowInputActions,
       focusInput: () => {
         document.querySelector('.input-area textarea')?.focus()
       }
@@ -145,7 +153,6 @@ const ChatInput = React.memo(
             const file = item.getAsFile()
 
             if (file && mediaUploadRef.current) {
-              setShowInputActions(true)
               mediaUploadRef.current.showPreview(file)
             }
           }
@@ -558,6 +565,7 @@ const ChatInput = React.memo(
 
     // Preview media callback
     const handlePreviewMedia = () => {
+      setShowInputActions(false)
       if (mentionInputRef.current) {
         mentionInputRef.current.focusInput()
       }
@@ -654,19 +662,21 @@ const ChatInput = React.memo(
           </div>
         )}
 
-        <div className='input-area'>
-          <button
-            className={`expand-input-actions-btn ${
-              showInputActions ? 'expanded' : ''
-            }`}
-            aria-label='Message options' aria-expanded={showInputActions}
-            onClick={toggleShowInputActions}
-          >
-            <Plus size={22} />
-          </button>
+        <div className='input-area' ref={watchWidth}>
+          {compact && (
+            <button
+              className={`expand-input-actions-btn ${
+                showInputActions ? 'expanded' : ''
+              }`}
+              aria-label='Message options' aria-expanded={showInputActions}
+              onClick={toggleShowInputActions}
+            >
+              <Plus size={22} />
+            </button>
+          )}
 
           <div
-            className={`input-extra-actions-container ${
+            className={`input-extra-actions-container ${compact ? 'floating' : ''} ${
               showInputActions ? 'expanded' : ''
             }`}
             ref={inputActionsRef}

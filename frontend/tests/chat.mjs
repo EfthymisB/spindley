@@ -909,6 +909,17 @@ try {
     await alice.locator('.media-preview-container').waitFor({ state: 'detached' })
   }
   const photo = await sample('photo')
+  // On a phone the panel with the options makes room for the file
+  await alice.setViewportSize({ width: 390, height: 844 })
+  await alice.getByLabel('Message options').click()
+  const options = alice.locator('.input-extra-actions-container')
+  await options.waitFor()
+  await chooseFile(photo)
+  await alice.locator('.media-preview-container').waitFor()
+  await options.waitFor({ state: 'hidden' })
+  await alice.locator('.media-preview-container').getByLabel('Cancel').click()
+  await alice.setViewportSize({ width: 1440, height: 960 })
+  await options.waitFor()
   for (const compressed of [true, false]) {
     await chooseFile(photo)
     assert.ok(await compress.isChecked())
@@ -938,7 +949,8 @@ try {
     return video.videoHeight === 720 && video.webkitAudioDecodedByteCount > 0 && video.webkitVideoDecodedByteCount > 0
   })
   console.log('Photo and video compressed on the device')
-  await alice.getByLabel('Message options').click()
+  // With room beside the text field the options need no button
+  assert.equal(await alice.getByLabel('Message options').count(), 0)
   await alice.locator('.voice-memo-button').click()
   await alice.waitForTimeout(3200)
   assert.ok(await alice.locator('.voice-memo-live span').count() > 20, 'No live waveform')
@@ -1015,7 +1027,6 @@ try {
   await bob.setViewportSize({ width: 1440, height: 960 })
   console.log('Voice memo sped up and moved through')
   // Sent straight from the recording, without a stop in between.
-  await alice.getByLabel('Message options').click()
   await alice.locator('.voice-memo-button').click()
   await alice.locator('.voice-memo-live span').nth(5).waitFor({ state: 'attached' })
   await sendMemo.click()
@@ -1666,7 +1677,6 @@ try {
   // Opening another chat stops a recording, which waits in its own chat.
   const memoBar = alice.locator('.voice-memo-bar')
   await field.fill('Unfinished text')
-  await alice.getByLabel('Message options').click()
   await alice.locator('.voice-memo-button').click()
   await alice.locator('.voice-memo-live span').nth(5).waitFor({ state: 'attached' })
   assert.equal(await alice.locator('.input-area textarea').isVisible(), false)

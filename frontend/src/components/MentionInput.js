@@ -82,13 +82,27 @@ const MentionInput = forwardRef(
 
     // As tall as the text, up to the limit in the stylesheet. The placeholder changes when a chat opens.
     // Before that the box is hidden and has no height to measure.
-    useLayoutEffect(() => {
+    const fitText = useCallback(() => {
       const textarea = textareaRef.current
       textarea.style.height = 'auto'
       if (!textarea.scrollHeight) return
       const border = textarea.offsetHeight - textarea.clientHeight
       textarea.style.height = `${textarea.scrollHeight + border}px`
-    }, [value, placeholder])
+    }, [])
+    useLayoutEffect(fitText, [value, placeholder])
+
+    // A new width wraps the text differently
+    useEffect(() => {
+      const textarea = textareaRef.current
+      let width = textarea.offsetWidth
+      const observer = new ResizeObserver(() => {
+        if (textarea.offsetWidth === width) return
+        width = textarea.offsetWidth
+        fitText()
+      })
+      observer.observe(textarea)
+      return () => observer.disconnect()
+    }, [])
 
     const insertSuggestion = useCallback(
       ({ text }) => {

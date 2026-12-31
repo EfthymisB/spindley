@@ -1219,20 +1219,24 @@ p.message-paragraph + p.message-paragraph {
 }
 
 .input-extra-actions-container {
+  position: relative; /* Emojis and GIFs open above it */
+  z-index: var(--z-dropdown);
+  display: flex;
+  align-items: center;
+}
+.input-extra-actions-container.floating {
   position: absolute;
   bottom: calc(100% + 8px);
   left: 8px;
-  z-index: var(--z-dropdown);
   display: none;
   gap: 4px;
   padding: 6px;
-  align-items: center;
   border-radius: 16px;
   border: 1px solid var(--border-strong);
   background: var(--bg-elevated);
   box-shadow: 0 8px 24px #0005;
 }
-.input-extra-actions-container.expanded { display: flex; }
+.input-extra-actions-container.floating.expanded { display: flex; }
 .input-extra-actions-container .gif-picker-container { left: 0; bottom: 100%; }
 .input-extra-actions-container :is(button.input-action, .input-action > button) {
   display: grid;
