@@ -1016,6 +1016,16 @@ try {
     assert.ok((await alice.getByRole('heading', { name: 'Chats' }).boundingBox()).y >= height)
     const newChat = await alice.getByTitle('New chat').boundingBox()
     assert.ok(newChat.y + newChat.height <= 844, 'New chat below the screen during a call')
+    // Dialogs stay below the bar, which keeps its buttons
+    await openTab(alice, 'You')
+    for (const [button, dialog] of [['View Roadmap', 'roadmap'], ['Privacy & Security FAQ', 'faq']]) {
+      await alice.getByTitle(button).click()
+      const box = await alice.locator(`.${dialog}-modal`).boundingBox()
+      assert.ok(box.y >= height && box.y + box.height <= 844, dialog + ' behind the call')
+      await alice.locator(`.${dialog}-close`).click()
+      await alice.locator(`.${dialog}-modal`).waitFor({ state: 'detached' })
+    }
+    await openTab(alice, 'Rooms')
     await enter(alice)
     await bar.locator('.call-info').click()
     await alice.waitForFunction(() => document.querySelector('.call-interface').getBoundingClientRect().height === innerHeight)

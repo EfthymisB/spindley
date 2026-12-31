@@ -802,4 +802,12 @@
     top: 52px;
     height: calc(100dvh - 52px);
   }
+
+  /* Dialogs too, so that the bar does not cover their close button */
+  body:has(.call-interface.pip-mode, .active-call)
+    :is(.roadmap-modal-overlay, .faq-modal-overlay, .modal-overlay-key-backup, .poll-creator-overlay, .totp-overlay) {
+    top: 52px;
+
+    > * { max-height: 100%; }
+  }
 }
