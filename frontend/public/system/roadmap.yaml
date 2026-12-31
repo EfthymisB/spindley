@@ -1,6 +1,10 @@
 roadmap:
   - date: "Dec 31 2026"
     items:
+      - feature: "**New landing page** on computers. Your latest chats show their icon, last message and time, over slowly drifting threads."
+        completed: true
+        time: "17:10"
+        issue: 112
       - feature: "**Wow** 😮 is a new reaction to messages."
         completed: true
         time: "16:25"
@@ -72,6 +76,14 @@ roadmap:
         completed: true
         time: "02:10"
     bugfixes:
+      - bug: "**Text you type while a message is being sent** stays in the text field."
+        fixed: true
+        time: "17:40"
+        issue: 113
+      - bug: "**The last message of a chat** is readable before you open the chat on a new device. It said [Encrypted]."
+        fixed: true
+        time: "17:40"
+        issue: 114
       - bug: "**The menus of a message** are no longer cut off next to wide messages or in threads."
         fixed: true
         time: "16:30"

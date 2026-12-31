@@ -12,9 +12,124 @@ import {
   Video
 } from 'lucide-react'
 import Avatar from './Avatar'
+import { getRoomKeys } from '../services/api'
 import cryptoService from '../services/crypto'
 import Utils from './Utils'
 import { useName } from '../utils/people'
+
+// What a chat looks like in the list and on the landing page
+export function RoomSummary ({ room, userId }) {
+  const [decryptedPreview, setDecryptedPreview] = useState('[Encrypted]')
+  const name = useName()
+
+  useEffect(() => {
+    const message = room.last_message
+    if (message?.type !== 'text') {
+      setDecryptedPreview(message?.content || 'No messages yet')
+      return
+    }
+    let outdated = false
+    const decryptPreview = async () => {
+      await cryptoService.ready
+      let content = cryptoService.groupKeys[room.name] &&
+        (await cryptoService.decryptGroupMessage(message)).content
+      if (!content || content === '[Encrypted]') {
+        // Opening the chat keeps its key, after checking the members. Until then it only reads this message
+        const { data } = await getRoomKeys(room.name)
+        if (data.encrypted_key) {
+          const key = await cryptoService.decryptGroupKey(data.encrypted_key)
+          content = await cryptoService.decryptConentFromMessage(message, key)
+        }
+      }
+      return content || '[Encrypted]'
+    }
+    decryptPreview().catch(error => {
+      console.error(`Failed to decrypt preview for ${room.name}:`, error)
+      return '[Encrypted]'
+    }).then(content => { if (!outdated) setDecryptedPreview(content) })
+    return () => { outdated = true }
+  }, [room.last_message?.id, room.last_message?.content, room.name])
+
+  return (
+    <>
+      <div className='room-icon-wrapper'>
+        <div className='room-avatar'>
+          <Avatar
+            avatarUrl={room.avatar_url}
+            username={room.display_name || room.name}
+            size='medium'
+            className={room.room_type === 'dm' ? '' : 'group-avatar'}
+          />
+        </div>
+        {room.has_online_members && (
+          <div className='online-indicator' title='Members online'></div>
+        )}
+      </div>
+
+      <div className='room-content'>
+        <div className='room-header'>
+          <span className='room-name'>{room.display_name}</span>
+          {room.call && (
+            <span className='room-call' title='Call in progress'>
+              <Phone size={12} /> {room.call.user_ids.length}
+            </span>
+          )}
+          {room.last_message?.time && (
+            <span className='room-timestamp'>
+              {Utils.formatTimestamp(room.last_message.time)}
+            </span>
+          )}
+        </div>
+
+        <div className='room-preview'>
+          {room.last_message?.content ? (
+            <span className='preview-text'>
+              {room.room_type === 'group' &&
+                !room.last_message.type?.startsWith('system.') &&
+                `${
+                  room.last_message.sender_id === userId
+                    ? 'You: '
+                    : name(room.last_message.sender_username) + ': '
+                }`}
+              {room.last_message.type === 'deleted'
+                ? 'Deleted message'
+                : room.last_message.type === 'poll'
+                ? 'Poll'
+                : room.last_message.type === 'voice_memo'
+                ? 'Voice memo'
+                : decryptedPreview}
+              {room.last_message.type === 'deleted' ? (
+                <Trash2 size={18} />
+              ) : room.last_message.type === 'voice_memo' ? (
+                <AudioLines size={18} />
+              ) : room.last_message.type === 'image' ? (
+                <ImageIcon size={18} />
+              ) : room.last_message.type === 'video' ? (
+                <Video size={18} />
+              ) : room.last_message.type === 'poll' ? (
+                <BarChart3 size={18} />
+              ) : null}
+            </span>
+          ) : (
+            <span className='preview-text empty'>No messages yet</span>
+          )}
+          {room.notifications_muted ? (
+            <BellOff
+              size={16}
+              className='mute-indicator'
+              style={{ verticalAlign: 'middle' }}
+            />
+          ) : room.unread_count > 0 ? (
+            <span className='unread-badge'>{room.unread_count}</span>
+          ) : (
+            room.last_message && room.last_message.sender_id === userId &&
+            Utils.getMessageReceiptIcon(room.last_message)
+          )}
+        </div>
+      </div>
+    </>
+  )
+}
 
 const RoomItem = memo(
   ({
@@ -28,39 +143,6 @@ const RoomItem = memo(
     onThreadClick,
     decryptedThreadPreviews
   }) => {
-    const [decryptedPreview, setDecryptedPreview] = useState('[Encrypted]')
-    const [isDecrypting, setIsDecrypting] = useState(false)
-    const name = useName()
-
-    useEffect(() => {
-      const decryptPreview = async () => {
-        // Skip decryption if no message or not a text message
-        if (room.last_message?.type !== 'text') {
-          setDecryptedPreview(room.last_message?.content || 'No messages yet')
-          return
-        }
-
-        // Skip if already decrypting
-        if (isDecrypting) return
-
-        try {
-          setIsDecrypting(true)
-
-          const decrypted = await cryptoService.decryptGroupMessage(
-            room.last_message
-          )
-          setDecryptedPreview(decrypted.content)
-        } catch (error) {
-          console.error(`Failed to decrypt preview for ${room.name}:`, error)
-          setDecryptedPreview('[Encrypted]')
-        } finally {
-          setIsDecrypting(false)
-        }
-      }
-
-      decryptPreview()
-    }, [room.last_message?.id, room.last_message?.content, room.name])
-
     const hasThreads = threads && threads.length > 0
 
     return (
@@ -78,81 +160,7 @@ const RoomItem = memo(
           }}
           onClick={() => onRoomChange(room)}
         >
-          <div className='room-icon-wrapper'>
-            <div className='room-avatar'>
-              <Avatar
-                avatarUrl={room.avatar_url}
-                username={room.display_name || room.name}
-                size='medium'
-                className={room.room_type === 'dm' ? '' : 'group-avatar'}
-              />
-            </div>
-            {room.has_online_members && (
-              <div className='online-indicator' title='Members online'></div>
-            )}
-          </div>
-
-          <div className='room-content'>
-            <div className='room-header'>
-              <span className='room-name'>{room.display_name}</span>
-              {room.call && (
-                <span className='room-call' title='Call in progress'>
-                  <Phone size={12} /> {room.call.user_ids.length}
-                </span>
-              )}
-              {room.last_message?.time && (
-                <span className='room-timestamp'>
-                  {Utils.formatTimestamp(room.last_message.time)}
-                </span>
-              )}
-            </div>
-
-            <div className='room-preview'>
-              {room.last_message?.content ? (
-                <span className='preview-text'>
-                  {room.room_type === 'group' &&
-                    !room.last_message.type?.startsWith('system.') &&
-                    `${
-                      room.last_message.sender_id === userId
-                        ? 'You: '
-                        : name(room.last_message.sender_username) + ': '
-                    }`}
-                  {room.last_message.type === 'deleted'
-                    ? 'Deleted message'
-                    : room.last_message.type === 'poll'
-                    ? 'Poll'
-                    : room.last_message.type === 'voice_memo'
-                    ? 'Voice memo'
-                    : decryptedPreview}
-                  {room.last_message.type === 'deleted' ? (
-                    <Trash2 size={18} />
-                  ) : room.last_message.type === 'voice_memo' ? (
-                    <AudioLines size={18} />
-                  ) : room.last_message.type === 'image' ? (
-                    <ImageIcon size={18} />
-                  ) : room.last_message.type === 'video' ? (
-                    <Video size={18} />
-                  ) : room.last_message.type === 'poll' ? (
-                    <BarChart3 size={18} />
-                  ) : null}
-                </span>
-              ) : (
-                <span className='preview-text empty'>No messages yet</span>
-              )}
-              {room.notifications_muted ? (
-                <BellOff
-                  size={16}
-                  className='mute-indicator'
-                  style={{ verticalAlign: 'middle' }}
-                />
-              ) : room.unread_count > 0 ? (
-                <span className='unread-badge'>{room.unread_count}</span>
-              ) : (
-                room.last_message?.sender_id === userId &&
-                Utils.getMessageReceiptIcon(room.last_message)
-              )}
-            </div>
-          </div>
+          <RoomSummary room={room} userId={userId} />
         </div>
 
         {/* Threads Section */}
