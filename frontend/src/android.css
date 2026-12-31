@@ -12,6 +12,8 @@ html.android { background: var(--bg-app); color-scheme: dark; }
   min-height: 48px;
   box-sizing: border-box;
 }
+/* Their field is only as high as the text field */
+.android .voice-memo-track button { min-width: 0; min-height: 0; }
 .android .sidebar .room-item { min-height: 56px; box-sizing: border-box; }
 .android :is(.room-title, .room-name, .mention-input-container) { min-width: 0; }
 .android .panel-divider { display: none; }

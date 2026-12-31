@@ -1,5 +1,5 @@
 import React, { useState, useRef, useEffect } from 'react'
-import { LoaderCircle, Send, Square, Trash2 } from 'lucide-react'
+import { LoaderCircle, Mic, Pause, Send, Square, Trash2 } from 'lucide-react'
 import { VoiceMemoPlayback, formatTime, pauseVoiceMemos } from './VoiceMemoPlayer'
 import { loudness } from '../utils/waveform'
 import './VoiceMemo.css'
@@ -8,6 +8,7 @@ import './VoiceMemo.css'
 // Hidden while another chat is open.
 function VoiceMemoRecorder ({ hidden, onSend, onClose, onError }) {
   const [started, setStarted] = useState(false)
+  const [paused, setPaused] = useState(false)
   const [seconds, setSeconds] = useState(0)
   const [levels, setLevels] = useState([])
   const [memo, setMemo] = useState(null) // { blob, url } once recorded
@@ -47,12 +48,18 @@ function VoiceMemoRecorder ({ hidden, onSend, onClose, onError }) {
       recorderRef.current = recorder
       setStarted(true)
 
-      const start = performance.now()
+      let recorded = 0
+      let last = performance.now()
       timer = setInterval(() => {
+        const now = performance.now()
+        const passed = now - last
+        last = now
+        if (recorder.state === 'paused') return
+        recorded += passed
         analyser.getFloatTimeDomainData(samples)
         const level = Math.min(1, loudness(samples) * 5) // Normal speech is around 0.1
         setLevels(levels => [...levels.slice(-199), level])
-        setSeconds((performance.now() - start) / 1000)
+        setSeconds(recorded / 1000)
       }, 80)
     }
 
@@ -68,14 +75,25 @@ function VoiceMemoRecorder ({ hidden, onSend, onClose, onError }) {
 
     return () => {
       closed = true
-      if (recorderRef.current?.state === 'recording') recorderRef.current.stop()
+      stop()
       release()
       URL.revokeObjectURL(url)
     }
   }, [])
 
   const stop = () => {
-    if (recorderRef.current?.state === 'recording') recorderRef.current.stop()
+    const recorder = recorderRef.current
+    if (recorder && recorder.state !== 'inactive') recorder.stop()
+  }
+
+  const togglePause = () => {
+    const recorder = recorderRef.current
+    if (recorder.state === 'recording') recorder.pause()
+    else if (recorder.state === 'paused') {
+      pauseVoiceMemos()
+      recorder.resume()
+    }
+    setPaused(recorder.state === 'paused')
   }
 
   // Opening another chat stops the recording. It waits here to be sent or deleted.
@@ -117,6 +135,15 @@ function VoiceMemoRecorder ({ hidden, onSend, onClose, onError }) {
         ) : (
           <>
             <button
+              className='voice-memo-pause'
+              onClick={togglePause}
+              disabled={!started || sending}
+              title={paused ? 'Resume recording' : 'Pause recording'}
+              aria-label={paused ? 'Resume recording' : 'Pause recording'}
+            >
+              {paused ? <Mic size={18} /> : <Pause size={18} fill='currentColor' />}
+            </button>
+            <button
               className='voice-memo-stop'
               onClick={stop}
               autoFocus
@@ -128,7 +155,7 @@ function VoiceMemoRecorder ({ hidden, onSend, onClose, onError }) {
             <div className='voice-memo-live' aria-hidden='true'>
               {levels.map((level, i) => <span key={i} style={{ height: `${level * 100}%` }} />)}
             </div>
-            <span className={`voice-memo-duration ${started ? 'recording' : ''}`}>{formatTime(seconds)}</span>
+            <span className={`voice-memo-duration ${started ? 'recording' : ''} ${paused ? 'paused' : ''}`}>{formatTime(seconds)}</span>
           </>
         )}
       </div>

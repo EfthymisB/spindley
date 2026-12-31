@@ -1,6 +1,10 @@
 roadmap:
   - date: "Dec 31 2026"
     items:
+      - feature: "**Pause a voice memo** while recording it, and go on when you are ready."
+        completed: true
+        time: "17:45"
+        issue: 117
       - feature: "**Emoji, media, voice memos and polls** are next to the text field when there is room, without the + button. On phones their panel closes once you choose a file."
         completed: true
         time: "17:30"
@@ -80,6 +84,10 @@ roadmap:
         completed: true
         time: "02:10"
     bugfixes:
+      - bug: "The message bar no longer grows when you record a voice memo, and the stop button fits inside it."
+        fixed: true
+        time: "17:45"
+        issue: 117
       - bug: "**Text you type while a message is being sent** stays in the text field."
         fixed: true
         time: "17:40"
