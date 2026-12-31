@@ -98,7 +98,7 @@ const MentionInput = forwardRef(
       const observer = new ResizeObserver(() => {
         if (textarea.offsetWidth === width) return
         width = textarea.offsetWidth
-        fitText()
+        if (width) fitText() // Not while it is hidden or being removed
       })
       observer.observe(textarea)
       return () => observer.disconnect()
