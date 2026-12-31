@@ -168,15 +168,22 @@ function ImageViewer ({ messages, openedId, onClose, hasOlder = false, loadingOl
 
       {current && (
         <div className='image-viewer-info'>
-          <div>{[name(current.sender_username), current.media_filename].filter(Boolean).join(' • ')}</div>
           <div>
+            <strong>{name(current.sender_username)}</strong>
+            <time dateTime={current.timestamp}>
+              {new Date(current.timestamp).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' })}
+            </time>
+          </div>
+          {current.media_filename && (
+            <div className='image-viewer-name' title={current.media_filename}>{current.media_filename}</div>
+          )}
+          <div className='image-viewer-facts'>
             {[
-              new Date(current.timestamp).toLocaleString(),
               current.media_width && current.media_height &&
-                `${current.media_width} x ${current.media_height}`,
+                `${current.media_width} × ${current.media_height}`,
               current.media_size && fileHelpers.formatFileSize(current.media_size),
               current.media_compressed && 'Compressed'
-            ].filter(Boolean).join(' • ')}
+            ].filter(Boolean).map(fact => <span key={fact}>{fact}</span>)}
           </div>
         </div>
       )}

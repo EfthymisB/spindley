@@ -34,6 +34,17 @@ import { addMessageReaction, getMessageReactions } from '../services/api'
 // The same condition as in MessageActions.css, where these screens only keep the menu button
 const onPhone = () => window.matchMedia('(max-width: 768px), (hover: none)').matches
 
+// A menu beside a wide message, or above the first one on the screen, would be cut off by the edge of the chat
+const keepInside = menu => {
+  if (!menu) return
+  const area = menu.closest('.messages, .thread-messages').getBoundingClientRect()
+  const box = menu.getBoundingClientRect()
+  const x = Math.max(area.left + 8 - box.left, 0) + Math.min(area.right - 8 - box.right, 0)
+  // Below its buttons instead of above
+  const y = box.top < area.top ? box.height + menu.parentElement.offsetHeight + 16 : 0
+  menu.style.translate = `${x}px ${y}px`
+}
+
 const MessageActions = forwardRef(
   (
     { message, reactedBy, currentUserId, onEdit, onReply, onStartThread, setToast },
@@ -355,6 +366,7 @@ const MessageActions = forwardRef(
           </Dialog>
         ) : (
           <div
+            ref={keepInside}
             className={`message-actions-menu ${
               isOwnMessage ? 'own-message' : ''
             }`}
@@ -365,6 +377,7 @@ const MessageActions = forwardRef(
 
         {showReactionsMenu && (
           <div
+            ref={keepInside}
             className={`message-reaction-menu ${
               isOwnMessage ? 'own-message' : ''
             }`}

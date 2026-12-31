@@ -565,7 +565,7 @@ try {
       const image = document.querySelector('.image-viewer-slide[aria-hidden=false] img')
       const box = image?.getBoundingClientRect()
       return image?.alt === name && image.naturalWidth > 0 && box.left >= 0 && box.right <= innerWidth &&
-        box.top >= 0 && box.bottom <= innerHeight && Math.abs(box.left + box.right - innerWidth) < 3
+        box.top >= 0 && box.bottom <= document.querySelector('.image-viewer-info').getBoundingClientRect().top && Math.abs(box.left + box.right - innerWidth) < 3
     }, name)
   }
   await bob.locator('.media-message').last().click()
@@ -603,6 +603,11 @@ try {
   await shows('one.png')
   await swipe(-250)
   await shows('two.png')
+  // The details stay below the image on any screen
+  for (const [width, height] of [[320, 568], [844, 390], [390, 844]]) {
+    await bob.setViewportSize({ width, height })
+    await shows('two.png')
+  }
   assert.equal(await bob.locator('.sidebar.sidebar-open').count(), 0)
   await viewer.getByLabel('Close preview').click()
   await viewer.waitFor({ state: 'detached' })
@@ -788,7 +793,7 @@ try {
   assert.ok(await bob.evaluate(() => document.activeElement.matches('.input-area textarea')), 'Reply did not focus the text field')
   await bob.locator('.reply-preview-close').click()
   // The bubble grows with its reactions, so they never cover the button beside it
-  for (const name of ['thumbs up', 'love', 'laugh', 'cry', 'curious']) {
+  for (const name of ['thumbs up', 'love', 'laugh', 'wow', 'cry', 'curious']) {
     await saved.getByTitle('Message actions').click()
     await panel.getByRole('button', { name }).click()
     await saved.getByRole('button', { name: name + ': You', exact: true }).waitFor()
@@ -812,6 +817,32 @@ try {
         return left >= 0 && (right <= button.left || left >= button.right)
       })
     }), `Reactions cover the message button at ${width}`)
+    // The emojis to choose from fit too, in the panel of phones and the menu of computers
+    await saved.hover()
+    await saved.getByTitle(width > 768 ? /^React to message/ : 'Message actions').click()
+    const choices = bob.locator('.message-reactions-container')
+    await choices.waitFor()
+    assert.ok(await choices.evaluate(row => {
+      const area = (row.closest('dialog') ?? row.closest('.messages')).getBoundingClientRect()
+      return [...row.children].every(({ scrollWidth, clientWidth }) => scrollWidth <= clientWidth) &&
+        row.firstChild.getBoundingClientRect().left >= area.left && row.lastChild.getBoundingClientRect().right <= area.right
+    }), `Reactions to choose from do not fit at ${width}`)
+    await bob.keyboard.press('Escape')
+    await choices.waitFor({ state: 'detached' })
+  }
+  // Beside a message as wide as the chat, both menus stay inside it
+  await bob.setViewportSize({ width: 800, height: 844 })
+  await field.fill('A wide message. '.repeat(12))
+  await field.press('Enter')
+  const wide = rows(bob).filter({ hasText: 'A wide message.' }).last()
+  for (const [button, menu] of [[/^React to message/, '.message-reaction-menu'], ['Message actions', '.message-actions-menu']]) {
+    await wide.hover()
+    await wide.getByTitle(button).click()
+    assert.ok(await wide.locator(menu).evaluate(menu => {
+      const [box, area] = [menu, menu.closest('.messages')].map(element => element.getBoundingClientRect())
+      return box.left >= area.left && box.right <= area.right && box.top >= area.top && box.bottom <= area.bottom
+    }), menu + ' is cut off')
+    await bob.keyboard.press('Escape')
   }
   await bob.setViewportSize(size)
   console.log('Message starred, found again and unstarred')
@@ -875,7 +906,7 @@ try {
     await sendFile()
     await received.last().click()
     const info = bob.locator('.image-viewer-info')
-    await info.getByText(compressed ? '1920 x 1280' : '3000 x 2000').waitFor()
+    await info.getByText(compressed ? '1920 × 1280' : '3000 × 2000').waitFor()
     assert.equal(/Compressed/.test(await info.innerText()), compressed)
     await bob.getByLabel('Close preview').click()
     assert.equal(await badge.count(), compressed ? 1 : 0)
