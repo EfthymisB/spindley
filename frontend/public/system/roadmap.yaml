@@ -1,4 +1,12 @@
 roadmap:
+  - date: "Dec 31 2026"
+    items:
+      - feature: "**The Spindley logo comes together** when you open the Android app. The animation skips if you have reduced motion turned on."
+        completed: true
+        time: "02:10"
+      - feature: "**A new Spindley spinner** appears while older messages and full-screen images load."
+        completed: true
+        time: "02:10"
   - date: "Dec 30 2026"
     items:
       - feature: "**Spindley for Android,** a first beta. Your chats in an app of their own that follows your phone's light or dark theme and back button."
