@@ -289,6 +289,13 @@
   font-size: 26px;
 }
 
+.message-sheet .message-reacted-by {
+  padding: 4px var(--spacing-sm);
+  color: var(--text-secondary);
+  font-size: 14px;
+  overflow-wrap: anywhere;
+}
+
 .message-sheet .delete-button {
   color: var(--text-danger);
 }

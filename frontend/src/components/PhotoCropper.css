@@ -1,0 +1,25 @@
+.photo-cropper { display: flex; flex-direction: column; gap: 14px; }
+.photo-cropper canvas {
+  align-self: center;
+  width: min(100%, 400px, 50dvh);
+  border-radius: 12px;
+  background: var(--bg-surface);
+  cursor: move;
+  touch-action: none; /* Dragging moves the photo, not the page */
+}
+.photo-cropper-controls { display: flex; align-items: center; gap: 8px; }
+.photo-cropper-controls input { flex: 1; min-width: 0; accent-color: var(--button-primary); }
+.photo-cropper-controls button {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 44px;
+  height: 44px;
+  padding: 0;
+  border: 1px solid var(--border-strong);
+  border-radius: 12px;
+  background: transparent;
+  color: var(--text-primary);
+  cursor: pointer;
+}
+.photo-cropper-controls button:hover { background: var(--bg-hover); }

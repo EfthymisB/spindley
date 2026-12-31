@@ -53,6 +53,16 @@ const ChatMessageItem = React.memo(
       }
     }
 
+    // Emoji names, each with the people behind them. You come first
+    const reactions = msg.message_type === 'deleted' ? [] : Object.entries(msg.reactions ?? {}).map(([emoji, ids]) => ({
+      emoji,
+      mine: ids.includes(userId),
+      people: [
+        ...(ids.includes(userId) ? ['You'] : []),
+        ...ids.filter(id => id !== userId).map(id => allUsers.find(user => user.id === id)?.display_name ?? 'Someone')
+      ]
+    }))
+
     const isFirstInGroup = (messages, i) => {
       if (i === 0) return true
       return (
@@ -346,28 +356,25 @@ const ChatMessageItem = React.memo(
                   </>
                 )}
                 {/* Message reactions */}
-                {msg.message_type !== 'deleted' &&
-                  Object.keys(msg.reactions ?? {}).length > 0 && (
+                {reactions.length > 0 && (
                     <div
                       className={`message-reactions ${
                         msg.sender_id === userId ? 'own-message' : ''
                       }`}
                     >
-                      {Object.entries(msg.reactions).map(
-                        ([reaction_type, user_ids]) => (
-                          <div
-                            className={`reaction ${
-                              user_ids.includes(userId) ? 'reacted' : ''
-                            }`}
-                            key={reaction_type}
-                            title={reaction_type.replaceAll('_', ' ')}
-                            // onClick={() => onReactionClick(reaction_type)}
-                          >
-                            <span>{Utils.reactions[reaction_type]}</span>
-                            <span>{user_ids.length}</span>
-                          </div>
-                        )
-                      )}
+                      {reactions.map(({ emoji, mine, people }) => (
+                        <button
+                          key={emoji}
+                          className={`reaction ${mine ? 'reacted' : ''}`}
+                          title={people.join(', ')}
+                          aria-label={`${emoji.replaceAll('_', ' ')}: ${people.join(', ')}`}
+                          aria-pressed={mine}
+                          onClick={() => messageActionsRef.current.react(emoji)}
+                        >
+                          <span>{Utils.reactions[emoji]}</span>
+                          <span>{people.length}</span>
+                        </button>
+                      ))}
                     </div>
                   )}
               </div>
@@ -401,6 +408,7 @@ const ChatMessageItem = React.memo(
             {!Utils.isSystemMessage(msg) && (
               <MessageActions
                 ref={messageActionsRef}
+                reactedBy={reactions}
                 message={msg}
                 currentUserId={userId}
                 onEdit={onEdit}
