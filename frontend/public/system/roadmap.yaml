@@ -1,6 +1,9 @@
 roadmap:
   - date: "Dec 31 2026"
     items:
+      - feature: "**See which version you are using** at the bottom of your profile."
+        completed: true
+        time: "11:30"
       - feature: "**New sounds** for messages and calls."
         completed: true
         time: "11:10"

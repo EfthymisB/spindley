@@ -123,6 +123,7 @@ try {
   await alice.getByRole('button', { name: 'Find people' }).click()
   await alice.getByLabel('Search people').fill('')
   await openTab(alice, 'You')
+  assert.match(await alice.locator('.app-version').innerText(), /^Version \S+$/)
   await alice.getByTitle('View Roadmap').click()
   await alice.locator('.roadmap-date').first().waitFor()
   const dates = await alice.locator('.roadmap-date').allTextContents()

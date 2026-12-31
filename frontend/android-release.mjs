@@ -4,6 +4,7 @@ import { randomBytes } from 'node:crypto'
 import { copyFileSync, existsSync, mkdirSync, writeFileSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { join } from 'node:path'
+import { version as appVersion } from './version.mjs'
 
 const windows = process.platform === 'win32'
 const run = (command, options) => execSync(command, { stdio: 'inherit', ...options })
@@ -27,7 +28,8 @@ if (!existsSync(settings)) {
 }
 
 const version = Math.floor(Date.now() / 60000) // Android only installs higher numbers
-const name = new Date().toISOString().slice(0, 10)
+try { run('git fetch -q --tags') } catch { console.log('Could not check GitHub for a new version number') }
+const name = appVersion()
 run('npm run android:sync')
 run(`${windows ? '.\\gradlew.bat' : './gradlew'} assembleRelease "-PspindleyKey=${settings}" ` +
   `-PspindleyVersion=${version} -PspindleyVersionName=${name}`, { cwd: 'android' })
