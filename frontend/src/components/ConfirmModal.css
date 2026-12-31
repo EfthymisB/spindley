@@ -112,7 +112,7 @@
 
 .confirm-modal-btn.cancel {
   background: var(--button-primary);
-  color: var(--text-primary, #fff);
+  color: white;
 }
 
 .confirm-modal-btn.cancel:hover {

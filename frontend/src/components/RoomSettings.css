@@ -132,7 +132,7 @@
   background: var(--bg-app) 0 0 / 300px; border: 1px solid var(--border-strong);
 }
 .background-options input:checked + .background-tile { border-color: transparent; outline: 2px solid var(--accent-primary); }
-.background-options input:focus-visible + .background-tile { outline: 3px solid white; }
+.background-options input:focus-visible + .background-tile { outline: 3px solid var(--text-primary); }
 .background-options label:has(:checked) { color: var(--text-primary); font-weight: 600; }
 .room-preferences .slow-mode-interval { justify-content: space-between; margin-top: 10px; flex-wrap: wrap; }
 .room-preferences .member-item { margin-top: 16px; }

@@ -84,6 +84,14 @@ roadmap:
         completed: true
         time: "02:10"
     bugfixes:
+      - bug: "**Android app:** pictures, buttons, unread numbers, voice memos and calls are easy to read with the light theme, and chat backgrounds are light too."
+        fixed: true
+        time: "19:00"
+        issue: 122
+      - bug: "**Privacy** says correctly what the server can see, and that you can get a new recovery phrase without losing messages."
+        fixed: true
+        time: "19:00"
+        issue: 121
       - bug: "The message bar no longer grows when you record a voice memo, and the stop button fits inside it."
         fixed: true
         time: "17:45"

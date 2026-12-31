@@ -184,7 +184,7 @@
 .next-button,
 .verify-button {
   background: var(--gradient-primary);
-  color: var(--text-primary);
+  color: white;
 }
 
 .next-button:hover,

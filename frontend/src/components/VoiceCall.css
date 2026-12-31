@@ -81,7 +81,7 @@
   border-radius: var(--radius-full);
   cursor: pointer;
   background: var(--voice-red);
-  color: var(--text-primary);
+  color: white;
 }
 
 .accept-button {

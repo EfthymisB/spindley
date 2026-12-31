@@ -639,7 +639,7 @@
 .input-area .send-button {
   display: flex;
   background: var(--button-primary);
-  color: var(--text-primary);
+  color: white;
   border: none;
   border-radius: var(--radius-md);
   cursor: pointer;
@@ -1250,7 +1250,7 @@ p.message-paragraph + p.message-paragraph {
 }
 .input-extra-actions-container :is(button.input-action, .input-action > button):hover {
   background: var(--bg-accent);
-  color: white;
+  color: var(--text-primary);
 }
 
 /* .room-name {
