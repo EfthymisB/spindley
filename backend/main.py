@@ -3819,10 +3819,14 @@ async def user_connected(sid, data):
 
 @authenticated_event
 async def send_message(sid, data):
-    user_data = active_users.get(sid)
-    if not user_data:
-        logger.warning(f"❌ User not found for sid: {sid}")
-        return
+    return await post_message(active_users[sid], data, sid)
+
+
+async def post_message(user_data, data, sid=None):
+    """Returns the id of the new message. Without a sid it comes from a notification, where nobody is told why it failed"""
+    async def tell(event, payload):
+        if sid:  # Without one it would go to everybody
+            await sio.emit(event, payload, to=sid)
 
     room_name = data.get("room", "general")
     # Check slow mode
@@ -3854,14 +3858,13 @@ async def send_message(sid, data):
 
                     if time_since_last < room.slow_mode_interval:
                         remaining = int(room.slow_mode_interval - time_since_last)
-                        await sio.emit(
+                        await tell(
                             "slow_mode_limit",
                             {
                                 "room": room_name,
                                 "remaining_seconds": remaining,
                                 "interval": room.slow_mode_interval,
                             },
-                            room=sid,
                         )
                         return
 
@@ -3897,7 +3900,7 @@ async def send_message(sid, data):
         room_id = await require_member(session, room_name, user_data["user_id"])
         current = await session.scalar(select(Room).where(Room.id == room_id).with_for_update(key_share=True))
         if not current or not current.encrypted_keys or data.get("key_version") != key_version(current):
-            await sio.emit("refresh_room_key", {"room_name": room_name}, to=sid)
+            await tell("refresh_room_key", {"room_name": room_name})
             return False
         for url in (media_url, media_thumbnail_url, voice_memo_url):
             if not url:
@@ -4086,19 +4089,69 @@ async def send_message(sid, data):
             },
         )
 
-        push.dispatch(async_session_maker, room, msg, msg.sender.shown_name)
+        push.dispatch(async_session_maker, room, msg, msg.sender, data["key_version"])
 
         # Notify sender about delivery receipts
         if delivered_to_users:
-            await sio.emit(
+            await tell(
                 "message_delivered",
                 {
                     "message_id": msg.id,
                     "delivered_to": delivered_to_users,
                     "timestamp": datetime.now(timezone.utc).isoformat(),
                 },
-                room=sid,
             )  # Only to sender
+        return msg.id
+
+
+class NotificationTarget(BaseModel):
+    room: str = Field(max_length=200)
+    message_id: int  # The one in the notification
+
+
+class NotificationReply(NotificationTarget):
+    content: str = Field(min_length=1, max_length=100_000)  # Encrypted by the phone
+    key_version: str = Field(max_length=100)
+    thread_id: int | None = None
+
+
+@api.post("/push/read")
+@handle_errors
+async def read_from_notification(data: NotificationTarget, current_user: User = Depends(get_current_user),
+                                 session: AsyncSession = Depends(get_session)):
+    room_id = await require_member(session, data.room, current_user.id)
+    last_read = select(func.coalesce(RoomMember.last_read_message_id, 0)).where(
+        RoomMember.room_id == room_id, RoomMember.user_id == current_user.id).scalar_subquery()
+    unread = list(await session.scalars(select(Message.id).where(
+        Message.room == data.room, Message.id > last_read, Message.id <= data.message_id,
+        Message.sender_id != current_user.id).order_by(Message.id.desc()).limit(500)))
+    if unread:
+        await mark_messages_as_read(MarkAsRead(message_ids=unread), current_user, session)
+    return {"read": len(unread)}
+
+
+@api.post("/push/mute")
+@handle_errors
+async def mute_from_notification(data: NotificationTarget, current_user: User = Depends(get_current_user),
+                                 session: AsyncSession = Depends(get_session)):
+    room_id = await require_member(session, data.room, current_user.id)
+    await session.execute(update(RoomMember).where(
+        RoomMember.room_id == room_id, RoomMember.user_id == current_user.id).values(notifications_muted=True))
+    await session.commit()
+    return {"muted": True}
+
+
+@api.post("/push/reply")
+@limiter.limit(RATE_LIMITS["send_message"])
+@handle_errors
+async def reply_from_notification(request: Request, data: NotificationReply,
+                                  current_user: User = Depends(get_current_user),
+                                  session: AsyncSession = Depends(get_session)):
+    user = {"user_id": current_user.id, "username": current_user.username}
+    if not await post_message(user, data.model_dump(include={"room", "content", "key_version", "thread_id"})):
+        raise HTTPException(409, "Not sent")
+    await read_from_notification(data, current_user, session)
+    return {"sent": True}
 
 
 @api.delete("/messages/{message_id}")
@@ -4814,7 +4867,7 @@ async def announce_call(room_name, user, content, message_type, alert=False):
             await session.commit()
         await emit_room(room_name, "new_message", payload)
         if alert:
-            push.dispatch(async_session_maker, room, message, sender.shown_name)
+            push.dispatch(async_session_maker, room, message, sender)
     except Exception:
         logger.exception("❌ Failed to announce call")
 

@@ -6,8 +6,11 @@ import android.app.Notification;
 import android.app.NotificationManager;
 import android.content.Context;
 import android.service.notification.StatusBarNotification;
+import androidx.core.app.NotificationCompat;
 import androidx.test.ext.junit.runners.AndroidJUnit4;
 import androidx.test.platform.app.InstrumentationRegistry;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Map;
 import org.json.JSONObject;
 import org.junit.After;
@@ -61,16 +64,44 @@ public class PushServiceTest {
         assertEquals(number, notification.number);
     }
 
+    private static void checkMessage(Notification notification, String text) {
+        NotificationCompat.MessagingStyle style = NotificationCompat.MessagingStyle.extractMessagingStyleFromNotification(notification);
+        assertEquals("Family", String.valueOf(style.getConversationTitle()));
+        assertEquals("Zoë", String.valueOf(style.getMessages().get(0).getPerson().getName()));
+        assertEquals(text, String.valueOf(style.getMessages().get(0).getText()));
+        assertEquals(3, notification.number);
+    }
+
+    private static List<String> buttons(Notification notification) {
+        List<String> titles = new ArrayList<>();
+        for (int i = 0; i < NotificationCompat.getActionCount(notification); i++) {
+            titles.add(String.valueOf(NotificationCompat.getAction(notification, i).getTitle()));
+        }
+        return titles;
+    }
+
+    @Test
+    public void offersReplyOnlyWithTheKeyOfTheMessage() throws Exception {
+        for (boolean canReply : new boolean[] { true, false }) {
+            NotificationCompat.Builder builder = new NotificationCompat.Builder(context, "messages_quiet").setSmallIcon(R.drawable.spindley);
+            NotificationActions.add(context, builder, ROUTE, new JSONObject().put("id", 7), canReply);
+            Notification notification = builder.build();
+            assertEquals(canReply ? List.of("Reply", "Mark as read", "Mute") : List.of("Mark as read", "Mute"), buttons(notification));
+            assertEquals(7, notification.extras.getLong("message_id"));
+        }
+    }
+
     @Test
     public void showsSenderRoomTextAndUnreadCount() throws Exception {
         Notification notification = shown(new JSONObject().put(ROUTE, new JSONObject().put("seal", SEAL).put("key", ROOM_KEY)));
-        check(notification, "Zoë · Family", "See you at 8 👋", 3);
+        checkMessage(notification, "See you at 8 👋");
+        assertEquals(List.of(), buttons(notification)); // Sealed by a server before the buttons
         check(notification.publicVersion, "Spindley", "New message", 0);
     }
 
     @Test
     public void namesTheSenderWithoutTheRoomKey() throws Exception {
-        check(shown(new JSONObject().put(ROUTE, new JSONObject().put("seal", SEAL))), "Zoë · Family", "New message", 3);
+        checkMessage(shown(new JSONObject().put(ROUTE, new JSONObject().put("seal", SEAL))), "New message");
     }
 
     @Test

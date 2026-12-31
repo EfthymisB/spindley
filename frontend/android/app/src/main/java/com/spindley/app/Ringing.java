@@ -11,12 +11,8 @@ import android.media.AudioAttributes;
 import android.media.RingtoneManager;
 import android.service.notification.StatusBarNotification;
 import android.util.Log;
-import android.webkit.CookieManager;
 import androidx.core.app.NotificationCompat;
 import androidx.core.app.Person;
-import com.getcapacitor.CapConfig;
-import java.net.HttpURLConnection;
-import java.net.URL;
 import java.util.Map;
 import org.json.JSONObject;
 
@@ -91,21 +87,10 @@ public class Ringing extends BroadcastReceiver {
     public void onReceive(Context context, Intent intent) {
         String call = intent.getStringExtra("call");
         stop(context, call);
-        CapConfig config = CapConfig.loadDefault(context);
-        String origin = config.getAndroidScheme() + "://" + config.getHostname();
-        String cookies = CookieManager.getInstance().getCookie(origin);
         PendingResult pending = goAsync();
         new Thread(() -> {
             try {
-                HttpURLConnection request = (HttpURLConnection) new URL(origin + "/api/calls/" + call + "/decline").openConnection();
-                request.setConnectTimeout(4000);
-                request.setReadTimeout(4000);
-                request.setRequestMethod("POST");
-                request.setRequestProperty("Origin", origin);
-                request.setRequestProperty("X-Chat-Request", "1");
-                request.setRequestProperty("Cookie", cookies);
-                if (request.getResponseCode() != 200) Log.w("Spindley", "Declining failed: HTTP " + request.getResponseCode());
-                request.disconnect();
+                Server.post(context, "/api/calls/" + call + "/decline", null);
             } catch (Exception error) {
                 Log.w("Spindley", "Declining failed: " + error.getClass().getSimpleName());
             } finally {

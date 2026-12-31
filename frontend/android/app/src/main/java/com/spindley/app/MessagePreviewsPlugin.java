@@ -23,7 +23,8 @@ public class MessagePreviewsPlugin extends Plugin {
             for (int i = 0; i < rooms.length(); i++) {
                 JSONObject room = rooms.getJSONObject(i);
                 String route = room.getString("route");
-                stored.put(route, new JSONObject().put("seal", room.getString("seal")).put("key", room.opt("key")));
+                stored.put(route, new JSONObject().put("name", room.getString("name"))
+                    .put("seal", room.getString("seal")).put("key", room.opt("key")));
                 if (room.optInt("unread") == 0) notifications().cancel(route, 0);
             }
             Previews.save(getContext(), stored);
@@ -36,6 +37,7 @@ public class MessagePreviewsPlugin extends Plugin {
     @PluginMethod
     public void clear(PluginCall call) {
         Previews.clear(getContext());
+        Photos.clear(getContext());
         notifications().cancelAll();
         call.resolve();
     }

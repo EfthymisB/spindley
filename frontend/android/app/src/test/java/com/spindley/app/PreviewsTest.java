@@ -18,6 +18,13 @@ public class PreviewsTest {
     }
 
     @Test
+    public void sealsRepliesDifferentlyEachTime() throws Exception {
+        String sealed = Previews.sealText(SEAL, "See you 👋");
+        assertEquals("See you 👋", Previews.openText(SEAL, sealed, null));
+        assertNotEquals(sealed, Previews.sealText(SEAL, "See you 👋"));
+    }
+
+    @Test
     public void refusesPreviewsOfAnotherRoom() {
         assertThrows(GeneralSecurityException.class, () -> Previews.openText(SEAL, PREVIEW, ROUTE.replace('a', 'b')));
     }

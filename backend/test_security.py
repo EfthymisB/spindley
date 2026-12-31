@@ -112,6 +112,43 @@ async def presence(main, request, ta, tb, dm, dm_key):
     await request("PUT", "users/me", tb, json={"status": "available"})
 
 
+async def notification_buttons(main, request, ta, tb, dm, dm_key):
+    """Bob answers, reads and mutes from a notification. A reply that fails leaves the message unread"""
+    async def history():
+        return (await request("GET", f"messages?room={dm}", ta))["messages"]
+
+    async def unread():
+        return next(r["unread_count"] for r in (await request("GET", "rooms", tb))["rooms"] if r["name"] == dm)
+
+    async def written():
+        await main.send_message("a", {"room": dm, "content": "opaque", "key_version": dm_key})
+        return (await history())[-1]["id"]
+
+    with patch.object(main.sio, "emit", new_callable=AsyncMock) as emit:
+        reply = {"room": dm, "message_id": await written(), "content": "answer", "key_version": dm_key}
+        before = await unread()
+        assert before
+        emit.reset_mock()
+        for action in ("reply", "read", "mute"):
+            await request("POST", f"push/{action}", None, 401, json=reply)
+            await request("POST", f"push/{action}", tb, 409 if action == "reply" else 403, json={**reply, "room": "private"})
+        await request("POST", "push/reply", tb, 409, json={**reply, "key_version": "stale"})
+        assert await unread() == before and not emit.called
+        await request("POST", "push/reply", tb, json=reply)
+        assert await unread() == 0
+        assert emit.called and all(c.kwargs.get("to") for c in emit.await_args_list)  # Nothing goes to everybody
+        last = (await history())[-1]
+        assert (last["content"], last["sender_username"]) == ("answer", "bob"), last
+        newer = await written()
+        await request("POST", "push/read", tb, json=reply)
+        assert await unread() == 1  # Only up to the message in the notification
+        await request("POST", "push/read", tb, json={"room": dm, "message_id": newer})
+        assert await unread() == 0
+        for _ in range(2):  # Muting twice does not unmute
+            assert (await request("POST", "push/mute", tb, json=reply))["muted"]
+        assert not (await request("POST", f"rooms/{dm}/toggle-mute", tb))["muted"]
+
+
 async def settings(main, request, register, password, ta, tb):
     """Profile, password, 2FA and feedback of bob. Alice becomes the administrator."""
     main.limiter.enabled = False
@@ -548,11 +585,15 @@ async def exercise():
                     [target] = [r for r in (await request("GET", "rooms", tb))["rooms"] if r["name"] == dm]
                     assert target["started"]
                     sealed = base64.b64decode(data["preview"])
-                    assert json.loads(AESGCM(base64.b64decode(target["push_key"])).decrypt(
-                        sealed[:12], sealed[12:], target["push_route"].encode())) == {
-                            "sender": "alice", "room": None, "type": "text", "content": "opaque", "unread": unread}
+                    opened = json.loads(AESGCM(base64.b64decode(target["push_key"])).decrypt(
+                        sealed[:12], sealed[12:], target["push_route"].encode()))
+                    assert opened.pop("id") == (await request("GET", f"messages?room={dm}", ta))["messages"][-1]["id"]
+                    assert opened == {
+                        "sender": "alice", "avatar": None, "room": None, "type": "text", "content": "opaque",
+                        "thread": None, "key_version": dm_key, "unread": unread}
                 await request("DELETE", "push/device", tb)
             await presence(main, request, ta, tb, dm, dm_key)
+            await notification_buttons(main, request, ta, tb, dm, dm_key)
             # Stars are private to one person and go when the message is deleted
             star = f"messages/{message_id}/star"
             async def starred(token):

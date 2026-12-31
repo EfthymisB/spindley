@@ -49,6 +49,7 @@
             android:theme="@android:style/Theme.Material.NoActionBar"
             android:turnScreenOn="true" />
         <receiver android:name=".Ringing" android:exported="false" />
+        <receiver android:name=".NotificationActions" android:exported="false" />
         <!-- Android silences the microphone of an app in the background without it -->
         <service android:name=".CallService" android:exported="false"
             android:foregroundServiceType="microphone" android:stopWithTask="true" />

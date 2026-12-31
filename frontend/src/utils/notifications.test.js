@@ -30,7 +30,7 @@ it('gives the phone the keys of every room, and counts the open room as read', a
   ]
   await syncPreviews(listed, 'open', async name => name === 'open' ? 'key' : null)
   expect(sync).toHaveBeenCalledWith({ rooms: [
-    { route: 'r1', seal: 's1', key: 'key', unread: 0 },
-    { route: 'r2', seal: 's2', key: null, unread: 3 }
+    { route: 'r1', name: 'open', seal: 's1', key: 'key', unread: 0 },
+    { route: 'r2', name: 'other', seal: 's2', key: null, unread: 3 }
   ] })
 })

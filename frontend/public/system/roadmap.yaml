@@ -1,6 +1,10 @@
 roadmap:
   - date: "Dec 31 2026"
     items:
+      - feature: "**Android app:** notifications show the photo of the sender, and buttons to **reply, mark as read or mute** without opening the app."
+        completed: true
+        time: "16:00"
+        issue: 103
       - feature: "**Long messages are shorter.** Select **Read more** to see all of one, and **Read less** to close it again."
         completed: true
         time: "15:40"
