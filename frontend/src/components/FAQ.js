@@ -26,12 +26,12 @@ function FAQ () {
         {
           question: 'How does it work?',
           answer:
-            "When you set up E2EE, your device generates a unique pair of cryptographic keys: a public key (shared with others) and a private key (kept secret on your device). Messages are encrypted with the recipient's public key and can only be decrypted with their private key."
+            "When you set up E2EE, your device generates a unique pair of cryptographic keys: a public key (shared with others) and a private key (kept secret on your device). Every chat has a key that encrypts its messages. That key is encrypted with the public key of each member, so only their private keys can open it."
         },
         {
           question: 'What is encrypted?',
           answer:
-            'All message content, media files, voice memos, and room names are encrypted. Only metadata like timestamps and sender information remain visible to the server for routing purposes.'
+            'Messages, polls, photos, videos, files and voice memos are encrypted. The server can read the names of rooms and files, profile and room photos, reactions, who writes to whom and when, and the links it makes previews for.'
         }
       ]
     },
@@ -47,7 +47,7 @@ function FAQ () {
         {
           question: 'Why is it so important?',
           answer:
-            'Your recovery phrase is the ONLY way to restore your encryption keys if you lose access to your device, clear your browser data, or switch browsers. Without it, your encrypted messages will be permanently inaccessible. There is no password reset or recovery option.'
+            'Your recovery phrase restores your encryption keys if you lose access to your device, clear your browser data, or switch browsers. Without it, a backup file of your keys or another device you are signed in on, your encrypted messages will be permanently inaccessible. Resetting your password does not bring them back.'
         },
         {
           question: 'Where should I store it?',
@@ -57,7 +57,7 @@ function FAQ () {
         {
           question: 'Can I change my recovery phrase?',
           answer:
-            'Your recovery phrase is mathematically derived from your encryption keys. To get a new phrase, you would need to generate completely new encryption keys, which would make all your previous messages unreadable.'
+            'Yes. Open your profile, select "Encryption key backup", then "Recovery phrase", and generate a new one. Your keys and messages stay the same, and the old phrase stops working for new sign-ins.'
         }
       ]
     },
@@ -68,7 +68,7 @@ function FAQ () {
         {
           question: 'What data does the server store?',
           answer:
-            'The server stores: encrypted message content (unreadable), your username, email, hashed password, public encryption key, and encrypted private key (protected by your master key). The server NEVER has access to your unencrypted messages or your recovery phrase.'
+            'The server stores: encrypted messages and files (unreadable), your username, email, hashed password, profile, public encryption key, and private key, which is encrypted with your recovery phrase. It also stores your rooms with their names and members, file names and reactions. The server NEVER has access to your unencrypted messages or your recovery phrase.'
         },
         {
           question: 'Can I trust the server?',
@@ -115,7 +115,7 @@ function FAQ () {
         {
           question: 'How can I stay secure?',
           answer:
-            'Always keep your recovery phrase written down in a secure physical location. Use a strong, unique password for your account. Never share your recovery phrase with anyone. Regularly back up your encryption keys using the "Backup Keys" feature.'
+            'Always keep your recovery phrase written down in a secure physical location. Use a strong, unique password for your account. Never share your recovery phrase with anyone. Regularly back up your encryption keys under "Encryption key backup" in your profile.'
         },
         {
           question: 'What should I do if I suspect my account is compromised?',

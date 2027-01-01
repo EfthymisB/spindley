@@ -277,7 +277,7 @@
 
 .poll-create-btn {
   background: var(--button-primary);
-  color: var(--text-primary);
+  color: white;
   border-color: var(--accent-primary);
 }
 

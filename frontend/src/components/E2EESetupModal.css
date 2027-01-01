@@ -22,7 +22,7 @@
   width: 90%;
   text-align: center;
   box-shadow: var(--shadow-xl);
-  color: var(--text-primary);
+  color: white;
 }
 
 .e2ee-setup-icon {

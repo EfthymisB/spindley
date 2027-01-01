@@ -149,7 +149,7 @@
 
 .submit-recovery-button {
   background: var(--gradient-primary);
-  color: var(--text-primary);
+  color: white;
 }
 
 .submit-recovery-button:hover:not(:disabled) {

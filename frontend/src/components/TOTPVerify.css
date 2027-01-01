@@ -152,7 +152,7 @@
 
 .totp-verify-button {
   background: var(--gradient-primary);
-  color: var(--text-primary);
+  color: white;
 }
 
 .totp-verify-button:hover:not(:disabled) {

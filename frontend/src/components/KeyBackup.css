@@ -196,7 +196,7 @@
 
 .btn-primary {
   background: var(--button-primary);
-  color: var(--text-primary);
+  color: white;
 }
 
 .btn-primary:hover:not(:disabled) {

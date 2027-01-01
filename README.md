@@ -68,7 +68,7 @@ Messages, files, voice memos and polls are encrypted on your device. The server 
 - Spindley warns you when someone's key changes, and members can compare keys in the room settings.
 - Two-factor authentication is optional.
 
-The server does see account details, the names of rooms and files, reactions, who writes to whom and when, and the links it fetches previews for.
+The server does see account details, the names of rooms and files, profile and room photos, reactions, who writes to whom and when, and the links it fetches previews for.
 
 ## Run your own server
 

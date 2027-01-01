@@ -113,7 +113,7 @@
 
 .send-media-btn {
   background: var(--voice-green);
-  color: var(--text-primary);
+  color: white;
 }
 
 .send-media-btn:hover:not(:disabled) {
@@ -129,7 +129,7 @@
 
 .cancel-media-btn {
   background: var(--voice-red);
-  color: var(--text-primary);
+  color: white;
   flex: 0 0 auto;
   padding: var(--spacing-md) var(--spacing-lg);
 }

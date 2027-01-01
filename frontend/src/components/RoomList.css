@@ -118,7 +118,7 @@
 
 .unread-badge {
   background: var(--voice-red);
-  color: var(--text-primary);
+  color: white;
   padding: 0.2rem var(--spacing-sm);
   border-radius: var(--radius-round);
   font-size: var(--font-size-xs);
@@ -171,7 +171,7 @@
 .room-dialog .create-btn { background: #5858d9; color: white; }
 .room-dialog .create-btn:disabled { opacity: .55; cursor: default; transform: none; }
 .room-dialog .cancel-btn { background: var(--bg-elevated); }
-.room-dialog [role=alert] { color: #ffa5ae; }
+.room-dialog [role=alert] { color: var(--text-danger); }
 
 .new-group-header {
   display: flex;
@@ -241,7 +241,7 @@
 
 .create-btn {
   background: var(--voice-green);
-  color: var(--text-primary);
+  color: white;
 }
 
 .create-btn:hover {

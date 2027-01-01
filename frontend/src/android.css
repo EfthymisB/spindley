@@ -55,12 +55,34 @@ html.android[data-android-theme="light"] {
   --accent-primary: #4546b6;
   --accent-hover: #33349c;
   --accent-muted: #e2e5ff;
+  --voice-message-bg: #e3e6ff;
+  --mention-bg: #dfe2ff;
+  --mention-text: #3d3eaa;
+  --success-bg: #dcf3e8;
+  --warning-bg: #fdf0cf;
+  --error-bg: #fde5e9;
+  --info-bg: #e2f0ff;
+  --info: #1668b8;
+  --warning: #c48600;
+  --voice-green: #1b7f46;
+  --voice-green-hover: #1a8a4b;
+  --roadmap-not-started: #647174;
+  --roadmap-in-progress: #1668b8;
   --success: #087650;
   --error: #bd2541;
   --text-danger: #ac2342;
   & .login-container { background: var(--bg-app); }
   & .login-box .error { color: var(--error); }
   & .sidebar .room-item.active { background: var(--bg-active); }
+  & .room-preferences .owner-icon { color: #8f6a14; }
+  & .system-message-content.avatar_changed { color: #7440a8; }
+  & .system-message-content.name_changed { color: #1f6679; }
+  & .system-message-content.room_keys_rotated { color: #75600f; }
+  & .mention-me { color: #75510a; }
+  /* The patterns are drawn for the dark theme. This turns them light */
+  & :is(.messages.with-background, .background-tile) { background-color: #fff; background-blend-mode: difference; }
+  & .messages.with-background :is(.message-container.system, .no-more-messages, .no-messages, .loading-more, .divider-text) { background: #f3f5fce6; }
+  & .with-background .message-container:hover { background: #f3f5fc66; }
   & .login-box .link-button {
     color: var(--accent-primary);
   }
