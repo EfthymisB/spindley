@@ -468,6 +468,7 @@ const ChatMessageItem = React.memo(
     // Custom comparison - only re-render if message actually changed
     return (
       prevProps.msg.id === nextProps.msg.id &&
+      prevProps.msg_user_color === nextProps.msg_user_color &&
       prevProps.photos === nextProps.photos && // A new list each time, so stacks always render
       prevProps.opened === nextProps.opened &&
       prevProps.msg.content === nextProps.msg.content &&

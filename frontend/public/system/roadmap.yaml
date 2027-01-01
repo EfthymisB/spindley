@@ -30,6 +30,9 @@ roadmap:
         time: "05:00"
         issue: 130
     bugfixes:
+      - bug: "Names above messages keep the colour of each person after reloading a chat."
+        fixed: true
+        time: "10:50"
       - bug: "Typing in the search field right after opening a chat no longer moves you to the message box."
         fixed: true
         time: "10:30"

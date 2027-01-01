@@ -1900,6 +1900,10 @@ try {
   await alice.keyboard.type('from a phone')
   await tapOn(alice.locator('.send-button'))
   await bob.locator('.room-item').filter({ has: bob.locator('.room-name').getByText('trio', { exact: true }) }).click()
+  await bob.waitForFunction(() => { // Each name in the colour of the person
+    const names = [...document.querySelectorAll('.messages .message-username')]
+    return names.length > 1 && names.every(name => name.style.color)
+  })
   await bob.locator('.message-content').getByText('from a phone').waitFor()
   assert.ok(await boxFocused(), 'Keyboard closed after sending')
   await phone.send('Emulation.setTouchEmulationEnabled', { enabled: false })
