@@ -1,12 +1,13 @@
 import { useEffect, useRef, useState } from 'react'
 import { ImagePlus, X } from 'lucide-react'
-import { getFeedback, sendFeedback } from '../services/api'
+import { getFeedback, markFeedback, sendFeedback } from '../services/api'
 import { getFullMediaUrl } from '../config'
 import compressMedia from '../utils/compressMedia'
 import './Feedback.css'
 
 const MAX_PICTURES = 3
 const KINDS = { bug: 'Bug report', feature: 'Suggestion' }
+const STATES = { todo: 'To do', done: 'Done', discarded: 'Discarded' }
 
 // A click on the space around the dialog, not on its own padding
 const isOutside = ({ target, currentTarget, clientX: x, clientY: y }) => {
@@ -113,15 +114,33 @@ export function FeedbackInbox ({ onClose }) {
     getFeedback().then(({ data }) => setEntries(data)).catch(() => setError('Could not load the feedback.'))
   }, [])
 
+  // It keeps its place until the list opens again
+  const mark = async (id, state) => {
+    setError('')
+    try {
+      await markFeedback(id, state)
+      setEntries(entries => entries.map(entry => entry.id === id ? { ...entry, state } : entry))
+    } catch {
+      setError('Could not save this. Please try again.')
+    }
+  }
+
   return (
     <Dialog title='Received feedback' onClose={onClose}>
-      {error && <div role='alert'>{error}</div>}
+      {error && <div role='alert' className='feedback-error'>{error}</div>}
       {!entries && !error && <p role='status'>Loading...</p>}
       {entries?.length === 0 && <p>Nothing yet.</p>}
       {entries?.map(entry => (
-        <article key={entry.id}>
-          <strong>{KINDS[entry.kind]}</strong>{' '}
-          <small>{entry.username} · {new Date(entry.created_at).toLocaleString()}</small>
+        <article key={entry.id} className={entry.state}>
+          <div className='feedback-entry-header'>
+            <div>
+              <strong>{KINDS[entry.kind]}</strong>{' '}
+              <small>{entry.username} · {new Date(entry.created_at).toLocaleString()}</small>
+            </div>
+            <select aria-label='State' value={entry.state} onChange={event => mark(entry.id, event.target.value)}>
+              {Object.entries(STATES).map(([state, label]) => <option key={state} value={state}>{label}</option>)}
+            </select>
+          </div>
           <div className='feedback-text'>{entry.text}</div>
           <div className='feedback-pictures'>
             {Array.from({ length: entry.images }, (_, index) => {

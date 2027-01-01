@@ -238,6 +238,15 @@ async def settings(main, request, register, password, ta, tb):
         received = await request("GET", "feedback", ta)
         assert [entry["kind"] for entry in received] == ["feature"] + ["bug"] * 10
         assert received[-1]["images"] == 3 and received[-1]["username"] == "bob"
+        # Only the administrator marks it, and what is still to do comes first
+        latest = received[0]["id"]
+        assert {entry["state"] for entry in received} == {"todo"}
+        await request("PUT", f"feedback/{latest}", tb, 403, json={"state": "done"})
+        await request("PUT", f"feedback/{latest}", ta, 422, json={"state": "other"})
+        await request("PUT", "feedback/999", ta, 404, json={"state": "done"})
+        await request("PUT", f"feedback/{latest}", ta, json={"state": "done"})
+        marked = (await request("GET", "feedback", ta))[-1]
+        assert (marked["id"], marked["state"]) == (latest, "done")
         path = f"/feedback/{received[-1]['id']}/images/"
         assert (await request("GET", path[1:] + "3", ta, 404))["detail"]
         async with main.async_session_maker() as db:
@@ -819,11 +828,13 @@ async def exercise():
             assert secret not in user.totp_secret
             user.totp_secret = secret  # Simulate a legacy row, then rerun the migration.
             await db.execute(text("ALTER TABLE messages DROP COLUMN encrypted_filename"))
+            await db.execute(text("ALTER TABLE feedback DROP COLUMN state"))
             await db.commit()
         await init_db()
         await init_db()
         async with main.async_session_maker() as db:
             await db.execute(select(main.Message.encrypted_filename))
+            assert set(await db.scalars(select(main.Feedback.state))) == {"todo"}
             stored = (await db.get(main.User, 1)).totp_secret
             assert stored.startswith("v1.") and main.unseal(1, stored) == secret
         otp = pyotp.TOTP(secret)

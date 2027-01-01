@@ -3532,13 +3532,31 @@ async def get_admin(current_user: User = Depends(get_current_user)):
 @api.get("/feedback")
 @handle_errors
 async def read_feedback(admin: User = Depends(get_admin), session: AsyncSession = Depends(get_session)):
-    """The latest feedback. The pictures load one by one."""
+    """What is still to do comes first, then the latest. The pictures load one by one."""
     rows = await session.execute(
-        select(Feedback.id, Feedback.kind, Feedback.text, Feedback.created_at, User.username,
+        select(Feedback.id, Feedback.kind, Feedback.text, Feedback.state, Feedback.created_at, User.username,
                func.cardinality(Feedback.images).label("images"))
-        .join(User, User.id == Feedback.user_id).order_by(Feedback.id.desc()).limit(100)
+        .join(User, User.id == Feedback.user_id).order_by(Feedback.state != "todo", Feedback.id.desc()).limit(100)
     )
     return [{**row, "created_at": row["created_at"].isoformat()} for row in rows.mappings()]
+
+
+class FeedbackState(BaseModel):
+    state: Literal["todo", "done", "discarded"]
+
+
+@api.put("/feedback/{feedback_id}")
+@handle_errors
+async def mark_feedback(
+    feedback_id: int, change: FeedbackState,
+    admin: User = Depends(get_admin), session: AsyncSession = Depends(get_session),
+):
+    entry = await session.get(Feedback, feedback_id)
+    if not entry:
+        raise HTTPException(404, "Feedback not found")
+    entry.state = change.state
+    await session.commit()
+    return {"state": entry.state}
 
 
 @api.get("/feedback/{feedback_id}/images/{number}")

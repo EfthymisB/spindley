@@ -116,6 +116,8 @@ export const sendFeedback = form =>
 
 export const getFeedback = () => api.get('/feedback')
 
+export const markFeedback = (id, state) => api.put(`/feedback/${id}`, { state })
+
 export const getAccounts = () => api.get('/admin/users')
 
 export const getAppStats = () => api.get('/admin/stats')

@@ -5,6 +5,10 @@ roadmap:
         completed: true
         time: "04:00"
         issue: 124
+      - feature: "**Administrators can mark feedback** as to do, done or discarded. What is still to do comes first."
+        completed: true
+        time: "04:20"
+        issue: 125
   - date: "Dec 31 2026"
     items:
       - feature: "**Pause a voice memo** while recording it, and go on when you are ready."
