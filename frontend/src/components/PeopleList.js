@@ -30,7 +30,7 @@ function PeopleList ({ people, callsBlocked, directCallWith, onMessage, onCall, 
               )}
               {!online && person.last_login && (
                 <time className='user-last-seen' dateTime={person.last_login}
-                  title={new Date(person.last_login).toLocaleString()}>
+                  title={Utils.formatDateTime(person.last_login)}>
                   {Utils.lastSeen(person.last_login)}
                 </time>
               )}

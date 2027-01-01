@@ -29,6 +29,7 @@ public class MainActivity extends BridgeActivity {
         super.onResume();
         visible = true;
         Ringing.stopAll(this); // The app rings by itself while it is open
+        Updates.clear(this);
     }
 
     @Override
@@ -69,6 +70,7 @@ public class MainActivity extends BridgeActivity {
         registerPlugin(MessagePreviewsPlugin.class);
         registerPlugin(CallsPlugin.class);
         registerPlugin(SaveFilePlugin.class);
+        registerPlugin(UpdatePlugin.class);
         super.onCreate(savedInstanceState);
         if (savedInstanceState == null) deletePhotos();
         // Keep bundled UI assets local, but let WebView handle HTTPS and session cookies.
@@ -99,7 +101,7 @@ public class MainActivity extends BridgeActivity {
                 return super.shouldInterceptRequest(view, request);
             }
         });
-        // A new version of the app. The browser downloads and installs it
+        // A new version that the app could not install. The browser downloads it
         bridge.getWebView().setDownloadListener((url, agent, disposition, type, length) -> {
             try {
                 if (url.startsWith("https://")) startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(url)));

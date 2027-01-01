@@ -127,7 +127,7 @@ function UserAdmin ({ account, onClose }) {
         )}
         {data?.invitations.map(({ id, email, expires }) => (
           <div key={id} className='user-admin-invitation'>
-            <span>{email}<small>Invited, until {new Date(expires).toLocaleString()}</small></span>
+            <span>{email}<small>Invited, until {Utils.formatDateTime(expires)}</small></span>
             <button type='button' aria-label={`Cancel the invitation for ${email}`} title='Cancel invitation' disabled={busy}
               onClick={() => run(async () => {
                 await cancelInvitation(id)

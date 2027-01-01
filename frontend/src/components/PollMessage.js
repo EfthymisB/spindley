@@ -1,6 +1,7 @@
 import React, { useState, useEffect } from 'react'
 import { Check, Lock, BarChart3 } from 'lucide-react'
 import Avatar from './Avatar'
+import Utils from './Utils'
 import './PollMessage.css'
 
 function PollMessage ({ poll, userId, socket, currentRoom, allUsers }) {
@@ -196,7 +197,7 @@ function PollMessage ({ poll, userId, socket, currentRoom, allUsers }) {
         )}
         {!isPollClosed && poll.expiresAt && (
           <span className='poll-expires'>
-            Closes {new Date(poll.expiresAt).toLocaleString()}
+            Closes {Utils.formatDateTime(poll.expiresAt)}
           </span>
         )}
         {poll.allowMultipleAnswers && !hasVoted && (

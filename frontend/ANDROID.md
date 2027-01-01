@@ -39,6 +39,10 @@ install the app again.
 The command puts `spindley.apk` and `spindley.json` in `dev/`, which Git
 ignores. `update.bat` then puts them on the server as `/android/spindley.apk`,
 and older versions of the app show **A new version of Spindley is ready**.
+**Update** downloads the APK and hands it to Android (`UpdatePlugin.java`). Android
+asks once to allow Spindley to install apps, and may ask to confirm each update.
+It then closes the app and does not let it open itself again, so a notification
+offers that. If installing fails, the browser can download the APK.
 Anyone who can reach the server can download the APK. Don't put it on GitHub:
 it contains the name of your server and the Firebase client configuration.
 

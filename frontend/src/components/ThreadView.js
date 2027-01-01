@@ -15,6 +15,7 @@ import { useStacks } from '../utils/photoStacks'
 import cryptoService from '../services/crypto'
 import ProcessContent from './MentionUtils'
 import { useName } from '../utils/people'
+import Utils from './Utils'
 
 function ThreadView ({
   parentMessage,
@@ -136,7 +137,7 @@ function ThreadView ({
               {name(parentMessage.sender_username)}
             </span>
             <span className='thread-parent-time'>
-              {new Date(parentMessage.timestamp).toLocaleString()}
+              {Utils.formatDateTime(parentMessage.timestamp)}
             </span>
           </div>
         </div>

@@ -197,6 +197,7 @@ const MessageActions = forwardRef(
     // Expose closeMenus method to parent via ref
     useImperativeHandle(ref, () => ({
       react: handleReactToMessage,
+      open: () => setShowActionsMenu(true),
       closeMenus: () => {
         setShowActionsMenu(false)
         setShowReactionsMenu(false)

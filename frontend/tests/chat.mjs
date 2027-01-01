@@ -1109,6 +1109,21 @@ try {
     assert.equal(await bob.getByRole('button', { name: /^\d photos$/ }).count(), 0)
     console.log('Several photos sent, stacked and deleted')
   }
+  {
+    // A photo from one of the cameras of the computer, which is off afterwards
+    await alice.evaluate(() => { window.tracks.length = 0 })
+    await alice.getByTitle('Upload photos, videos or files').click()
+    await alice.getByRole('button', { name: 'Take a photo' }).click()
+    const camera = alice.locator('.camera-dialog')
+    await camera.getByLabel('Camera').selectOption({ index: 1 })
+    await alice.waitForFunction(() => window.tracks.length === 2 && window.tracks[0].readyState === 'ended')
+    await camera.getByRole('button', { name: 'Take photo', disabled: false }).click()
+    await camera.waitFor({ state: 'detached' })
+    assert.ok(await alice.locator('.media-preview img').evaluate(image => image.decode().then(() => image.naturalWidth > 0)))
+    assert.deepEqual(await alice.evaluate(() => window.tracks.map(track => track.readyState)), ['ended', 'ended'])
+    await alice.locator('.media-preview-container').getByLabel('Cancel').click()
+    console.log('Photo taken with the camera of a computer')
+  }
   const clip = await sample('video')
   await chooseFile(clip)
   await alice.locator('.send-media-btn').click()
