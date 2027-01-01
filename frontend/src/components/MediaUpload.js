@@ -2,6 +2,7 @@ import React, { useRef, useState, forwardRef, useImperativeHandle } from 'react'
 import { createPortal } from 'react-dom'
 import { Image, X, Upload, FileText } from 'lucide-react'
 import FileInput from './FileInput'
+import { v4 as uuidv4 } from 'uuid'
 import { canCompress } from '../utils/compressMedia'
 import './MediaUpload.css'
 
@@ -19,100 +20,93 @@ const ALLOWED_DOCUMENT_TYPES = [
   'application/vnd.rar'
 ]
 
+const MAX_FILES = 10
+const MAX_SIZE = 50 * 1024 * 1024
+
+const problemWith = ({ type, size, name }) => {
+  if (!type.startsWith('image/') && !type.startsWith('video/') && !ALLOWED_DOCUMENT_TYPES.includes(type)) {
+    return `${name}: unsupported file type. Allowed types: images, videos, PDFs, Word documents, Excel files, text files, and ZIP/RAR archives`
+  }
+  return size > MAX_SIZE && `${name}: the file is too large. Maximum size: 50MB`
+}
+
 const MediaUpload = forwardRef(({ onPreview, onSend, disabled }, ref) => {
-  const [preview, setPreview] = useState(null)
-  const [file, setFile] = useState(null)
+  const [files, setFiles] = useState([]) // Each with a url for its preview
   const [uploading, setUploading] = useState(false)
+  const [total, setTotal] = useState(0)
   const [compress, setCompress] = useState(true)
   const [progress, setProgress] = useState(null) // Of the compression, 0 to 1
   const fileInputRef = useRef(null)
   const sendingRef = useRef(null)
+  const albumRef = useRef(null)
 
-  useImperativeHandle(ref, () => ({
-    showPreview: selectedFile => {
-      handleFilePreview(selectedFile)
-    },
-    handleSend,
-    // Text can be sent while a file is on its way
-    preview: uploading ? null : preview
-  }))
-
-  const handleFilePreview = selectedFile => {
-    if (!selectedFile) return
-
+  const addFiles = added => {
+    if (!added.length) return
     if (uploading) {
-      alert('Please wait until the current file is sent')
+      alert('Please wait until the current files are sent')
       return
     }
-
-    // Validate file type
-    const isImage = selectedFile.type.startsWith('image/')
-    const isVideo = selectedFile.type.startsWith('video/')
-    const isDocument = ALLOWED_DOCUMENT_TYPES.includes(selectedFile.type)
-
-    if (!isImage && !isVideo && !isDocument) {
-      alert(
-        'Unsupported file type. Allowed types: images, videos, PDFs, Word documents, Excel files, text files, and ZIP/RAR archives'
-      )
-      return
+    const problems = added.map(problemWith).filter(Boolean)
+    const fitting = added.filter(file => !problemWith(file))
+    if (files.length + fitting.length > MAX_FILES) problems.push(`You can send up to ${MAX_FILES} files at a time`)
+    if (problems.length) alert(problems.join('\n'))
+    const room = fitting.slice(0, MAX_FILES - files.length)
+    if (!room.length) return
+    if (!files.length) {
+      setCompress(true)
+      albumRef.current = null // Not part of what was sent before
     }
-
-    // Validate size (50MB)
-    if (selectedFile.size > 50 * 1024 * 1024) {
-      alert('File is too large. Maximum size: 50MB')
-      return
-    }
-
-    setFile(selectedFile)
-    setCompress(true)
-
-    // Create preview
-    const reader = new FileReader()
-    reader.onload = e => {
-      let fileType = 'image'
-      if (isVideo) fileType = 'video'
-      else if (isDocument) fileType = 'document'
-
-      setPreview({
-        url: e.target.result,
-        type: fileType,
-        name: selectedFile.name,
-        size: selectedFile.size
-      })
-      onPreview()
-    }
-    reader.readAsDataURL(selectedFile)
+    setFiles([...files, ...room.map(file => ({ file, url: URL.createObjectURL(file) }))])
+    onPreview()
   }
 
+  const remove = gone => {
+    URL.revokeObjectURL(gone.url)
+    setFiles(files => files.filter(entry => entry !== gone))
+  }
+
+  useImperativeHandle(ref, () => ({
+    addFiles,
+    handleSend,
+    // Text can be sent while files are on their way
+    preview: !uploading && files.length > 0
+  }))
+
   const handleSend = async () => {
-    if (!file || uploading) return
+    if (!files.length || uploading) return
 
     const sending = new AbortController()
     sendingRef.current = sending
     setUploading(true)
-    try {
-      await onSend(file, {
-        compress: compress && canCompress(file),
+    setTotal(files.length)
+    // What failed joins the others when it is sent again
+    if (files.length > 1) albumRef.current ??= uuidv4()
+    for (const entry of files) {
+      const sent = await onSend(entry.file, {
+        albumId: albumRef.current,
+        compress: compress && canCompress(entry.file),
         onProgress: value => { if (!sending.signal.aborted) setProgress(value) },
         signal: sending.signal
       })
-      if (!sending.signal.aborted) handleCancel()
-    } catch (err) {
       if (sending.signal.aborted) return
-      console.error('Failed to send media:', err)
-      alert('Failed to send media')
-      setUploading(false)
-      setProgress(null)
+      if (!sent) { // The rest stays, to try again
+        setUploading(false)
+        setProgress(null)
+        return
+      }
+      remove(entry)
     }
+    handleCancel()
   }
 
   const handleCancel = () => {
     sendingRef.current?.abort()
     sendingRef.current = null
+    albumRef.current = null
     setUploading(false)
     setProgress(null)
-    setPreview(null)
-    setFile(null)
+    files.forEach(({ url }) => URL.revokeObjectURL(url))
+    setFiles([])
   }
 
   const formatFileSize = bytes => {
@@ -126,29 +120,52 @@ const MediaUpload = forwardRef(({ onPreview, onSend, disabled }, ref) => {
 
   return (
     <>
-      {preview &&
+      {files.length > 0 &&
         previewContainer &&
         createPortal(
           <div className='media-preview-container'>
-            <div className='media-preview'>
-              {preview.type === 'image' ? (
-                <img src={preview.url} alt='Preview' />
-              ) : preview.type === 'video' ? (
-                <video src={preview.url} controls />
-              ) : (
-                <div className='document-preview-upload'>
-                  <FileText size={64} />
-                  <p>{preview.name}</p>
-                </div>
-              )}
-            </div>
+            {files.length === 1 ? (
+              <div className='media-preview'>
+                {files[0].file.type.startsWith('image/') ? (
+                  <img src={files[0].url} alt='Preview' />
+                ) : files[0].file.type.startsWith('video/') ? (
+                  <video src={files[0].url} controls />
+                ) : (
+                  <div className='document-preview-upload'>
+                    <FileText size={64} />
+                    <p>{files[0].file.name}</p>
+                  </div>
+                )}
+              </div>
+            ) : (
+              <div className='media-preview-list'>
+                {files.map(entry => (
+                  <div key={entry.url} title={entry.file.name}>
+                    {entry.file.type.startsWith('image/') ? (
+                      <img src={entry.url} alt={entry.file.name} />
+                    ) : entry.file.type.startsWith('video/') ? (
+                      <video src={entry.url} muted />
+                    ) : (
+                      <><FileText size={28} /><span>{entry.file.name}</span></>
+                    )}
+                    {!uploading && (
+                      <button type='button' aria-label={`Remove ${entry.file.name}`} onClick={() => remove(entry)}>
+                        <X size={14} />
+                      </button>
+                    )}
+                  </div>
+                ))}
+              </div>
+            )}
             <div className='media-preview-info'>
-              <span className='media-filename'>{preview.name}</span>
+              <span className='media-filename'>
+                {files.length === 1 ? files[0].file.name : `${files.length} files`}
+              </span>
               <span className='media-filesize'>
-                {formatFileSize(preview.size)}
+                {formatFileSize(files.reduce((size, { file }) => size + file.size, 0))}
               </span>
             </div>
-            {canCompress(file) && (
+            {files.some(({ file }) => canCompress(file)) && (
               <label className='media-compress'>
                 <input
                   type='checkbox'
@@ -173,6 +190,7 @@ const MediaUpload = forwardRef(({ onPreview, onSend, disabled }, ref) => {
                 {progress !== null
                   ? `Compressing ${Math.round(progress * 100)}%`
                   : uploading ? 'Sending...' : 'Send'}
+                {uploading && total > 1 && ` (${total - files.length + 1} of ${total})`}
               </button>
               <button onClick={handleCancel} aria-label='Cancel' className='cancel-media-btn'>
                 <X size={16} />
@@ -186,7 +204,7 @@ const MediaUpload = forwardRef(({ onPreview, onSend, disabled }, ref) => {
           onClick={() => fileInputRef.current.open()}
           disabled={disabled}
           className='media-upload-button'
-          title='Upload image or video'
+          title='Upload photos, videos or files'
         >
           <Image size={18} />
         </button>
@@ -194,7 +212,7 @@ const MediaUpload = forwardRef(({ onPreview, onSend, disabled }, ref) => {
           ref={fileInputRef}
           video
           accept='image/*,video/*,.pdf,.doc,.docx,.xls,.xlsx,.txt,.zip,.rar'
-          onFile={handleFilePreview}
+          onFiles={addFiles}
         />
       </div>
     </>

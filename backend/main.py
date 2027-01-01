@@ -195,7 +195,7 @@ RATE_LIMITS = {
     "register": "3/minute",  # Account creation
     "totp": "3/minute",  # 2FA attempts
     # Media uploads (prevent spam and abuse)
-    "media_upload": "10/minute",  # Images, videos, files
+    "media_upload": "30/minute",  # Images, videos, files. Up to 10 are sent together
     "avatar_upload": "5/minute",  # Profile pictures
     # Message sending (prevent spam)
     "send_message": "60/minute",  # Text messages (1 per second average)
@@ -224,6 +224,10 @@ sio = socketio.AsyncServer(
 active_users: Dict[str, dict] = {}  # sid -> {username, user_id}
 active_calls = {}  # { roomName: { userId: { username, stream_type } } }
 user_last_message_time = {}
+
+# The files someone is sending together: their id, and how many may still follow
+user_albums = {}
+ALBUM_FILES = 10
 call_started = {}  # roomName -> time.monotonic()
 direct_answered = {}  # caller sid -> time.monotonic()
 direct_calls = {}  # caller sid -> recipient sids: every device while ringing, then the one that answers
@@ -2857,6 +2861,7 @@ async def get_messages(
                 "media_size": msg.media_size,
                 "media_filename": msg.media_filename,
                 "encrypted_filename": msg.encrypted_filename,
+                "album_id": msg.album_id,
                 "mentioned_user_ids": (
                     list(
                         map(
@@ -3862,7 +3867,15 @@ async def post_message(user_data, data, sid=None):
 
         if not room or not any(m.user_id == user_data["user_id"] for m in room.members):
             return
-        if room.slow_mode_enabled:
+        # Files sent together count as one message for slow mode, and make one sound
+        album_id = data.get("album_id")
+        if album_id is not None and not (isinstance(album_id, str) and 0 < len(album_id) <= 36):
+            return
+        album_key = (user_data["user_id"], room_name)
+        last_album, files_left = user_albums.get(album_key, (None, 0))
+        continues = album_id is not None and album_id == last_album and files_left > 0
+
+        if room.slow_mode_enabled and not continues:
             # Check if user is room owner (owner exempt from slow mode)
             is_owner = room.created_by == user_data["user_id"]
 
@@ -3890,6 +3903,8 @@ async def post_message(user_data, data, sid=None):
 
                 # Update last message time
                 user_last_message_time[user_room_key] = datetime.now(timezone.utc)
+
+        user_albums[album_key] = (album_id, files_left - 1 if continues else ALBUM_FILES - 1)
 
     message_content = data.get("content", "")
     message_type = data.get("message_type", "text")
@@ -4001,6 +4016,7 @@ async def post_message(user_data, data, sid=None):
             media_compressed=media_compressed,
             media_filename=media_filename,
             encrypted_filename=encrypted_filename,
+            album_id=album_id,
             mentioned_user_ids=(
                 ",".join(map(str, mentioned_user_ids)) if mentioned_user_ids else None
             ),
@@ -4083,6 +4099,7 @@ async def post_message(user_data, data, sid=None):
                 "media_compressed": media_compressed,
                 "media_filename": media_filename,
                 "encrypted_filename": encrypted_filename,
+                "album_id": album_id,
                 "mentioned_user_ids": mentioned_user_ids,
                 "reply_to_message_id": reply_to_message_id,
                 "reply_to": (
@@ -4114,7 +4131,7 @@ async def post_message(user_data, data, sid=None):
             },
         )
 
-        push.dispatch(async_session_maker, room, msg, msg.sender, data["key_version"])
+        push.dispatch(async_session_maker, room, msg, msg.sender, data["key_version"], quiet=continues)
 
         # Notify sender about delivery receipts
         if delivered_to_users:
@@ -4446,6 +4463,7 @@ async def get_thread_messages(
             "media_size": msg.media_size,
             "media_filename": msg.media_filename,
             "encrypted_filename": msg.encrypted_filename,
+            "album_id": msg.album_id,
             "media_pages": msg.media_pages,
             "media_compressed": msg.media_compressed,
             "edited_at": msg.edited_at.isoformat() if msg.edited_at else None,

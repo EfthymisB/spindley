@@ -1,6 +1,10 @@
 roadmap:
   - date: "Jan 1 2027"
     items:
+      - feature: "**Send several photos at once.** Choose, drop or paste up to 10 photos, videos and files. Photos sent together appear as a stack. Select the number below it to see them one by one."
+        completed: true
+        time: "05:20"
+        issue: 131
       - feature: "**File names are encrypted** too, so the server can no longer read them. Files sent before keep their readable names. Update the Android app to see the names of new files."
         completed: true
         time: "04:00"

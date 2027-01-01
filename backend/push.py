@@ -43,9 +43,9 @@ def seal(device, room_id, message, unread):
     return base64.b64encode(nonce + sealed).decode()
 
 
-def payload(device, room_id, message, unread):
+def payload(device, room_id, message, unread, quiet=False):
     key = route(device.session_id, room_id)
-    channel = "messages" if device.sound else "messages_quiet"
+    channel = "messages" if device.sound and not quiet else "messages_quiet"
     if device.previews:
         # Without a notification of its own, so that the app opens the preview and shows it
         return {"message": {
@@ -171,7 +171,7 @@ def _start(sessions, find):
         task.add_done_callback(_tasks.discard)
 
 
-def dispatch(sessions, room, msg, sender, key_version=None):
+def dispatch(sessions, room, msg, sender, key_version=None, quiet=False):
     message = {
         "sender": sender.shown_name,
         "avatar": sender.avatar_url,
@@ -186,7 +186,7 @@ def dispatch(sessions, room, msg, sender, key_version=None):
     room_id, sender_id = room.id, msg.sender_id
 
     async def find(session):
-        return [(device, payload(device, room_id, message, unread))
+        return [(device, payload(device, room_id, message, unread, quiet))
                 for device, unread in await session.execute(recipients(room_id, sender_id))]
     _start(sessions, find)
 

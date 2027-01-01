@@ -10,6 +10,7 @@ import ChatMessages from './ChatMessages'
 import ChatMessageItem from './ChatMessageItem'
 import ImageViewer from './ImageViewer'
 import { useStickToBottom } from '../utils/useStickToBottom'
+import { useStacks } from '../utils/photoStacks'
 import cryptoService from '../services/crypto'
 import ProcessContent from './MentionUtils'
 import { useName } from '../utils/people'
@@ -36,6 +37,7 @@ function ThreadView ({
   const messagesEndRef = useRef(null)
   const listRef = useRef(null)
   const contentRef = useStickToBottom(listRef, parentMessage?.id)
+  const { entries, rows, toggleStack } = useStacks(threadMessages)
 
   // Scroll to bottom when new messages arrive
   const scrollToBottom = () => {
@@ -163,12 +165,15 @@ function ThreadView ({
               <span>Start the conversation!</span>
             </div>
           ) : (
-            threadMessages.map((msg, index) => (
+            entries.map(({ msg, photos, opened }, index) => (
               <div key={msg.id} className='thread-message-item'>
                 <ChatMessageItem
                   msg={msg}
+                  photos={photos}
+                  opened={opened}
+                  onToggleStack={toggleStack}
                   index={index}
-                  messages={threadMessages}
+                  messages={rows}
                   currentRoomData={currentRoomData}
                   userId={userId}
                   username={username}

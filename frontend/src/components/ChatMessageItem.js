@@ -20,13 +20,17 @@ import MessageActions from './MessageActions'
 import ProcessContent from './MentionUtils'
 import VoiceMemoPlayer, { formatTime } from './VoiceMemoPlayer'
 import MediaDisplay from './MediaDisplay'
+import PhotoStack, { StackToggle } from './PhotoStack'
 import PollMessage from './PollMessage'
 import Utils from './Utils'
 import { useName } from '../utils/people'
 
 const ChatMessageItem = React.memo(
   ({
-    msg,
+    msg, // The first one of a stack of photos
+    photos, // All of a closed stack
+    opened, // How many photos, on the first one of an open stack
+    onToggleStack,
     msg_user_color,
     index,
     messages,
@@ -66,7 +70,13 @@ const ChatMessageItem = React.memo(
     }
 
     // Emoji names, each with the people behind them. You come first
-    const reactions = msg.message_type === 'deleted' ? [] : Object.entries(msg.reactions ?? {}).map(([emoji, ids]) => ({
+    const reacted = new Map()
+    for (const { reactions } of photos ?? [msg]) {
+      for (const [emoji, ids] of Object.entries(reactions ?? {})) {
+        reacted.set(emoji, [...new Set([...(reacted.get(emoji) ?? []), ...ids])])
+      }
+    }
+    const reactions = msg.message_type === 'deleted' ? [] : [...reacted].map(([emoji, ids]) => ({
       emoji,
       mine: ids.includes(userId),
       people: [
@@ -211,6 +221,7 @@ const ChatMessageItem = React.memo(
           onTouchEnd={handleTouchEnd}
           onTouchCancel={handleTouchEnd}
           data-message-id={msg.id}
+          data-photo-ids={photos?.map(({ id }) => id).join(' ')}
         >
           {msg.sender_id !== userId && !Utils.isSystemMessage(msg) && currentRoomData.room_type !== 'dm' ? (
             <div className='message-avatar'>
@@ -232,9 +243,7 @@ const ChatMessageItem = React.memo(
               getMessagePosition(messages, index),
               msg.message_type === 'deleted' && 'deleted-message',
               ['image', 'video', 'gif', 'voice_memo'].includes(msg.message_type) && 'bare',
-              Object.keys(msg.reactions ?? {}).length > 0
-                ? 'with-reactions'
-                : '',
+              reacted.size > 0 && 'with-reactions',
               msg.is_thread_parent && 'thread-parent',
               msg.is_starred && 'starred'
             ]
@@ -337,6 +346,8 @@ const ChatMessageItem = React.memo(
                     isOwnMessage={msg.sender_id === userId}
                     roomName={msg.room.name}
                   />
+                ) : photos ? (
+                  <PhotoStack photos={photos} onOpen={() => onViewImage(msg.id)} />
                 ) : ['image', 'video', 'gif', 'document'].includes(
                     msg.message_type
                   ) ? (
@@ -373,6 +384,9 @@ const ChatMessageItem = React.memo(
                     />
                   </>
                 )}
+                {(photos || opened > 0) && (
+                  <StackToggle count={photos?.length ?? opened} open={!photos} onToggle={() => onToggleStack(msg.album_id)} />
+                )}
                 {/* Message reactions */}
                 {reactions.length > 0 && (
                     <div
@@ -387,7 +401,8 @@ const ChatMessageItem = React.memo(
                           title={people.join(', ')}
                           aria-label={`${emoji.replaceAll('_', ' ')}: ${people.join(', ')}`}
                           aria-pressed={mine}
-                          onClick={() => messageActionsRef.current.react(emoji)}
+                          // Taken back from the photo of the stack that has it
+                          onClick={() => messageActionsRef.current.react(emoji, photos?.find(photo => photo.reactions?.[emoji]?.includes(userId))?.id)}
                         >
                           <span>{Utils.reactions[emoji]}</span>
                           <span>{people.length}</span>
@@ -428,6 +443,7 @@ const ChatMessageItem = React.memo(
                 ref={messageActionsRef}
                 reactedBy={reactions}
                 message={msg}
+                photos={photos}
                 currentUserId={userId}
                 onEdit={onEdit}
                 onReply={onReply}
@@ -450,6 +466,8 @@ const ChatMessageItem = React.memo(
     // Custom comparison - only re-render if message actually changed
     return (
       prevProps.msg.id === nextProps.msg.id &&
+      prevProps.photos === nextProps.photos && // A new list each time, so stacks always render
+      prevProps.opened === nextProps.opened &&
       prevProps.msg.content === nextProps.msg.content &&
       prevProps.msg.status === nextProps.msg.status &&
       prevProps.msg.is_edited === nextProps.msg.is_edited &&

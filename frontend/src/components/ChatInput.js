@@ -138,25 +138,10 @@ const ChatInput = React.memo(
         // Only handle paste if we're in a room
         if (!currentRoom) return
 
-        const items = e.clipboardData?.items
-        if (!items) return
-
-        for (let i = 0; i < items.length; i++) {
-          const item = items[i]
-
-          // Check if it's an image or video
-          if (
-            item.type.indexOf('image') !== -1 ||
-            item.type.indexOf('video') !== -1
-          ) {
-            e.preventDefault()
-            const file = item.getAsFile()
-
-            if (file && mediaUploadRef.current) {
-              mediaUploadRef.current.showPreview(file)
-            }
-          }
-        }
+        const files = [...(e.clipboardData?.files ?? [])].filter(({ type }) => /^(image|video)\//.test(type))
+        if (!files.length || !mediaUploadRef.current) return
+        e.preventDefault()
+        mediaUploadRef.current.addFiles(files)
       }
 
       document.addEventListener('paste', handlePaste)
@@ -267,8 +252,8 @@ const ChatInput = React.memo(
       }
     }
 
-    // Handle media send
-    const handleSendMedia = async (original, { compress, onProgress, signal }) => {
+    // Handle media send. Returns whether it was sent
+    const handleSendMedia = async (original, { albumId, compress, onProgress, signal }) => {
       try {
         let compressed = compress && await compressMedia(original, onProgress, signal)
         if (signal.aborted) return
@@ -322,13 +307,15 @@ const ChatInput = React.memo(
             message: err.response?.data?.detail || 'Failed to send media',
             type: 'error'
           })
-          return
+          return false
         }
+        if (signal.aborted) return
 
         if (socket) {
           socket.emit('send_message', {
             key_version: keyVersion,
             ...{
+              album_id: albumId,
               content: response.data.media_type,
               user_id: userId,
               room: currentRoom,
@@ -343,6 +330,7 @@ const ChatInput = React.memo(
             ...file_metadata
           })
         }
+        return true
       } catch (err) {
         console.error('Failed to send media:', err)
         setToast({

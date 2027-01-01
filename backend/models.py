@@ -116,6 +116,7 @@ class Message(Base):
     media_filename = Column(String(255), nullable=True)  # Readable: only GIFs and older app versions
     encrypted_filename = Column(Text, nullable=True)
     media_pages = Column(Integer, nullable=True)  # for pdf, txt, etc
+    album_id = Column(String(36), nullable=True)  # The same for files that were sent together
     # The sender's device made this smaller version of the original
     media_compressed = Column(Boolean, nullable=False, default=False, server_default="false")
 

@@ -111,7 +111,7 @@ const getMessageReceiptIcon = message => {
 const handleMessageClick = messageId => {
   // Scroll to message in main chat
   const messageElement = document.querySelector(
-    `[data-message-id="${messageId}"]`
+    `[data-message-id="${messageId}"], [data-photo-ids~="${messageId}"]`
   )
   if (messageElement) {
     // Not smooth: a chat that grows as the scroll starts would stay at the bottom
