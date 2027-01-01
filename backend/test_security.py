@@ -739,6 +739,16 @@ async def exercise():
                 assert await starred(ta) == []
                 await request("PUT",f"messages/{voice_id}/star",ta,400)
                 assert not list(Path(folder).iterdir())
+            # Names of files arrive encrypted and are passed on as they are
+            sent = {"room":"private","content":"document","key_version":key,"message_type":"document"}
+            for invalid in (5, "x" * 2001):
+                assert not await main.send_message("a", {**sent, "encrypted_filename": invalid})
+            await main.send_message("a", {**sent, "encrypted_filename": "sealed name"})
+            named = (await request("GET","messages?room=private",ta))["messages"][-1]
+            assert (named["encrypted_filename"], named["media_filename"]) == ("sealed name", None)
+            await request("DELETE",f"messages/{named['id']}",ta)
+            async with main.async_session_maker() as db:
+                assert await db.scalar(select(main.func.count()).where(main.Message.encrypted_filename.is_not(None))) == 0
             async def during_send(sid, token, version, path, **kwargs):
                 """Make a request while a voice memo from the same user is being sent, holding the room lock."""
                 with tempfile.TemporaryDirectory() as folder, patch.object(main, "VOICE_MEMOS_DIR", Path(folder)):
@@ -808,10 +818,12 @@ async def exercise():
             user = await db.get(main.User, 1)
             assert secret not in user.totp_secret
             user.totp_secret = secret  # Simulate a legacy row, then rerun the migration.
+            await db.execute(text("ALTER TABLE messages DROP COLUMN encrypted_filename"))
             await db.commit()
         await init_db()
         await init_db()
         async with main.async_session_maker() as db:
+            await db.execute(select(main.Message.encrypted_filename))
             stored = (await db.get(main.User, 1)).totp_secret
             assert stored.startswith("v1.") and main.unseal(1, stored) == secret
         otp = pyotp.TOTP(secret)

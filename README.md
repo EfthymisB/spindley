@@ -61,14 +61,14 @@ It is not in the Play Store. You build the app for your own server, which then o
 
 ## Privacy
 
-Messages, files, voice memos and polls are encrypted on your device. The server stores them, but cannot read them.
+Messages, files and their names, voice memos and polls are encrypted on your device. The server stores them, but cannot read them.
 
 - Every room has an AES-256-GCM key. It is encrypted for each member with their RSA-2048 key, and replaced when the members change.
 - Your private key stays on your devices. A copy on the server is encrypted with your 24-word recovery phrase, which only you have. **Without the phrase, a backup file of your keys or one of your devices, nobody can recover your messages.**
 - Spindley warns you when someone's key changes, and members can compare keys in the room settings.
 - Two-factor authentication is optional.
 
-The server does see account details, the names of rooms and files, profile and room photos, reactions, who writes to whom and when, and the links it fetches previews for.
+The server does see account details, the names of rooms, the type and size of files, profile and room photos, reactions, who writes to whom and when, and the links it fetches previews for.
 
 ## Run your own server
 

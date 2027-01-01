@@ -287,7 +287,7 @@ const ChatInput = React.memo(
         const encryptedBlob = await cryptoService.encryptBlob(file, currentRoom)
 
         // Create a new File object with encrypted content
-        const encryptedFile = new File([encryptedBlob], file.name, {
+        const encryptedFile = new File([encryptedBlob], 'file', {
           type: file.type
         })
 
@@ -300,10 +300,12 @@ const ChatInput = React.memo(
           )
           encryptedThumbnail = new File(
             [encryptedThumbnailBlob],
-            `thumb_${file.name}`,
+            'thumbnail',
             { type: 'image/jpeg' }
           )
         }
+
+        const encryptedName = await cryptoService.encryptForGroup(file.name, currentRoom)
 
         let response
         try {
@@ -334,7 +336,7 @@ const ChatInput = React.memo(
               media_url: response.data.media_url,
               media_thumbnail_url: response.data.thumbnail_url,
               media_size: response.data.size,
-              media_filename: response.data.filename,
+              encrypted_filename: encryptedName,
               media_compressed: Boolean(compressed),
               thread_id: threadId // Support threads
             },

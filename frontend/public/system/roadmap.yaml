@@ -1,4 +1,10 @@
 roadmap:
+  - date: "Jan 1 2027"
+    items:
+      - feature: "**File names are encrypted** too, so the server can no longer read them. Files sent before keep their readable names. Update the Android app to see the names of new files."
+        completed: true
+        time: "04:00"
+        issue: 124
   - date: "Dec 31 2026"
     items:
       - feature: "**Pause a voice memo** while recording it, and go on when you are ready."

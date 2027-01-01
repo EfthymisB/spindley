@@ -470,6 +470,13 @@ class CryptoService {
     return decryptedText
   }
 
+  async withFilename (message, groupKey, ignoreCache) {
+    if (!message?.encrypted_filename) return message
+    // An id of its own, as the cache keeps the content under the id of the message
+    const name = { ...message, id: `filename-${message.id}`, content: message.encrypted_filename }
+    return { ...message, media_filename: await this.decryptConentFromMessage(name, groupKey, ignoreCache) }
+  }
+
   // Decrypt group message
   async decryptGroupMessages (messages, ignoreCache = false) {
     if (!messages.length) {
@@ -488,7 +495,9 @@ class CryptoService {
 
     return await Promise.all(
       messages.map(async message => {
-        if (!['text', 'poll'].includes(message.message_type)) return message
+        if (!['text', 'poll'].includes(message.message_type)) {
+          return this.withFilename(message, groupKey, ignoreCache)
+        }
 
         let decryptedContent = await this.decryptConentFromMessage(
           message,
@@ -496,7 +505,7 @@ class CryptoService {
           ignoreCache
         )
 
-        let reply_to = message.reply_to
+        let reply_to = await this.withFilename(message.reply_to, groupKey, ignoreCache)
         if (reply_to && reply_to.message_type === 'text') {
           reply_to = {
             ...reply_to,

@@ -41,7 +41,8 @@ async def migrate_schema():
             "ALTER TABLE push_devices ADD COLUMN IF NOT EXISTS previews BOOLEAN NOT NULL DEFAULT false"))
         await conn.execute(text("ALTER TABLE messages ADD COLUMN IF NOT EXISTS poll_data JSONB"))
         await conn.execute(text(
-            "ALTER TABLE messages ADD COLUMN IF NOT EXISTS media_compressed BOOLEAN NOT NULL DEFAULT false"
+            "ALTER TABLE messages ADD COLUMN IF NOT EXISTS media_compressed BOOLEAN NOT NULL DEFAULT false, "
+            "ADD COLUMN IF NOT EXISTS encrypted_filename TEXT"
         ))
         # Early attachment records had no size or timestamp.
         await conn.execute(text(
