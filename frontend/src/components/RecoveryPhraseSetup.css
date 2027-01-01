@@ -18,8 +18,9 @@
   background: var(--bg-elevated);
   border-radius: var(--radius-xl);
   padding: var(--spacing-xxl);
-  max-width: 700px;
+  max-width: 764px;
   width: 90%;
+  box-sizing: border-box;
   max-height: 90vh;
   overflow-y: auto;
   box-shadow: var(--shadow-xl);

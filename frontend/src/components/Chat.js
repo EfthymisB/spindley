@@ -1956,7 +1956,6 @@ function Chat ({ username, userId, onLogout }) {
             <a className='roadmap-button github-link' href={REPOSITORY} target='_blank' rel='noreferrer' title='Spindley on GitHub'>
               <Github size={24} /> GitHub
             </a>
-            <small className='app-version'>Version {import.meta.env.APP_VERSION}</small>
           </div>
         )}
 
@@ -1975,6 +1974,7 @@ function Chat ({ username, userId, onLogout }) {
             </span>
           </button>
         )}
+        <small className='app-version'>Version {import.meta.env.APP_VERSION}</small>
       </div>
 
       </ResizablePanel>

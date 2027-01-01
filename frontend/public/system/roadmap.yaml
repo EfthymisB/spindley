@@ -1,6 +1,9 @@
 roadmap:
   - date: "Jan 1 2027"
     items:
+      - feature: "**The version of Spindley** is always visible below your chats. Phones show the logo next to **Chats** too."
+        completed: true
+        time: "16:22"
       - feature: "**Filter the received feedback** by to do, done or discarded. Administrators change the state with one tap on a small switch."
         completed: true
         time: "12:17"
@@ -33,6 +36,13 @@ roadmap:
         time: "05:00"
         issue: 130
     bugfixes:
+      - bug: "The **two-factor** and **recovery phrase** windows fit the screen on phones, and scroll when they are taller than it."
+        fixed: true
+        time: "16:13"
+        issue: 142
+      - bug: "On phones, the space between messages is even."
+        fixed: true
+        time: "16:22"
       - bug: "Names above messages keep the colour of each person after reloading a chat."
         fixed: true
         time: "10:50"

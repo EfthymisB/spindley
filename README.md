@@ -131,7 +131,7 @@ Tests: `npm test --prefix frontend`, `python backend/test_security.py`, and afte
 
 ## Versions
 
-Every merge to `master` gets a tag such as `v1.4.2` from GitHub, usually within a minute. The app shows it at the bottom of the You screen.
+Every merge to `master` gets a tag such as `v1.4.2` from GitHub, usually within a minute. The app shows it below the list of chats.
 
 - **Major** (1) goes up when the pull request has the label `major`.
 - **Minor** (4) goes up when `roadmap.yaml` has more entries with `feature:` than in the last version.

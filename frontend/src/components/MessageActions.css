@@ -242,6 +242,7 @@
   .message-actions-toggle {
     width: 36px;
     height: 40px;
+    margin-block: -5px; /* Or it would spread messages of one line */
     padding: 0;
   }
 
