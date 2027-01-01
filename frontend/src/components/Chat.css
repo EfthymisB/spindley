@@ -355,6 +355,7 @@
 .message-container {
   display: flex;
   align-items: center;
+  padding-inline: 6px;
   /* Sideways swipes reply to the message */
   touch-action: pan-y pinch-zoom;
   transition: transform 0.15s;

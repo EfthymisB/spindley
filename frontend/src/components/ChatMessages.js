@@ -10,6 +10,7 @@ import { getMediaTypes } from '../services/api'
 import { SpindleySpinner } from '../motion/Loading'
 
 import ChatMessageItem from './ChatMessageItem'
+import Days from './Days'
 import ImageViewer from './ImageViewer'
 import { backgroundImage } from '../utils/backgrounds'
 import { useStickToBottom } from '../utils/useStickToBottom'
@@ -211,7 +212,7 @@ const ChatMessages = React.memo(
                 <div> No messages yet. Start the conversation!</div>
               </div>
             ) : (
-              entries.map(({ msg, photos, opened }, i) => (
+              <Days entries={entries}>{({ msg, photos, opened }, i) => (
                 <ChatMessageItem
                   key={msg.id || i}
                   msg={msg}
@@ -235,7 +236,7 @@ const ChatMessages = React.memo(
                   socket={socket}
                   currentRoom={currentRoom}
                 />
-              ))
+              )}</Days>
             )}
 
             <div ref={messagesEndRef} />

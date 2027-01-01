@@ -1928,6 +1928,13 @@ try {
   await alice.locator('.chat-header .room-name').getByText('Bobby Tables').waitFor()
   await alice.getByPlaceholder('Message Bobby Tables...').waitFor()
   await alice.locator('.chat-header .person-status').getByText('Do not disturb').waitFor()
+  // The date is at the top of the chat, and its messages only show the time. Phones leave out the icons
+  await alice.locator('.message-day-label').getByText('Today', { exact: true }).waitFor()
+  assert.match(await alice.locator('.messages .message-timestamp').last().textContent(), /^\d{2}:\d{2}( [AP]M)?(\(edited\))?$/)
+  for (const [width, shown] of [[390, false], [1440, true]]) {
+    await alice.setViewportSize({ width, height: 960 })
+    for (const icon of await alice.locator('.messages .message-avatar').all()) assert.equal(await icon.isVisible(), shown)
+  }
   // Their card shows the rooms both are in. He was removed from the first one.
   await alice.getByTitle('About Bobby Tables').click()
   const about = alice.getByRole('dialog', { name: 'Bobby Tables' })
@@ -1939,6 +1946,10 @@ try {
   await alice.locator('.chat-header .room-name').getByText('trio two').waitFor()
   await enter(alice)
   await alice.locator('.chat-header .room-name').getByText('family').waitFor()
+  // A chat that just opened does not take over the search field
+  await alice.getByLabel('Search chats and people').focus()
+  await alice.waitForTimeout(400)
+  assert.ok(await alice.getByLabel('Search chats and people').evaluate(field => field === document.activeElement))
   // One list, which can show a part. The open chat stays in it.
   const listed = () => alice.locator('.room-item .room-name').allTextContents()
   const everything = await listed()

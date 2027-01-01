@@ -1,6 +1,10 @@
 roadmap:
   - date: "Jan 1 2027"
     items:
+      - feature: "**The date floats at the top of the chat**, as Today, Yesterday, the day or the date. Messages only show their time."
+        completed: true
+        time: "10:30"
+        issue: 135
       - feature: "**Send several photos at once.** Choose, drop or paste up to 10 photos, videos and files. Photos sent together appear as a stack. Select the number below it to see them one by one."
         completed: true
         time: "05:20"
@@ -13,7 +17,7 @@ roadmap:
         completed: true
         time: "04:20"
         issue: 125
-      - feature: "**Messages take less room.** Photos, videos and voice memos have no border, direct chats show no icons, and replies say **You** when they answer your own message."
+      - feature: "**Messages take less room.** Photos, videos and voice memos have no border, direct chats show no icons on phones, and replies say **You** when they answer your own message."
         completed: true
         time: "04:45"
         issue: 128
@@ -26,6 +30,9 @@ roadmap:
         time: "05:00"
         issue: 130
     bugfixes:
+      - bug: "Typing in the search field right after opening a chat no longer moves you to the message box."
+        fixed: true
+        time: "10:30"
       - bug: "On phones, the icon of the sender no longer covers the edge of the message in rooms."
         fixed: true
         time: "04:45"

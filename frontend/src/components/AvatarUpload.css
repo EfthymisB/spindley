@@ -142,6 +142,13 @@
   box-sizing: border-box;
 }
 
+/* A direct chat needs no icons, so phones use the room for the messages */
+@media (max-width: 768px) {
+  .message-avatar.dm {
+    display: none;
+  }
+}
+
 /* Mobile responsiveness */
 @media (max-width: 480px) {
   .avatar-preview {

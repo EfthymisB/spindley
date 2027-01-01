@@ -13,35 +13,19 @@ const reactions = {
   curious: '🤔'
 }
 
-function formatDate (date) {
-  const now = new Date()
-  const isToday = date.toDateString() === now.toDateString()
-  const isSameWeek =
-    (now - date) / (1000 * 60 * 60 * 24) < 7 &&
-    date.getFullYear() === now.getFullYear()
-  const isSameYear = date.getFullYear() === now.getFullYear()
+const formatTime = date => date.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
 
-  const formatTime = d =>
-    d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
+const isSameDay = (a, b) => new Date(a).toDateString() === new Date(b).toDateString()
 
-  const formatDateParts = d => ({
-    day: d.getDate().toString().padStart(2, '0'),
-    month: (d.getMonth() + 1).toString().padStart(2, '0'),
-    year: d.getFullYear(),
-    weekday: d.toLocaleString('en-US', { weekday: 'short' })
-  })
-
-  const { day, month, year, weekday } = formatDateParts(date)
-
-  if (isToday) {
-    return formatTime(date)
-  } else if (isSameWeek) {
-    return `${weekday} ${formatTime(date)}`
-  } else if (isSameYear) {
-    return `${day}-${month} ${formatTime(date)}`
-  } else {
-    return `${day}-${month}-${year} ${formatTime(date)}`
-  }
+// Today, Yesterday, the name of the day up to 6 days ago, then 12-30-2025
+const formatDay = (date, now = new Date()) => {
+  const midnight = day => new Date(day).setHours(0, 0, 0, 0)
+  const daysAgo = Math.round((midnight(now) - midnight(date)) / 86400000) // Not every day has 24 hours
+  if (daysAgo === 0) return 'Today'
+  if (daysAgo === 1) return 'Yesterday'
+  if (daysAgo > 1 && daysAgo < 7) return date.toLocaleDateString('en-US', { weekday: 'long' })
+  const [day, month] = [date.getDate(), date.getMonth() + 1].map(part => String(part).padStart(2, '0'))
+  return `${month}-${day}-${date.getFullYear()}`
 }
 
 const formatTimestamp = isoString => {
@@ -144,7 +128,9 @@ function lastSeen (value, now = new Date()) {
 
 const Utils = {
   lastSeen,
-  formatDate,
+  formatTime,
+  formatDay,
+  isSameDay,
   formatTimestamp,
   isSystemMessage,
   EDIT_WINDOW_MS,
