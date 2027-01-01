@@ -53,6 +53,17 @@ async function open (vendor) {
   return page
 }
 
+// The whole window is on the smallest phone, or can be scrolled to, and nothing sticks out of it
+async function fitsPhone (page, selector) {
+  const size = page.viewportSize()
+  await page.setViewportSize({ width: 320, height: 568 })
+  assert.deepEqual(await page.locator(selector).evaluate(node => {
+    const { left, right, top, bottom } = node.getBoundingClientRect()
+    return [left > 0, right < innerWidth, top >= 0, bottom <= innerHeight, node.scrollWidth <= node.clientWidth]
+  }), Array(5).fill(true), selector + ' does not fit a phone')
+  await page.setViewportSize(size)
+}
+
 async function register (name) {
   const page = await open()
   await page.setViewportSize({ width: 390, height: 844 })
@@ -69,6 +80,7 @@ async function register (name) {
   await page.locator('.word-text').first().waitFor()
   const words = await page.locator('.word-text').allTextContents()
   assert.equal(words.length, 24)
+  await fitsPhone(page, '.recovery-phrase-modal')
   await page.locator('.continue-button').click()
   await page.locator('.verification-input').fill(words.join(' '))
   await page.locator('.verify-button').click()
@@ -2157,7 +2169,10 @@ try {
   await tab.getByText('Two-factor authentication').click()
   await tab.getByRole('button', { name: 'Set up' }).click()
   const secret = await device.locator('.secret-code').textContent()
+  await fitsPhone(device, '.totp-modal')
   await device.locator('.next-button').click()
+  await device.locator('.code-input').waitFor()
+  await fitsPhone(device, '.totp-modal')
   await device.locator('.code-input').fill(await totp(secret))
   await device.locator('.verify-button').click()
   await bob.getByPlaceholder('Username').waitFor()
@@ -2167,7 +2182,12 @@ try {
   console.log('2FA turned on in settings')
 
   await tab.getByRole('button', { name: 'Sign out', exact: true }).click()
-  await device.getByPlaceholder('Username').waitFor()
+  await device.getByPlaceholder('Username').fill('bob')
+  await device.locator('input[type=password]').fill(changed)
+  await device.locator('form button[type=submit]').click()
+  await device.locator('.totp-verify-modal').waitFor()
+  await fitsPhone(device, '.totp-verify-modal')
+  await device.locator('.totp-verify-cancel').click()
   assert.equal(errors.length, 0, errors.join())
   // Sign out other devices: Alice on a second device
   const second = await open()
@@ -2175,6 +2195,7 @@ try {
   await second.locator('input[type=password]').fill(password)
   await second.locator('form button[type=submit]').click()
   await second.locator('.recovery-input, textarea').first().waitFor()
+  await fitsPhone(second, '.recovery-input-modal')
   alice.once('dialog', dialog => dialog.accept())
   await alice.getByRole('button', { name: 'Sign out other devices' }).click()
   await alice.getByText('Your other devices are signed out').waitFor()

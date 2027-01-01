@@ -18,7 +18,7 @@ html.android { background: var(--bg-app); color-scheme: dark; }
 .android :is(.room-title, .room-name, .mention-input-container) { min-width: 0; }
 .android .panel-divider { display: none; }
 .android .login-container { min-height: 100dvh; }
-.android :is(.totp-modal, .modal-content) { max-height: 92dvh; overflow-y: auto; }
+.android .modal-content { max-height: 92dvh; overflow-y: auto; }
 
 @media (max-width: 768px) {
   .android .chat-container .sidebar { width: 100vw; }

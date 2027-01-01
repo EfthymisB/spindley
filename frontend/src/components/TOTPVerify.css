@@ -20,8 +20,11 @@
   border: 1px solid var(--border-strong);
   border-radius: var(--radius-xl);
   padding: var(--spacing-xxxl);
-  max-width: 450px;
+  max-width: 550px;
   width: 90%;
+  box-sizing: border-box;
+  max-height: 92dvh;
+  overflow-y: auto;
   box-shadow: var(--shadow-xl);
 }
 
@@ -52,6 +55,7 @@
 }
 
 .totp-verify-input {
+  box-sizing: border-box;
   width: 100%;
   padding: var(--spacing-lg);
   background: var(--bg-surface);
@@ -216,6 +220,6 @@
 
 @media (min-width: 481px) and (max-width: 768px) {
   .totp-verify-modal {
-    max-width: 400px;
+    max-width: 500px;
   }
 }
