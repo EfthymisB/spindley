@@ -17,6 +17,8 @@ html.android { background: var(--bg-app); color-scheme: dark; }
 .android .sidebar .room-item { min-height: 56px; box-sizing: border-box; }
 .android :is(.room-title, .room-name, .mention-input-container) { min-width: 0; }
 .android .panel-divider { display: none; }
+/* Holding a message opens its actions, which can copy it */
+.android .message { user-select: none; -webkit-user-select: none; }
 .android .login-container { min-height: 100dvh; }
 .android .modal-content { max-height: 92dvh; overflow-y: auto; }
 

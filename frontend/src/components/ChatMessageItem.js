@@ -24,6 +24,7 @@ import PhotoStack, { StackToggle } from './PhotoStack'
 import PollMessage from './PollMessage'
 import Utils from './Utils'
 import { useName } from '../utils/people'
+import { android } from '../utils/notifications'
 
 const ChatMessageItem = React.memo(
   ({
@@ -136,7 +137,18 @@ const ChatMessageItem = React.memo(
     const handleTouchStart = e => {
       const { clientX, clientY } = e.touches[0]
       clearTimeout(holdRef.current?.timer)
-      holdRef.current = { x: clientX, y: clientY, timer: setTimeout(() => setSelected(true), 350) }
+      // The Android app opens the actions as well. Android itself counts half a second as a hold
+      const onMessage = android && e.touches.length === 1 && e.target.closest('.message')
+      holdRef.current = {
+        x: clientX,
+        y: clientY,
+        timer: setTimeout(() => {
+          setSelected(true)
+          if (!onMessage) return
+          swipeRef.current = null
+          messageActionsRef.current?.open()
+        }, onMessage ? 500 : 350)
+      }
       // Swipes from the edge of the screen open the side menu
       swipeRef.current =
         canReply && e.touches.length === 1 && clientX > 30 && !e.target.closest('dialog')

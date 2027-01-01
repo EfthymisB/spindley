@@ -50,6 +50,11 @@
             android:turnScreenOn="true" />
         <receiver android:name=".Ringing" android:exported="false" />
         <receiver android:name=".NotificationActions" android:exported="false" />
+        <receiver android:name=".Updates" android:exported="false">
+            <intent-filter>
+                <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
+            </intent-filter>
+        </receiver>
         <!-- Android silences the microphone of an app in the background without it -->
         <service android:name=".CallService" android:exported="false"
             android:foregroundServiceType="microphone" android:stopWithTask="true" />
@@ -82,6 +87,9 @@
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MICROPHONE" />
     <uses-permission android:name="android.permission.USE_FULL_SCREEN_INTENT" />
     <uses-permission android:name="android.permission.VIBRATE" />
+    <!-- The app installs its own updates. Since Android 12 it may do so without another question -->
+    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
+    <uses-permission android:name="android.permission.UPDATE_PACKAGES_WITHOUT_USER_ACTION" />
     <!-- Chatting works without them, so devices that lack one can still install the app. -->
     <uses-feature android:name="android.hardware.camera" android:required="false" />
     <uses-feature android:name="android.hardware.microphone" android:required="false" />

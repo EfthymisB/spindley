@@ -13,7 +13,11 @@ const reactions = {
   curious: '🤔'
 }
 
-const formatTime = date => date.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
+// 24 hours for everyone. Without it, the language of the browser decides
+const formatTime = date => date.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', hourCycle: 'h23' })
+
+const formatDateTime = value =>
+  new Date(value).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short', hourCycle: 'h23' })
 
 const isSameDay = (a, b) => new Date(a).toDateString() === new Date(b).toDateString()
 
@@ -114,8 +118,7 @@ function lastSeen (value, now = new Date()) {
   const date = new Date(value)
   if (Number.isNaN(date.getTime())) return 'Offline'
   if (date.toDateString() === now.toDateString()) {
-    const time = date.toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' })
-    return 'Last seen at ' + time
+    return 'Last seen at ' + formatTime(date)
   }
   const yesterday = new Date(now)
   yesterday.setDate(now.getDate() - 1)
@@ -129,6 +132,7 @@ function lastSeen (value, now = new Date()) {
 const Utils = {
   lastSeen,
   formatTime,
+  formatDateTime,
   formatDay,
   isSameDay,
   formatTimestamp,

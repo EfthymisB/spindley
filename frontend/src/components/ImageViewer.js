@@ -6,6 +6,7 @@ import { downloadFile, useDecryptedFile } from '../utils/decryptedFile'
 import fileHelpers from '../utils/fileHelpers'
 import { useName } from '../utils/people'
 import { useZoomPan } from '../utils/useZoomPan'
+import Utils from './Utils'
 import './ImageViewer.css'
 
 // The slide before the first image while the chat has older messages. Reaching it loads them.
@@ -195,7 +196,7 @@ function ImageViewer ({ messages, openedId, onClose, hasOlder = false, loadingOl
           <div>
             <strong>{name(current.sender_username)}</strong>
             <time dateTime={current.timestamp}>
-              {new Date(current.timestamp).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' })}
+              {Utils.formatDateTime(current.timestamp)}
             </time>
           </div>
           {current.media_filename && (

@@ -1,6 +1,22 @@
 roadmap:
   - date: "Jan 1 2027"
     items:
+      - feature: "**Android app: updates install themselves.** Select **Update** and the app downloads and installs the new version. Android asks for permission the first time. This starts with the update after this one."
+        completed: true
+        time: "17:15"
+        issue: 141
+      - feature: "**Android app: hold a message** to react to it, reply, copy and more."
+        completed: true
+        time: "17:15"
+        issue: 146
+      - feature: "**Take a photo on your computer** when you add a file or change a photo, with any of its cameras."
+        completed: true
+        time: "17:15"
+        issue: 140
+      - feature: "**Times show 24 hours** for everyone, whatever the language of the browser."
+        completed: true
+        time: "17:15"
+        issue: 145
       - feature: "**The version of Spindley** is always visible below your chats. Phones show the logo next to **Chats** too."
         completed: true
         time: "16:22"

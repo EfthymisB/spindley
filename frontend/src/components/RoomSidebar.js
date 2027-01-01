@@ -292,16 +292,14 @@ function RoomSidebar ({
 
     if (diff < 86400000) {
       // Less than 24 hours
-      return date.toLocaleTimeString([], {
-        hour: '2-digit',
-        minute: '2-digit'
-      })
+      return Utils.formatTime(date)
     } else if (diff < 604800000) {
       // Less than 7 days
       return date.toLocaleDateString([], {
         weekday: 'short',
         hour: '2-digit',
-        minute: '2-digit'
+        minute: '2-digit',
+        hourCycle: 'h23'
       })
     } else {
       return date.toLocaleDateString([], {

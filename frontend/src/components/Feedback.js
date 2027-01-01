@@ -3,6 +3,7 @@ import { Check, Clock, ImagePlus, X } from 'lucide-react'
 import { getFeedback, markFeedback, sendFeedback } from '../services/api'
 import { getFullMediaUrl } from '../config'
 import compressMedia from '../utils/compressMedia'
+import Utils from './Utils'
 import './Feedback.css'
 
 const MAX_PICTURES = 3
@@ -151,7 +152,7 @@ export function FeedbackInbox ({ onClose }) {
           <div className='feedback-entry-header'>
             <div>
               <strong>{KINDS[entry.kind]}</strong>{' '}
-              <small>{entry.username} · {new Date(entry.created_at).toLocaleString()}</small>
+              <small>{entry.username} · {Utils.formatDateTime(entry.created_at)}</small>
             </div>
             <div role='group' aria-label='State' className='feedback-state'>
               {Object.entries(STATES).map(([state, { label, Icon }]) => (

@@ -53,7 +53,7 @@ Built with [Claude Code](https://claude.com/claude-code), FastAPI and React.
 - Notifications with the sender's photo and message, and buttons to reply, mark as read or mute. Google delivers them but cannot read them
 - Calls that ring while the app is closed or the phone is locked, and go on in the background
 - The light or dark theme of your phone, its back button and its camera
-- A message when a new version is ready to install
+- Updates that the app downloads and installs by itself when you accept them
 
 It is not in the Play Store. You build the app for your own server, which then offers it for download. See [Spindley for Android](frontend/ANDROID.md).
 
