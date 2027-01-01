@@ -616,6 +616,32 @@ try {
   await shows('three.png')
   await bob.keyboard.press('Escape')
   await viewer.waitFor({ state: 'detached' })
+  // The wheel zooms in on the spot under the pointer, and dragging moves the photo. The next one starts whole
+  const zoomOf = name => viewer.getByAltText(name).evaluate(image => image.getBoundingClientRect().width / image.offsetWidth)
+  await bob.locator('.media-message').last().click()
+  await shows('three.png')
+  const whole = await viewer.getByAltText('three.png').boundingBox()
+  const spot = [whole.x + whole.width * 0.75, whole.y + whole.height / 2]
+  await bob.mouse.move(...spot)
+  for (let i = 0; i < 4; i++) await bob.mouse.wheel(0, -100)
+  await bob.waitForFunction(() => document.querySelector('.image-viewer-zoom.zoomed'))
+  await bob.waitForTimeout(100)
+  const closer = await viewer.getByAltText('three.png').boundingBox()
+  assert.ok(Math.abs(closer.width / whole.width - 1.2 ** 4) < 0.02, 'Zoomed to ' + closer.width / whole.width)
+  assert.ok(Math.abs(closer.x + closer.width * 0.75 - spot[0]) < 2, 'The spot under the pointer moved')
+  await bob.mouse.down()
+  await bob.mouse.move(spot[0] - 60, spot[1], { steps: 4 })
+  await bob.mouse.up()
+  assert.ok(Math.abs((await viewer.getByAltText('three.png').boundingBox()).x - closer.x + 60) < 2, 'Dragging did not move the photo')
+  await bob.keyboard.press('ArrowLeft')
+  await shows('two.png')
+  await bob.keyboard.press('ArrowRight')
+  await shows('three.png')
+  assert.equal(await zoomOf('three.png'), 1)
+  await bob.mouse.click(...spot)
+  await shows('three.png') // Only a click beside the photo closes it
+  await bob.mouse.click(whole.x - 60, whole.y + 20)
+  await viewer.waitFor({ state: 'detached' })
   // A key pressed while the last move settles still counts.
   for (const delay of [0, 60, 80, 90, 95, 100]) {
     await bob.locator('.media-message').last().click()
@@ -637,6 +663,26 @@ try {
   await swipe(250)
   await shows('one.png')
   await swipe(-250)
+  await shows('two.png')
+  // Two fingers zoom, also when only one of them moves. Then one finger moves the photo, not to the next one
+  const touches = (type, ...points) => touch.send('Input.dispatchTouchEvent', { type, touchPoints: points.map(([x, y], id) => ({ x, y, id })) })
+  const pinch = async (from, to) => {
+    await touches('touchStart', [150, 420])
+    await touches('touchStart', [150, 420], [150 + from, 420])
+    for (let i = 1; i <= 10; i++) await touches('touchMove', [150, 420], [150 + from + (to - from) * i / 10, 420])
+    await touches('touchEnd')
+    await bob.waitForTimeout(250)
+  }
+  await pinch(60, 180)
+  assert.ok(Math.abs(await zoomOf('two.png') - 3) < 0.1, 'Pinched to ' + await zoomOf('two.png'))
+  await swipe(150)
+  assert.ok(await zoomOf('two.png') > 2.9)
+  assert.equal(await viewer.locator('.image-viewer-slide[aria-hidden=false] img').getAttribute('alt'), 'two.png')
+  await pinch(200, 40)
+  await shows('two.png')
+  await swipe(-250)
+  await shows('three.png')
+  await swipe(250)
   await shows('two.png')
   // The details stay below the image on any screen
   for (const [width, height] of [[320, 568], [844, 390], [390, 844]]) {

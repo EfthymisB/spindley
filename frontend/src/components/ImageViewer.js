@@ -5,6 +5,7 @@ import { getFullMediaUrl } from '../config'
 import { downloadFile, useDecryptedFile } from '../utils/decryptedFile'
 import fileHelpers from '../utils/fileHelpers'
 import { useName } from '../utils/people'
+import { useZoomPan } from '../utils/useZoomPan'
 import './ImageViewer.css'
 
 // The slide before the first image while the chat has older messages. Reaching it loads them.
@@ -16,10 +17,27 @@ const useImageUrl = message => {
   return external ? getFullMediaUrl(message.media_url) : file?.url
 }
 
-function Slide ({ message }) {
+// Zooms with the wheel or two fingers while it is the current one
+function Slide ({ message, current }) {
   const url = useImageUrl(message)
+  const { boxRef, handlers, scale, style } = useZoomPan(Boolean(current && url))
+
+  // Two fingers zoom, and do not also move to the next image
+  useEffect(() => {
+    const box = boxRef.current
+    if (!box) return
+    const stop = event => { if (event.touches.length > 1 && event.cancelable) event.preventDefault() }
+    const events = ['touchstart', 'touchmove']
+    events.forEach(name => box.addEventListener(name, stop, { passive: false }))
+    return () => events.forEach(name => box.removeEventListener(name, stop))
+  }, [url])
+
   return url
-    ? <img src={url} alt={message.media_filename || 'Image'} />
+    ? (
+      <div ref={boxRef} {...handlers} className={`image-viewer-zoom ${scale > 1 ? 'zoomed' : ''}`}>
+        <img src={url} alt={message.media_filename || 'Image'} style={style} draggable={false} />
+      </div>
+      )
     : <SpindleySpinner size={36} label='Loading' />
 }
 
@@ -112,6 +130,12 @@ function ImageViewer ({ messages, openedId, onClose, hasOlder = false, loadingOl
 
   const stop = e => e.stopPropagation()
 
+  const handleClick = e => {
+    // The zoom area takes the clicks on its image
+    const target = document.elementFromPoint(e.clientX, e.clientY) ?? e.target
+    if (!e.target.closest('.zoomed, button') && !target.closest('img, button, .image-viewer-info')) onClose()
+  }
+
   return (
     <div
       ref={viewerRef}
@@ -120,7 +144,7 @@ function ImageViewer ({ messages, openedId, onClose, hasOlder = false, loadingOl
       aria-modal='true'
       aria-label='Image preview'
       tabIndex={-1}
-      onClick={e => !e.target.closest('img, button, .image-viewer-info') && onClose()}
+      onClick={handleClick}
       // Swipes here are not for the side menu
       onTouchStart={stop}
       onTouchMove={stop}
@@ -131,7 +155,7 @@ function ImageViewer ({ messages, openedId, onClose, hasOlder = false, loadingOl
           <div className='image-viewer-slide' key={id} aria-hidden={i !== index}>
             {id === OLDER
               ? <SpindleySpinner label='Loading older images' />
-              : Math.abs(i - index) <= 2 && <Slide message={images.find(msg => msg.id === id)} />}
+              : Math.abs(i - index) <= 2 && <Slide message={images.find(msg => msg.id === id)} current={i === index} />}
           </div>
         ))}
       </div>
