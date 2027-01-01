@@ -646,7 +646,7 @@ const ChatInput = React.memo(
             <div className='reply-preview-content'>
               <div className='reply-preview-header'>
                 <Reply size={18} style={{ transform: 'scaleX(-1)' }} />
-                <em>Replying to {name(replyingTo.sender_username)}</em>
+                <em>Replying to {replyingTo.sender_username === username ? 'yourself' : name(replyingTo.sender_username)}</em>
               </div>
               <div className='reply-preview-text'>
                 {replyingTo.message_type === 'voice_memo'

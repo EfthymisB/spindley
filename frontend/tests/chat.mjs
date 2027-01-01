@@ -407,10 +407,26 @@ try {
   assert.equal(await bob.locator('.sidebar.sidebar-open').count(), 0)
   await replying.getByRole('button').click()
   await slide(sameAccount, -100)
-  await replying.getByText('Replying to bob').waitFor()
+  await replying.getByText('Replying to yourself').waitFor()
   await bob.locator('textarea:visible').first().fill('swiped reply')
   await bob.locator('textarea:visible').first().press('Enter')
   await rows(alice).filter({ hasText: 'swiped reply' }).locator('.message-reply-to').getByText(sameAccount).waitFor()
+  assert.equal(await rows(alice).filter({ hasText: 'swiped reply' }).locator('.message-reply-to-header').innerText(), 'bob')
+  assert.equal(await rows(bob).filter({ hasText: 'swiped reply' }).locator('.message-reply-to-header').innerText(), 'You')
+  // The menu button only shows for the message that is held, until another place is touched
+  const menus = bob.locator('.messages .message-container.selected')
+  await bob.mouse.move(5, 5)
+  await slide('edit one', 0, 0, undefined, async () => {
+    await bob.waitForTimeout(500)
+    assert.equal(await menus.count(), 1)
+  })
+  const buttonsShown = () => bob.locator('.messages .message-actions').evaluateAll(all => all.filter(menu => getComputedStyle(menu).opacity === '1').length)
+  await bob.waitForTimeout(300)
+  assert.equal(await buttonsShown(), 1)
+  await slide('edit one', 0, 120)
+  await drag(195, 30, 0, 0)
+  await bob.waitForTimeout(300)
+  assert.equal(await menus.count() + await buttonsShown(), 0)
   // From the edge of the screen it goes back to the list. What was written stays.
   await bob.locator('textarea:visible').first().fill('Half written')
   await slide('edit one', 200, 0, 10)
@@ -577,6 +593,16 @@ try {
         box.top >= 0 && box.bottom <= document.querySelector('.image-viewer-info').getBoundingClientRect().top && Math.abs(box.left + box.right - innerWidth) < 3
     }, name)
   }
+  // Photos fill their message, and the icon of the sender does not touch it
+  assert.ok(await bob.locator('.media-message').last().evaluate(photo => {
+    const message = photo.closest('.message')
+    return photo.offsetWidth === message.offsetWidth && getComputedStyle(message).backgroundColor === 'rgba(0, 0, 0, 0)'
+  }))
+  for (const width of [390, 700, 1440]) {
+    await bob.setViewportSize({ width, height: 960 })
+    assert.ok(await bob.locator('.messages .message-avatar > *').evaluateAll(icons => icons.length && icons.every(icon =>
+      icon.getBoundingClientRect().right <= icon.closest('.message-container').querySelector('.message').getBoundingClientRect().left)), 'Icon over the message at ' + width)
+  }
   await bob.locator('.media-message').last().click()
   await shows('three.png')
   assert.ok(await viewer.getByLabel('Next image').isDisabled())
@@ -725,6 +751,11 @@ try {
       assert.deepEqual(wrong, [], `Message actions do not fit at ${width}`)
     }
   }
+  // On phones a tap shows the button first
+  const openMenu = async () => {
+    await saved.locator('.message').click({ position: { x: 3, y: 10 } })
+    await saved.getByTitle('Message actions').click()
+  }
   const toggleStar = async name => {
     await saved.hover()
     await saved.getByTitle(name, { exact: true }).click()
@@ -795,17 +826,17 @@ try {
   const panel = bob.locator('dialog[aria-label="Message actions"]')
   assert.equal(await bob.locator('.message-star-toggle:visible, .message-reaction-toggle:visible').count(), 0)
   await actionsFit(bob)
-  await saved.getByTitle('Message actions').click()
+  await openMenu()
   await panel.getByRole('button', { name: 'thumbs up' }).waitFor()
   const panelBox = await panel.boundingBox()
   assert.ok(panelBox.x >= 0 && panelBox.x + panelBox.width <= 390 && panelBox.y >= 0 && panelBox.y + panelBox.height <= 844)
   await panel.getByRole('button', { name: 'Star', exact: true }).click()
   await panel.waitFor({ state: 'detached' })
   await saved.locator('.message.starred').waitFor()
-  await saved.getByTitle('Message actions').click()
+  await openMenu()
   await panel.getByRole('button', { name: 'Unstar' }).click()
   await saved.locator('.message.starred').waitFor({ state: 'detached' })
-  await saved.getByTitle('Message actions').click()
+  await openMenu()
   await panel.getByRole('button', { name: 'Reply' }).click()
   await panel.waitFor({ state: 'detached' })
   await bob.locator('.reply-preview').waitFor()
@@ -813,7 +844,7 @@ try {
   await bob.locator('.reply-preview-close').click()
   // The bubble grows with its reactions, so they never cover the button beside it
   for (const name of ['thumbs up', 'love', 'laugh', 'wow', 'cry', 'curious']) {
-    await saved.getByTitle('Message actions').click()
+    await openMenu()
     await panel.getByRole('button', { name }).click()
     await saved.getByRole('button', { name: name + ': You', exact: true }).waitFor()
   }
@@ -821,7 +852,7 @@ try {
   const hers = rows(alice).filter({ hasText: 'edit one' }).first()
   await hers.getByRole('button', { name: 'love: bob', exact: true }).click()
   await saved.locator('.reaction').and(bob.getByTitle('You, alice')).getByText('2').waitFor()
-  await saved.getByTitle('Message actions').click()
+  await openMenu()
   await panel.getByText('❤️ You, alice').waitFor()
   await panel.getByLabel('Close').click()
   await hers.getByRole('button', { name: 'love: You, bob', exact: true }).click()

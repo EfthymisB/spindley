@@ -225,8 +225,13 @@
 
 /* On phones and without a mouse to hover with, one button opens a panel with everything */
 @media (max-width: 768px), (hover: none) {
-  .message-actions {
+  .message-container:is(.selected, :focus-within) .message-actions {
     opacity: 1;
+  }
+
+  /* A tap beside a message selects it, and does not press a button nobody sees */
+  .message-container:not(.selected, :hover, :focus-within) .message-actions:not(.menu-open) {
+    pointer-events: none;
   }
 
   .message-star-toggle,

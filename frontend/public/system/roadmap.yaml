@@ -9,6 +9,19 @@ roadmap:
         completed: true
         time: "04:20"
         issue: 125
+      - feature: "**Messages take less room.** Photos, videos and voice memos have no border, direct chats show no icons, and replies say **You** when they answer your own message."
+        completed: true
+        time: "04:45"
+        issue: 128
+      - feature: "**Less noise on phones:** the three dots only show for the message you tap or hold."
+        completed: true
+        time: "04:45"
+        issue: 129
+    bugfixes:
+      - bug: "On phones, the icon of the sender no longer covers the edge of the message in rooms."
+        fixed: true
+        time: "04:45"
+        issue: 128
   - date: "Dec 31 2026"
     items:
       - feature: "**Pause a voice memo** while recording it, and go on when you are ready."
