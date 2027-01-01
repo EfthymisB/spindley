@@ -127,6 +127,8 @@ try {
   // A phone starts with the list of chats
   assert.ok(await alice.locator('.welcome-page').isHidden())
   await alice.getByText('No chats yet').waitFor()
+  await alice.getByTitle('Spindley home').waitFor()
+  assert.match(await alice.locator('.app-version').innerText(), /^Version \S+$/)
   await openTab(alice, 'People')
   await alice.getByLabel('Search people').fill('unlisted')
   await alice.getByText('No matching people').waitFor()
@@ -135,7 +137,7 @@ try {
   await alice.getByRole('button', { name: 'Find people' }).click()
   await alice.getByLabel('Search people').fill('')
   await openTab(alice, 'You')
-  assert.match(await alice.locator('.app-version').innerText(), /^Version \S+$/)
+  await alice.locator('.app-version').waitFor()
   await alice.getByTitle('View Roadmap').click()
   await alice.locator('.roadmap-date').first().waitFor()
   const dates = await alice.locator('.roadmap-date').allTextContents()
@@ -801,13 +803,17 @@ try {
   const actionsFit = async page => {
     for (const width of [320, 768, 390]) {
       await page.setViewportSize({ width, height: 844 })
+      await page.waitForTimeout(300) // The button changes its size slowly
       const wrong = await page.locator('.messages .message-container:not(.system)').evaluateAll(rows => rows.filter(row => {
         const button = row.querySelector('.message-actions-toggle').getBoundingClientRect()
         const message = row.querySelector('.message')
-        return button.left < 0 || button.right > innerWidth || message.scrollWidth > message.clientWidth + 1
+        // Nor does the button spread short messages
+        return button.left < 0 || button.right > innerWidth || message.scrollWidth > message.clientWidth + 1 ||
+          row.querySelector('.message-info-container').offsetHeight > message.offsetHeight
       }).map(row => row.innerText.slice(0, 60)))
       assert.deepEqual(wrong, [], `Message actions do not fit at ${width}`)
     }
+    assert.ok(await page.locator('.app-version').isHidden())
   }
   // On phones a tap shows the button first
   const openMenu = async () => {
