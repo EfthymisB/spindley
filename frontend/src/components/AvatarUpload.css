@@ -134,16 +134,12 @@
 
 /* Avatar in messages */
 .message-avatar {
-  width: 35px;
-  height: 32px;
-  border-radius: var(--radius-full);
-  object-fit: cover;
+  width: 36px;
   flex-shrink: 0;
 }
 
-.message-avatar img {
-  width: 28px;
-  height: 28px;
+.message-avatar > * {
+  box-sizing: border-box;
 }
 
 /* Mobile responsiveness */
@@ -159,11 +155,6 @@
 
   .avatar-overlay {
     font-size: 0.6rem;
-  }
-
-  .message-avatar {
-    width: 28px;
-    height: 28px;
   }
   /* 
   .user-avatar-tiny,
@@ -216,11 +207,6 @@
 
   .avatar-overlay {
     font-size: var(--font-size-xs);
-  }
-
-  .message-avatar {
-    width: 35px;
-    height: 35px;
   }
 
   .user-avatar-medium,

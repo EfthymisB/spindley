@@ -1,4 +1,4 @@
-import React, { useRef } from 'react'
+import React, { useEffect, useRef, useState } from 'react'
 import {
   FileDigit,
   FilePieChart,
@@ -45,7 +45,19 @@ const ChatMessageItem = React.memo(
     currentRoom
   }) => {
     const messageActionsRef = useRef(null)
+    const rowRef = useRef(null)
     const name = useName()
+
+    // On phones, the menu button only shows for the message that was tapped or held
+    const [selected, setSelected] = useState(false)
+    const holdRef = useRef(null)
+    useEffect(() => {
+      if (!selected) return
+      const leave = event => { if (!rowRef.current.contains(event.target)) setSelected(false) }
+      document.addEventListener('pointerdown', leave)
+      return () => document.removeEventListener('pointerdown', leave)
+    }, [selected])
+    useEffect(() => () => clearTimeout(holdRef.current?.timer), [])
 
     const handleMouseLeave = () => {
       if (messageActionsRef.current) {
@@ -111,6 +123,8 @@ const ChatMessageItem = React.memo(
 
     const handleTouchStart = e => {
       const { clientX, clientY } = e.touches[0]
+      clearTimeout(holdRef.current?.timer)
+      holdRef.current = { x: clientX, y: clientY, timer: setTimeout(() => setSelected(true), 350) }
       // Swipes from the edge of the screen open the side menu
       swipeRef.current =
         canReply && e.touches.length === 1 && clientX > 30 && !e.target.closest('dialog')
@@ -119,9 +133,11 @@ const ChatMessageItem = React.memo(
     }
 
     const handleTouchMove = e => {
+      const { clientX, clientY } = e.touches[0]
+      const { x, y, timer } = holdRef.current
+      if (Math.hypot(clientX - x, clientY - y) > 10) clearTimeout(timer)
       const swipe = swipeRef.current
       if (!swipe) return
-      const { clientX, clientY } = e.touches[0]
       const distance = isOwn ? swipe.x - clientX : clientX - swipe.x
       if (!swipe.active) {
         // Scrolling, or the other way
@@ -138,6 +154,7 @@ const ChatMessageItem = React.memo(
     }
 
     const handleTouchEnd = e => {
+      clearTimeout(holdRef.current?.timer)
       const swipe = swipeRef.current
       swipeRef.current = null
       if (!swipe?.active) return
@@ -181,10 +198,13 @@ const ChatMessageItem = React.memo(
             'message-container',
             msg.sender_id === userId ? 'own-message' : '',
             Utils.isSystemMessage(msg) && msg.message_type.split('.').join(' '),
-            msg.is_thread_parent && 'thread-parent'
+            msg.is_thread_parent && 'thread-parent',
+            selected && 'selected'
           ]
             .filter(Boolean)
             .join(' ')}
+          ref={rowRef}
+          onClick={() => setSelected(true)}
           onMouseLeave={handleMouseLeave}
           onTouchStart={handleTouchStart}
           onTouchMove={handleTouchMove}
@@ -192,7 +212,7 @@ const ChatMessageItem = React.memo(
           onTouchCancel={handleTouchEnd}
           data-message-id={msg.id}
         >
-          {msg.sender_id !== userId && !Utils.isSystemMessage(msg) ? (
+          {msg.sender_id !== userId && !Utils.isSystemMessage(msg) && currentRoomData.room_type !== 'dm' ? (
             <div className='message-avatar'>
               {isLastInGroup(messages, index) ? (
                 <Avatar
@@ -211,6 +231,7 @@ const ChatMessageItem = React.memo(
               msg.sender_id === userId && 'own-message',
               getMessagePosition(messages, index),
               msg.message_type === 'deleted' && 'deleted-message',
+              ['image', 'video', 'gif', 'voice_memo'].includes(msg.message_type) && 'bare',
               Object.keys(msg.reactions ?? {}).length > 0
                 ? 'with-reactions'
                 : '',
@@ -230,7 +251,7 @@ const ChatMessageItem = React.memo(
                     onClick={() => Utils.handleMessageClick(msg.reply_to.id)}
                   >
                     <div className='message-reply-to-header'>
-                      {name(msg.reply_to.sender_username)}
+                      {msg.reply_to.sender_username === username ? 'You' : name(msg.reply_to.sender_username)}
                     </div>
                     <div className='message-reply-to-content'>
                       {msg.reply_to.message_type === 'voice_memo' ? (

@@ -536,7 +536,7 @@
   flex-wrap: wrap;
   gap: var(--spacing-xs);
   /* Part of the bubble, so it is wide enough for them. They hang over its lower edge */
-  margin: var(--spacing-xs) 0 calc(-1 * var(--spacing-xl));
+  margin: var(--spacing-xs) 0 -20px;
   position: relative;
   z-index: 1;
   align-items: center;
@@ -1493,7 +1493,12 @@ button.user-icon-wrapper { flex: none; padding: 0; border: none; border-radius: 
 .room-title { display: grid; min-width: 0; line-height: 1.25; }
 .room-title > span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-weight: 600; }
 .chat-header button, .input-area > button { min-width: 38px; min-height: 38px; justify-content: center; align-items: center; }
-.message-container:not(.system) .message { padding: 10px 14px; overflow-wrap: anywhere; }
+.message-container:not(.system) .message { padding: 6px 10px; overflow-wrap: anywhere; }
+/* Photos, videos and voice memos fill their message */
+.message-container:not(.system) .message.bare { padding: 0; border-radius: var(--radius-lg); background: none; }
+.message.bare .message-reactions { margin-block: -12px -14px; padding-left: 6px; }
+.message.bare.starred { box-shadow: 4px 0 0 var(--warning); }
+.message.bare.starred.own-message { box-shadow: -4px 0 0 var(--warning); }
 .message-content { line-height: 1.5; }
 .input-area { padding: 7px 10px max(7px, env(safe-area-inset-bottom)); gap: 6px; border-top: 1px solid var(--border-subtle); }
 .input-area textarea { box-sizing: border-box; max-height: min(152px, 30dvh); border-radius: 14px; border: 1px solid var(--border-strong); padding: 8px 12px; line-height: 1.4; font-size: 16px; }
