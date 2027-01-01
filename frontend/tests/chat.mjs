@@ -1068,6 +1068,9 @@ try {
     const pile = alice.locator('.messages .message-container').filter({ has: alice.getByRole('button', { name: /^\d photos$/ }) })
     await alice.getByRole('button', { name: '3 photos', exact: true }).click()
     const remove = async (row, title) => {
+      // Photos that still load move the message from under the pointer, which closes its menu
+      await alice.waitForFunction(() => [...document.querySelectorAll('.messages .message.bare img')].slice(-3).every(image => image.naturalWidth > 0))
+      await alice.waitForTimeout(300)
       await row.hover()
       await row.getByTitle('Message actions').click()
       await alice.getByRole('button', { name: 'Delete', exact: true }).click()
