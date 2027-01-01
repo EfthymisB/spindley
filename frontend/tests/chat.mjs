@@ -557,7 +557,16 @@ try {
     await bob.locator('.message-content').getByText(content).waitFor()
   }
   await picture('two.png', 600, 1400, 'purple')
+  const upload = alice.waitForRequest('**/api/upload-media*')
   await picture('three.png', 300, 300, 'orange')
+  // The names below reach the other person, but the server cannot read them
+  assert.ok(!(await upload).postDataBuffer().includes('three.png'))
+  const history = await bob.evaluate(async () => (await fetch('/api/messages?room=family', {
+    headers: { 'X-Chat-Request': '1' }
+  })).json())
+  const last = history.messages.at(-1)
+  assert.equal(last.message_type, 'image')
+  assert.ok(last.encrypted_filename && !JSON.stringify(last).includes('three.png'), 'The server knows the name of a file')
   const viewer = bob.getByRole('dialog', { name: 'Image preview' })
   const shows = async name => {
     await viewer.locator('.image-viewer-info').getByText(name).waitFor()

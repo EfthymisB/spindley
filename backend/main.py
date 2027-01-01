@@ -2856,6 +2856,7 @@ async def get_messages(
                 "media_compressed": msg.media_compressed,
                 "media_size": msg.media_size,
                 "media_filename": msg.media_filename,
+                "encrypted_filename": msg.encrypted_filename,
                 "mentioned_user_ids": (
                     list(
                         map(
@@ -2893,6 +2894,7 @@ async def get_messages(
                         "media_height": msg.reply_to.media_height,
                         "media_size": msg.reply_to.media_size,
                         "media_filename": msg.reply_to.media_filename,
+                        "encrypted_filename": msg.reply_to.encrypted_filename,
                     }
                     if msg.reply_to and msg.reply_to.room == msg.room
                     else None
@@ -3883,6 +3885,7 @@ async def post_message(user_data, data, sid=None):
     media_pages = data.get("media_pages")
     media_compressed = data.get("media_compressed") is True
     media_filename = data.get("media_filename")
+    encrypted_filename = data.get("encrypted_filename")
     mentioned_user_ids = data.get("mentioned_user_ids", [])
     reply_to_message_id = data.get("reply_to_message_id")
     thread_id = data.get("thread_id")  # Thread support
@@ -3896,6 +3899,8 @@ async def post_message(user_data, data, sid=None):
     async with async_session_maker() as session:
 
         if message_type not in {"text", "image", "video", "document", "voice_memo", "gif", "poll"}:
+            return
+        if encrypted_filename is not None and not (isinstance(encrypted_filename, str) and len(encrypted_filename) <= 2000):
             return
         room_id = await require_member(session, room_name, user_data["user_id"])
         current = await session.scalar(select(Room).where(Room.id == room_id).with_for_update(key_share=True))
@@ -3977,6 +3982,7 @@ async def post_message(user_data, data, sid=None):
             media_pages=media_pages,
             media_compressed=media_compressed,
             media_filename=media_filename,
+            encrypted_filename=encrypted_filename,
             mentioned_user_ids=(
                 ",".join(map(str, mentioned_user_ids)) if mentioned_user_ids else None
             ),
@@ -4058,6 +4064,7 @@ async def post_message(user_data, data, sid=None):
                 "media_pages": media_pages,
                 "media_compressed": media_compressed,
                 "media_filename": media_filename,
+                "encrypted_filename": encrypted_filename,
                 "mentioned_user_ids": mentioned_user_ids,
                 "reply_to_message_id": reply_to_message_id,
                 "reply_to": (
@@ -4200,6 +4207,7 @@ async def delete_message(
         message.media_compressed = False
         message.media_size = None
         message.media_filename = None
+        message.encrypted_filename = None
 
         await session.flush()
         obsolete = await drop_unreferenced(session, and_(
@@ -4419,6 +4427,7 @@ async def get_thread_messages(
             "media_height": msg.media_height,
             "media_size": msg.media_size,
             "media_filename": msg.media_filename,
+            "encrypted_filename": msg.encrypted_filename,
             "media_pages": msg.media_pages,
             "media_compressed": msg.media_compressed,
             "edited_at": msg.edited_at.isoformat() if msg.edited_at else None,

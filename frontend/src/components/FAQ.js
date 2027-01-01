@@ -31,7 +31,7 @@ function FAQ () {
         {
           question: 'What is encrypted?',
           answer:
-            'Messages, polls, photos, videos, files and voice memos are encrypted. The server can read the names of rooms and files, profile and room photos, reactions, who writes to whom and when, and the links it makes previews for.'
+            'Messages, polls, voice memos, photos, videos and files with their names are encrypted. Names of files sent from older versions of the app are not. The server can also read the names of rooms, the type and size of files, profile and room photos, reactions, who writes to whom and when, and the links it makes previews for.'
         }
       ]
     },
@@ -68,7 +68,7 @@ function FAQ () {
         {
           question: 'What data does the server store?',
           answer:
-            'The server stores: encrypted messages and files (unreadable), your username, email, hashed password, profile, public encryption key, and private key, which is encrypted with your recovery phrase. It also stores your rooms with their names and members, file names and reactions. The server NEVER has access to your unencrypted messages or your recovery phrase.'
+            'The server stores: encrypted messages and files (unreadable), your username, email, hashed password, profile, public encryption key, and private key, which is encrypted with your recovery phrase. It also stores your rooms with their names and members, and reactions. The server NEVER has access to your unencrypted messages or your recovery phrase.'
         },
         {
           question: 'Can I trust the server?',
