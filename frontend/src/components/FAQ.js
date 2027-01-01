@@ -31,7 +31,7 @@ function FAQ () {
         {
           question: 'What is encrypted?',
           answer:
-            'Messages, polls, photos, videos, files and voice memos are encrypted. The server can read the names of rooms and files, reactions, who writes to whom and when, and the links it makes previews for.'
+            'Messages, polls, photos, videos, files and voice memos are encrypted. The server can read the names of rooms and files, profile and room photos, reactions, who writes to whom and when, and the links it makes previews for.'
         }
       ]
     },
