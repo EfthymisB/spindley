@@ -69,4 +69,8 @@
 .feedback-add input { position: absolute; inset: 0; opacity: 0; cursor: pointer; }
 .feedback-add:focus-within { outline: 2px solid var(--border-accent); }
 .feedback-dialog article { padding: 14px 0; border-top: 1px solid var(--border-subtle); }
+.feedback-entry-header { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; }
+.feedback-entry-header select { flex: none; min-height: 32px; padding: 4px 8px; cursor: pointer; }
+.feedback-dialog article:is(.done, .discarded) :is(strong, .feedback-text, .feedback-pictures) { opacity: 0.6; }
+.feedback-error { position: sticky; top: 0; padding: 8px 0; background: var(--bg-sidebar); } /* Seen from far down the list */
 .feedback-text { margin: 6px 0 10px; white-space: pre-wrap; overflow-wrap: anywhere; }

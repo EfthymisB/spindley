@@ -263,6 +263,7 @@ class Feedback(Base):
     kind = Column(String(10), nullable=False)  # bug or feature
     text = Column(Text, nullable=False)
     images = Column(ARRAY(LargeBinary), nullable=False)  # JPEG
+    state = Column(String(10), nullable=False, default="todo", server_default="todo")  # or done, discarded
     created_at = Column(DateTime(timezone=True), nullable=False, default=lambda: datetime.now(timezone.utc))
 
 

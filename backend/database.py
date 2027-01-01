@@ -44,6 +44,8 @@ async def migrate_schema():
             "ALTER TABLE messages ADD COLUMN IF NOT EXISTS media_compressed BOOLEAN NOT NULL DEFAULT false, "
             "ADD COLUMN IF NOT EXISTS encrypted_filename TEXT"
         ))
+        await conn.execute(text(
+            "ALTER TABLE feedback ADD COLUMN IF NOT EXISTS state VARCHAR(10) NOT NULL DEFAULT 'todo'"))
         # Early attachment records had no size or timestamp.
         await conn.execute(text(
             "ALTER TABLE attachments ADD COLUMN IF NOT EXISTS byte_size INTEGER NOT NULL DEFAULT 0, "
