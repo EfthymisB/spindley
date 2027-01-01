@@ -43,6 +43,7 @@ export function useZoomPan (enabled) {
     if (!enabled || !box) return
     // Not passive, so the wheel zooms instead of scrolling the call
     const wheel = event => {
+      if (Math.abs(event.deltaX) > Math.abs(event.deltaY)) return // Sideways on a touchpad
       event.preventDefault()
       zoomBy(event.deltaY < 0 ? 1.2 : 1 / 1.2, { x: event.clientX, y: event.clientY })
     }

@@ -17,6 +17,10 @@ roadmap:
         completed: true
         time: "04:45"
         issue: 129
+      - feature: "**Zoom in on photos** in the full screen preview, with the mouse wheel or two fingers. Drag to move around."
+        completed: true
+        time: "05:00"
+        issue: 130
     bugfixes:
       - bug: "On phones, the icon of the sender no longer covers the edge of the message in rooms."
         fixed: true
