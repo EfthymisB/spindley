@@ -1018,6 +1018,76 @@ try {
     await bob.getByLabel('Close preview').click()
     assert.equal(await badge.count(), compressed ? 1 : 0)
   }
+  // Photos sent together become one stack. Files in between do not, and one that fails stays to try again
+  {
+    const stack = bob.locator('.photo-stack')
+    const album = await Promise.all(['a', 'b', 'c'].map((name, i) => drawing(name + '.png', 300 + i * 100, 400, ['teal', 'purple', 'orange'][i])))
+    const notes = { name: 'notes.pdf', mimeType: 'application/pdf', buffer: Buffer.from('%PDF-1.4') }
+    await chooseFile([album[0], notes, album[1]])
+    await chooseFile(album[2])
+    const chosen = alice.locator('.media-preview-list > div')
+    await chosen.nth(3).waitFor()
+    await alice.getByLabel('Remove notes.pdf').click()
+    await chosen.nth(3).waitFor({ state: 'detached' })
+    // Someone looking at another window hears one sound for all of them
+    await bob.evaluate(() => {
+      window.played = 0
+      window.realPlay = HTMLAudioElement.prototype.play
+      HTMLAudioElement.prototype.play = async () => { window.played++ }
+      document.hasFocus = () => false
+    })
+    let uploads = 0
+    await alice.route('**/api/upload-media*', route => ++uploads === 2 ? route.fulfill({ status: 500, json: {} }) : route.continue())
+    await alice.locator('.send-media-btn').click()
+    await alice.getByText('Failed to send media').waitFor()
+    await chosen.nth(1).waitFor()
+    assert.equal(await chosen.count(), 2)
+    await alice.unroute('**/api/upload-media*')
+    await alice.locator('.send-media-btn').click()
+    await alice.locator('.media-preview-container').waitFor({ state: 'detached' })
+    await stack.locator('img').nth(2).waitFor()
+    await bob.waitForFunction(() => [...document.querySelectorAll('.photo-stack img')].every(image => image.naturalWidth > 0))
+    assert.equal(await stack.count(), 1)
+    assert.equal(await bob.evaluate(() => {
+      HTMLAudioElement.prototype.play = window.realPlay
+      delete document.hasFocus
+      return window.played
+    }), 1)
+    await stack.click()
+    const slides = bob.locator('.image-viewer-slide[aria-hidden=false] img')
+    for (const name of ['a.png', 'b.png', 'c.png']) {
+      await slides.and(bob.getByAltText(name)).waitFor()
+      if (name !== 'c.png') await bob.keyboard.press('ArrowRight')
+    }
+    await bob.keyboard.press('Escape')
+    const beforeStack = await received.count()
+    await bob.getByRole('button', { name: '3 photos', exact: true }).click()
+    await received.nth(beforeStack + 2).waitFor()
+    await stack.waitFor({ state: 'detached' })
+    // One photo can be deleted. The stack keeps the others, and deleting it deletes them all
+    const pile = alice.locator('.messages .message-container').filter({ has: alice.getByRole('button', { name: /^\d photos$/ }) })
+    await alice.getByRole('button', { name: '3 photos', exact: true }).click()
+    const remove = async (row, title) => {
+      await row.hover()
+      await row.getByTitle('Message actions').click()
+      await alice.getByRole('button', { name: 'Delete', exact: true }).click()
+      await alice.getByText(title).waitFor()
+      await alice.getByRole('button', { name: 'Yes, permanently Delete' }).click()
+    }
+    await remove(alice.locator('.messages .message-container').filter({ has: alice.locator('.media-message') }).last(), 'Delete Message?')
+    await alice.getByRole('button', { name: '2 photos', exact: true }).click()
+    await bob.getByRole('button', { name: '2 photos', exact: true }).click()
+    await stack.waitFor()
+    await pile.hover()
+    await pile.getByTitle(/^React to message/).click()
+    await pile.locator('.message-reaction-menu').getByRole('button', { name: 'love' }).click()
+    await bob.getByRole('button', { name: 'love: alice' }).last().waitFor()
+    await remove(pile, 'Delete 2 Photos?')
+    await stack.waitFor({ state: 'detached' })
+    await bob.waitForFunction(count => document.querySelectorAll('.messages .media-message').length === count, beforeStack)
+    assert.equal(await bob.getByRole('button', { name: /^\d photos$/ }).count(), 0)
+    console.log('Several photos sent, stacked and deleted')
+  }
   const clip = await sample('video')
   await chooseFile(clip)
   await alice.locator('.send-media-btn').click()

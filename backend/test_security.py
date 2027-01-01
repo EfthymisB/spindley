@@ -112,6 +112,40 @@ async def presence(main, request, ta, tb, dm, dm_key):
     await request("PUT", "users/me", tb, json={"status": "available"})
 
 
+async def albums(main, request, ta, tb, dm, dm_key):
+    """Files sent together count once for slow mode and make one sound"""
+    async def history():
+        return (await request("GET", f"messages?room={dm}", tb))["messages"]
+
+    async def slow(enabled):
+        async with main.async_session_maker() as db:
+            await db.execute(main.update(main.Room).where(main.Room.name == dm).values(
+                slow_mode_enabled=enabled, slow_mode_interval=600, created_by=2))
+            await db.commit()
+
+    async def send(album, count):
+        before = len(await history())
+        with patch.object(main.push, "dispatch") as dispatch:
+            for _ in range(count):
+                await main.send_message("a", {"room": dm, "content": "image", "message_type": "image",
+                                              "key_version": dm_key, "album_id": album})
+        quiet = [c.kwargs["quiet"] for c in dispatch.call_args_list]
+        sent = (await history())[before:]
+        assert len(sent) == len(quiet) and all(m["album_id"] == album for m in sent)
+        return quiet
+
+    for invalid in (5, "", "x" * 37):
+        assert await send(invalid, 1) == []
+    assert await send(None, 2) == [False, False]
+    assert await send("first", 3) == [False, True, True]
+    await slow(True)
+    main.user_last_message_time.clear()
+    assert await send("second", 12) == [False] + [True] * 9  # No way around slow mode
+    assert await send("third", 2) == [] and await send(None, 1) == []
+    await slow(False)
+    main.user_last_message_time.clear()
+
+
 async def notification_buttons(main, request, ta, tb, dm, dm_key):
     """Bob answers, reads and mutes from a notification. A reply that fails leaves the message unread"""
     async def history():
@@ -525,6 +559,11 @@ async def exercise():
                 assert alert["data"] == {"route": room["push_route"]}
                 assert alert["notification"] == {"title": "Spindley", "body": "New message"}
                 assert alert["android"]["notification"]["channel_id"] == "messages_quiet"
+                target.sound = True
+                channels = [main.push.payload(target, room["id"], message, 3, quiet)["message"]["android"]["notification"]["channel_id"]
+                            for quiet in (False, True)]
+                assert channels == ["messages", "messages_quiet"]
+                db.expunge(target)
             # An app that opens previews gets one that Google cannot read
             await request("PUT", "push/device", ta, json={**device, "previews": True})
             async with main.async_session_maker() as db:
@@ -603,6 +642,7 @@ async def exercise():
                 await request("DELETE", "push/device", tb)
             await presence(main, request, ta, tb, dm, dm_key)
             await notification_buttons(main, request, ta, tb, dm, dm_key)
+            await albums(main, request, ta, tb, dm, dm_key)
             # Stars are private to one person and go when the message is deleted
             star = f"messages/{message_id}/star"
             async def starred(token):
@@ -811,9 +851,9 @@ async def exercise():
             async with main.async_session_maker() as db:
                 kinds = [m.message_type for m in await db.scalars(select(main.Message))]
             assert "deleted" in kinds and "system.member_added" in kinds
-            texts, voices = kinds.count("text"), kinds.count("voice_memo")
-            assert stats["messages"] == {"total": texts + voices, "week": texts + voices,
-                                         "types": {"text": texts, "voice_memo": voices}}, stats
+            types = {kind: kinds.count(kind) for kind in ("text", "voice_memo", "image")}
+            total = sum(types.values())
+            assert stats["messages"] == {"total": total, "week": total, "types": types}, stats
             assert stats["users"] == {"total": 3, "online": 2, "active": 3, "with_2fa": 0}, stats
             assert stats["rooms"]["groups"] == 1 and stats["storage"]["database"] > 0, stats
             with tempfile.TemporaryDirectory() as folder, patch.object(main, "MEDIA_DIR", Path(folder)):
@@ -827,13 +867,13 @@ async def exercise():
             user = await db.get(main.User, 1)
             assert secret not in user.totp_secret
             user.totp_secret = secret  # Simulate a legacy row, then rerun the migration.
-            await db.execute(text("ALTER TABLE messages DROP COLUMN encrypted_filename"))
+            await db.execute(text("ALTER TABLE messages DROP COLUMN encrypted_filename, DROP COLUMN album_id"))
             await db.execute(text("ALTER TABLE feedback DROP COLUMN state"))
             await db.commit()
         await init_db()
         await init_db()
         async with main.async_session_maker() as db:
-            await db.execute(select(main.Message.encrypted_filename))
+            await db.execute(select(main.Message.encrypted_filename, main.Message.album_id))
             assert set(await db.scalars(select(main.Feedback.state))) == {"todo"}
             stored = (await db.get(main.User, 1)).totp_secret
             assert stored.startswith("v1.") and main.unseal(1, stored) == secret

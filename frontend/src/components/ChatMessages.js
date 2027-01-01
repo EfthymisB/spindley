@@ -14,6 +14,7 @@ import ImageViewer from './ImageViewer'
 import { backgroundImage } from '../utils/backgrounds'
 import { useStickToBottom } from '../utils/useStickToBottom'
 import { useName } from '../utils/people'
+import { useStacks } from '../utils/photoStacks'
 
 const USER_NAME_COLOURS = [
   '#89ceff', '#72e2be', '#f8db80', '#ffb488', '#ff9ba8', '#e4a6ff'
@@ -55,6 +56,7 @@ const ChatMessages = React.memo(
 
     // Filter out thread messages (messages with thread_id) from main chat
     const mainChatMessages = messages.filter(msg => !msg.thread_id)
+    const { entries, rows, toggleStack } = useStacks(mainChatMessages)
 
     useEffect(() => {
       const uniqueUserIDs = [
@@ -145,19 +147,9 @@ const ChatMessages = React.memo(
       const files = e.dataTransfer?.files
       if (!files || files.length === 0) return
 
-      // Handle multiple files
-      for (let i = 0; i < files.length; i++) {
-        const file = files[i]
-
-        if (
-          (mediaTypes.image_types.includes(file.type) ||
-            mediaTypes.video_types.includes(file.type) ||
-            mediaTypes.document_types.includes(file.type)) &&
-          chatInputRef.current
-        ) {
-          chatInputRef.current.mediaUploadRef.current.showPreview(file)
-        }
-      }
+      const { image_types: images, video_types: videos, document_types: documents } = mediaTypes
+      chatInputRef.current?.mediaUploadRef.current.addFiles(
+        [...files].filter(file => [...images, ...videos, ...documents].includes(file.type)))
     }
 
     const handleEditMessage = message => {
@@ -192,7 +184,7 @@ const ChatMessages = React.memo(
             <div className='drag-overlay'>
               <div className='drag-overlay-content'>
                 <Upload size={48} />
-                <p>Drop images or videos here</p>
+                <p>Drop photos, videos or files here</p>
               </div>
             </div>
           )}
@@ -219,13 +211,16 @@ const ChatMessages = React.memo(
                 <div> No messages yet. Start the conversation!</div>
               </div>
             ) : (
-              mainChatMessages.map((msg, i) => (
+              entries.map(({ msg, photos, opened }, i) => (
                 <ChatMessageItem
                   key={msg.id || i}
                   msg={msg}
+                  photos={photos}
+                  opened={opened}
+                  onToggleStack={toggleStack}
                   msg_user_color={colourPerUserID[msg.sender_id]}
                   index={i}
-                  messages={mainChatMessages}
+                  messages={rows}
                   currentRoomData={currentRoomData}
                   userId={userId}
                   username={username}

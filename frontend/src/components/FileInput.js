@@ -4,7 +4,7 @@ import { Dialog } from './Feedback'
 import { android } from '../utils/notifications'
 
 // Browsers offer the camera themselves. The Android app only opens it when it is asked for
-const FileInput = forwardRef(({ accept, video, onFile }, ref) => {
+const FileInput = forwardRef(({ accept, video, onFile, onFiles }, ref) => {
   const inputRef = useRef(null)
   const [asking, setAsking] = useState(false)
 
@@ -21,11 +21,11 @@ const FileInput = forwardRef(({ accept, video, onFile }, ref) => {
 
   return (
     <>
-      <input ref={inputRef} type='file' accept={accept} style={{ display: 'none' }}
+      <input ref={inputRef} type='file' accept={accept} multiple={Boolean(onFiles)} style={{ display: 'none' }}
         onChange={event => {
-          const file = event.target.files[0]
+          const files = [...event.target.files]
           event.target.value = ''
-          if (file) onFile(file)
+          if (files.length) onFiles ? onFiles(files) : onFile(files[0])
         }} />
       {asking && (
         <Dialog title={video ? 'Add a file' : 'Choose a photo'} onClose={() => setAsking(false)}>
@@ -33,7 +33,7 @@ const FileInput = forwardRef(({ accept, video, onFile }, ref) => {
             <button type='button' onClick={() => open('image/*', true)}><Camera size={20} /> Take a photo</button>
             {video && <button type='button' onClick={() => open('video/*', true)}><Video size={20} /> Record a video</button>}
             <button type='button' onClick={() => open(accept)}>
-              <FolderOpen size={20} /> {video ? 'Photo, video or file' : 'Photo library'}
+              <FolderOpen size={20} /> {video ? 'Photos, videos or files' : 'Photo library'}
             </button>
           </div>
         </Dialog>

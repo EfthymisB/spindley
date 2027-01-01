@@ -47,7 +47,7 @@ const keepInside = menu => {
 
 const MessageActions = forwardRef(
   (
-    { message, reactedBy, currentUserId, onEdit, onReply, onStartThread, setToast },
+    { message, photos, reactedBy, currentUserId, onEdit, onReply, onStartThread, setToast },
     ref
   ) => {
     const [showActionsMenu, setShowActionsMenu] = useState(false)
@@ -161,7 +161,7 @@ const MessageActions = forwardRef(
 
     const handleDeleteMessage = useCallback(async () => {
       try {
-        await deleteMessage(message.id)
+        for (const { id } of photos ?? [message]) await deleteMessage(id)
       } catch (err) {
         console.error('Failed to delete message:', err)
 
@@ -170,7 +170,7 @@ const MessageActions = forwardRef(
           type: 'error'
         })
       }
-    }, [message.id, setToast])
+    }, [message.id, photos, setToast])
 
     const handleStar = async () => {
       try {
@@ -216,9 +216,9 @@ const MessageActions = forwardRef(
       }
     }, [])
 
-    const handleReactToMessage = async emoji_name => {
+    const handleReactToMessage = async (emoji_name, id = message.id) => {
       try {
-        await addMessageReaction(message.id, emoji_name)
+        await addMessageReaction(id, emoji_name)
       } catch (err) {
         console.error('Failed to react to message:', err)
         setToast({ message: err.response?.data?.detail || 'Failed to react to message', type: 'error' })
@@ -392,8 +392,8 @@ const MessageActions = forwardRef(
 
         {showDeleteConfirm && (
           <ConfirmModal
-            title='Delete Message?'
-            message='Are you sure you want to DELETE this message? This is permanent and cannot be reversed!'
+            title={photos ? `Delete ${photos.length} Photos?` : 'Delete Message?'}
+            message={`Are you sure you want to DELETE ${photos ? 'these photos' : 'this message'}? This is permanent and cannot be reversed!`}
             confirmText='Yes, permanently Delete'
             cancelText='Cancel'
             onConfirm={() => {

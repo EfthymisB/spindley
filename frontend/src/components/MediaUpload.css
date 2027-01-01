@@ -64,6 +64,58 @@
   border-radius: var(--radius-md);
 }
 
+.media-preview-list {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, 84px);
+  gap: 8px;
+  width: min(360px, calc(100vw - 64px));
+  max-height: 45dvh;
+  margin-bottom: var(--spacing-lg);
+  overflow-y: auto;
+}
+
+.media-preview-list > div {
+  position: relative;
+  display: grid;
+  place-content: center;
+  justify-items: center;
+  height: 84px;
+  overflow: hidden;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-lg);
+  color: var(--text-secondary);
+}
+
+.media-preview-list :is(img, video) {
+  width: 84px;
+  height: 84px;
+  object-fit: cover;
+}
+
+.media-preview-list span {
+  max-width: 76px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 11px;
+}
+
+.media-preview-list button {
+  position: absolute;
+  top: 3px;
+  right: 3px;
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border: none;
+  border-radius: 50%;
+  background: #000b;
+  color: white;
+  cursor: pointer;
+}
+
 .media-preview-info {
   display: flex;
   justify-content: space-between;

@@ -153,6 +153,7 @@ function Chat ({ username, userId, onLogout }) {
   const voiceCallRef = useRef(null)
   const isInitialLoadRef = useRef(true)
   const notificationSoundRef = useRef(null)
+  const lastAlbumRef = useRef(null) // Who sent the latest message, and its album
   const chatInputRef = useRef(null)
   const isLoadingUsersRef = useRef(false)
   const previousMessageCountRef = useRef(null)
@@ -714,9 +715,12 @@ function Chat ({ username, userId, onLogout }) {
         return
       }
 
-      // No message sound for hanging up
-      const silent = data.sender_id === userId || data.message_type === 'system.call_ended'
-      if (inBackground() && alerts && !firebase) {
+      // No message sound for hanging up, and only one for files sent together
+      const album = data.album_id && `${data.sender_id} ${data.album_id}`
+      const sameAlbum = album && album === lastAlbumRef.current
+      lastAlbumRef.current = album
+      const silent = data.sender_id === userId || data.message_type === 'system.call_ended' || sameAlbum
+      if (inBackground() && alerts && !firebase && !sameAlbum) {
         notifyMessage(data, rooms.find(room => room.name === data.room.name), userId, me.status, soundEnabled)
           .catch(() => console.warn('Could not display message notification'))
       }
