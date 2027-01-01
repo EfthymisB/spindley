@@ -70,7 +70,15 @@
 .feedback-add:focus-within { outline: 2px solid var(--border-accent); }
 .feedback-dialog article { padding: 14px 0; border-top: 1px solid var(--border-subtle); }
 .feedback-entry-header { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; }
-.feedback-entry-header select { flex: none; min-height: 32px; padding: 4px 8px; cursor: pointer; }
+.feedback-state { display: flex; flex: none; gap: 3px; padding: 3px; border-radius: 20px; background: var(--accent-muted); }
+.feedback-state button {
+  display: grid; place-items: center; width: 28px; height: 28px; padding: 0; border: 1px solid var(--border-strong);
+  border-radius: 50%; background: none; color: var(--text-secondary); cursor: pointer;
+}
+.feedback-state button:hover { background: var(--bg-hover); }
+.feedback-state button[aria-pressed=true] { border-color: transparent; background: var(--button-primary); color: white; }
+.feedback-dialog .room-filters { gap: 4px; margin: 0 0 14px; }
+.feedback-dialog .room-filters button { display: flex; align-items: center; gap: 4px; padding: 0 8px; font-size: 13px; }
 .feedback-dialog article:is(.done, .discarded) :is(strong, .feedback-text, .feedback-pictures) { opacity: 0.6; }
 .feedback-error { position: sticky; top: 0; padding: 8px 0; background: var(--bg-sidebar); } /* Seen from far down the list */
 .feedback-text { margin: 6px 0 10px; white-space: pre-wrap; overflow-wrap: anywhere; }

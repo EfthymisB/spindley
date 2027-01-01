@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { ImagePlus, X } from 'lucide-react'
+import { Check, Clock, ImagePlus, X } from 'lucide-react'
 import { getFeedback, markFeedback, sendFeedback } from '../services/api'
 import { getFullMediaUrl } from '../config'
 import compressMedia from '../utils/compressMedia'
@@ -7,7 +7,11 @@ import './Feedback.css'
 
 const MAX_PICTURES = 3
 const KINDS = { bug: 'Bug report', feature: 'Suggestion' }
-const STATES = { todo: 'To do', done: 'Done', discarded: 'Discarded' }
+const STATES = {
+  todo: { label: 'To do', Icon: Clock },
+  done: { label: 'Done', Icon: Check },
+  discarded: { label: 'Discarded', Icon: X }
+}
 
 // A click on the space around the dialog, not on its own padding
 const isOutside = ({ target, currentTarget, clientX: x, clientY: y }) => {
@@ -109,12 +113,14 @@ export function FeedbackForm ({ onClose, onSent }) {
 
 export function FeedbackInbox ({ onClose }) {
   const [entries, setEntries] = useState(null)
+  const [filter, setFilter] = useState(null) // One of STATES, or null for all
   const [error, setError] = useState('')
+  const shown = entries?.filter(entry => !filter || entry.state === filter)
   useEffect(() => {
     getFeedback().then(({ data }) => setEntries(data)).catch(() => setError('Could not load the feedback.'))
   }, [])
 
-  // It keeps its place until the list opens again
+  // In the full list it keeps its place until the list opens again
   const mark = async (id, state) => {
     setError('')
     try {
@@ -129,17 +135,32 @@ export function FeedbackInbox ({ onClose }) {
     <Dialog title='Received feedback' onClose={onClose}>
       {error && <div role='alert' className='feedback-error'>{error}</div>}
       {!entries && !error && <p role='status'>Loading...</p>}
-      {entries?.length === 0 && <p>Nothing yet.</p>}
-      {entries?.map(entry => (
+      {entries?.length > 0 && (
+        <div role='group' aria-label='Show' className='room-filters'>
+          <button type='button' aria-pressed={!filter} onClick={() => setFilter(null)}>All</button>
+          {Object.entries(STATES).map(([state, { label, Icon }]) => (
+            <button key={state} type='button' aria-pressed={filter === state} onClick={() => setFilter(state)}>
+              <Icon size={14} aria-hidden /> {label}
+            </button>
+          ))}
+        </div>
+      )}
+      {shown?.length === 0 && <p>{filter ? 'Nothing here.' : 'Nothing yet.'}</p>}
+      {shown?.map(entry => (
         <article key={entry.id} className={entry.state}>
           <div className='feedback-entry-header'>
             <div>
               <strong>{KINDS[entry.kind]}</strong>{' '}
               <small>{entry.username} · {new Date(entry.created_at).toLocaleString()}</small>
             </div>
-            <select aria-label='State' value={entry.state} onChange={event => mark(entry.id, event.target.value)}>
-              {Object.entries(STATES).map(([state, label]) => <option key={state} value={state}>{label}</option>)}
-            </select>
+            <div role='group' aria-label='State' className='feedback-state'>
+              {Object.entries(STATES).map(([state, { label, Icon }]) => (
+                <button key={state} type='button' title={label} aria-label={label} aria-pressed={entry.state === state}
+                  onClick={() => mark(entry.id, state)}>
+                  <Icon size={16} />
+                </button>
+              ))}
+            </div>
           </div>
           <div className='feedback-text'>{entry.text}</div>
           <div className='feedback-pictures'>

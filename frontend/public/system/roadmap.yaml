@@ -1,6 +1,9 @@
 roadmap:
   - date: "Jan 1 2027"
     items:
+      - feature: "**Filter the received feedback** by to do, done or discarded. Administrators change the state with one tap on a small switch."
+        completed: true
+        time: "12:17"
       - feature: "**The date floats at the top of the chat**, as Today, Yesterday, the day or the date. Messages only show their time."
         completed: true
         time: "10:30"
