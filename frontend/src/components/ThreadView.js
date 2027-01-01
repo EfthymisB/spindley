@@ -8,6 +8,7 @@ import Avatar from './Avatar'
 import ChatInput from './ChatInput'
 import ChatMessages from './ChatMessages'
 import ChatMessageItem from './ChatMessageItem'
+import Days from './Days'
 import ImageViewer from './ImageViewer'
 import { useStickToBottom } from '../utils/useStickToBottom'
 import { useStacks } from '../utils/photoStacks'
@@ -165,7 +166,7 @@ function ThreadView ({
               <span>Start the conversation!</span>
             </div>
           ) : (
-            entries.map(({ msg, photos, opened }, index) => (
+            <Days entries={entries}>{({ msg, photos, opened }, index) => (
               <div key={msg.id} className='thread-message-item'>
                 <ChatMessageItem
                   msg={msg}
@@ -184,7 +185,7 @@ function ThreadView ({
                   onDelete={() => {}} // Not implemented in thread
                 />
               </div>
-            ))
+            )}</Days>
           )}
           <div ref={messagesEndRef} />
         </div>

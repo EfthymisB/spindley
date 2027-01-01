@@ -89,6 +89,7 @@ const ChatMessageItem = React.memo(
       if (i === 0) return true
       return (
         messages[i - 1].sender_id !== messages[i].sender_id ||
+        !Utils.isSameDay(messages[i - 1].timestamp, messages[i].timestamp) ||
         Utils.isSystemMessage(messages[i - 1])
       )
     }
@@ -97,6 +98,7 @@ const ChatMessageItem = React.memo(
       if (i === messages.length - 1) return true
       return (
         messages[i + 1].sender_id !== messages[i].sender_id ||
+        !Utils.isSameDay(messages[i + 1].timestamp, messages[i].timestamp) ||
         Utils.isSystemMessage(messages[i + 1])
       )
     }
@@ -223,8 +225,8 @@ const ChatMessageItem = React.memo(
           data-message-id={msg.id}
           data-photo-ids={photos?.map(({ id }) => id).join(' ')}
         >
-          {msg.sender_id !== userId && !Utils.isSystemMessage(msg) && currentRoomData.room_type !== 'dm' ? (
-            <div className='message-avatar'>
+          {msg.sender_id !== userId && !Utils.isSystemMessage(msg) ? (
+            <div className={`message-avatar ${currentRoomData.room_type}`}>
               {isLastInGroup(messages, index) ? (
                 <Avatar
                   avatarUrl={msg.sender_avatar_url}
@@ -452,7 +454,7 @@ const ChatMessageItem = React.memo(
               />
             )}
             <span className='message-timestamp'>
-              {Utils.formatDate(new Date(msg.timestamp))}
+              {Utils.formatTime(new Date(msg.timestamp))}
               {msg.is_edited && (
                 <span className='message-edited'>(edited)</span>
               )}
@@ -466,6 +468,7 @@ const ChatMessageItem = React.memo(
     // Custom comparison - only re-render if message actually changed
     return (
       prevProps.msg.id === nextProps.msg.id &&
+      prevProps.msg_user_color === nextProps.msg_user_color &&
       prevProps.photos === nextProps.photos && // A new list each time, so stacks always render
       prevProps.opened === nextProps.opened &&
       prevProps.msg.content === nextProps.msg.content &&

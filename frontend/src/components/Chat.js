@@ -1115,8 +1115,8 @@ function Chat ({ username, userId, onLogout }) {
         messagesEndRef.current?.scrollIntoView({ behavior: 'instant' })
         isInitialLoadRef.current = false
         previousMessageCountRef.current = currentCount
-        // On a touch screen this would open the keyboard over the messages
-        if (!window.matchMedia('(pointer: coarse)').matches) {
+        // On a touch screen this would open the keyboard over the messages. Not while typing in another field
+        if (!window.matchMedia('(pointer: coarse)').matches && !document.activeElement.matches('input, textarea')) {
           document.querySelector('.input-area textarea')?.focus()
         }
       }, 200)

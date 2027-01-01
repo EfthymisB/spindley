@@ -1,0 +1,22 @@
+@import "./theme.css";
+
+.message-day {
+  display: flex;
+  flex-direction: column;
+  gap: inherit;
+}
+
+.message-day-label {
+  position: sticky;
+  top: 4px;
+  z-index: 3; /* Above stacks of photos */
+  align-self: center;
+  margin: 6px 0;
+  padding: 4px 12px;
+  border-radius: 999px;
+  background: var(--bg-elevated);
+  box-shadow: 0 1px 4px #0006;
+  color: var(--text-secondary);
+  font-size: 12px;
+  pointer-events: none;
+}
