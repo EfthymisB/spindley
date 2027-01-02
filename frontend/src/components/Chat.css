@@ -398,22 +398,78 @@
   flex-direction: row-reverse;
 }
 
-.message-timestamp,
-.message-id {
-  padding-left: var(--spacing-xs);
-}
-
-.message-timestamp,
-.message-id {
+/* At the lower right of a message. System messages have it beside them */
+.message-timestamp {
+  align-self: flex-end;
   color: var(--text-muted);
-  font-size: var(--spacing-md);
-  opacity: 0;
+  font-size: 11px;
+  line-height: 16px;
+  white-space: nowrap;
+  user-select: none;
+  -webkit-user-select: none;
 }
 
-.message-container:hover .message-timestamp,
-.message-container:hover .message-id {
-  opacity: 1;
+.message-info-container .message-timestamp {
+  align-self: center;
+  padding-left: var(--spacing-xs);
+  font-size: var(--spacing-md);
 }
+
+/* On the last line of a text when it fits there. Otherwise this wraps and makes a line for it */
+.long-text:has(+ .message-timestamp) > div > .message-paragraph:last-child::after,
+.deleted-message-content::after,
+.read-more:has(+ .message-timestamp)::after {
+  content: var(--clock);
+  display: inline-block;
+  padding-left: 10px;
+  font-size: 11px;
+  font-style: normal;
+  line-height: 16px;
+  white-space: nowrap;
+  visibility: hidden;
+}
+
+.long-text:has(> div > .message-paragraph:last-child) + .message-timestamp,
+.deleted-message-content + .message-timestamp {
+  margin-top: -16px;
+}
+
+.read-more + .message-timestamp { margin-top: -24px; margin-bottom: 8px; }
+
+/* Between the length and the speed */
+.voice-memo-message + .message-timestamp { margin: -22px 52px 6px; }
+
+:is(.media-message, .photo-stack) > .message-timestamp {
+  position: absolute;
+  right: 8px;
+  bottom: 8px;
+  z-index: 3;
+  padding: 0 6px;
+  border-radius: var(--radius-md);
+  background: rgb(0 0 0 / 65%);
+  color: #fff;
+  pointer-events: none;
+}
+
+/* Away from the buttons of the player */
+.media-message > video ~ .message-timestamp { top: 8px; bottom: auto; }
+
+/* Above the reactions, which hang over the photo */
+.media-message:has(+ .message-reactions.own-message) > .message-timestamp { bottom: 18px; }
+
+/* A name or a photo that opens the card of a person */
+.person-button {
+  padding: 0;
+  border: none;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.person-button:disabled { cursor: default; }
+.person-button:not(:disabled):is(.message-username, .thread-parent-username):hover { text-decoration: underline; }
 /* Common selector for all system variants */
 .message-container.system:is(
     .member_added,
@@ -449,32 +505,6 @@
     .name_changed,
     .room_keys_rotated
   )
-  .message-id {
-  display: none;
-}
-
-.message-container.system:is(
-    .member_added,
-    .call_joined,
-    .call_ended,
-    .member_removed,
-    .avatar_changed,
-    .name_changed,
-    .room_keys_rotated
-  )
-  .message-timestamp {
-  opacity: 1;
-}
-
-.message-container.system:is(
-    .member_added,
-    .call_joined,
-    .call_ended,
-    .member_removed,
-    .avatar_changed,
-    .name_changed,
-    .room_keys_rotated
-  )
   .message {
   background: none;
   max-width: 100%;
@@ -491,6 +521,7 @@
 }
 
 .message-content .message-username {
+  align-self: flex-start;
   font-weight: var(--font-weight-bold);
   padding-bottom: var(--spacing-sm);
 }

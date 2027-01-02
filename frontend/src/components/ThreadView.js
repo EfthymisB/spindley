@@ -30,6 +30,7 @@ function ThreadView ({
   setToast,
   socket,
   roomKeyVersion,
+  onShowPerson,
   onClose
 }) {
   const name = useName()
@@ -127,15 +128,20 @@ function ThreadView ({
       {/* Parent Message */}
       <div className='thread-parent-message'>
         <div className='thread-parent-header'>
-          <Avatar
-            username={parentMessage.sender_username}
-            size='large'
-            avatarUrl={parentMessage.sender_avatar_url}
-          />
+          <button type='button' className='person-button' title={`About ${name(parentMessage.sender_username)}`}
+            aria-label={`About ${name(parentMessage.sender_username)}`} disabled={parentMessage.sender_id === userId}
+            onClick={() => onShowPerson(parentMessage.sender_id)}>
+            <Avatar
+              username={parentMessage.sender_username}
+              size='large'
+              avatarUrl={parentMessage.sender_avatar_url}
+            />
+          </button>
           <div className='thread-parent-info'>
-            <span className='thread-parent-username'>
+            <button type='button' className='person-button thread-parent-username' disabled={parentMessage.sender_id === userId}
+              onClick={() => onShowPerson(parentMessage.sender_id)}>
               {name(parentMessage.sender_username)}
-            </span>
+            </button>
             <span className='thread-parent-time'>
               {Utils.formatDateTime(parentMessage.timestamp)}
             </span>
@@ -181,6 +187,7 @@ function ThreadView ({
                   username={username}
                   allUsers={allUsers}
                   onViewImage={setViewedImageId}
+                  onShowPerson={onShowPerson}
                   setToast={setToast}
                   onEdit={() => {}} // Not implemented in thread for simplicity
                   onDelete={() => {}} // Not implemented in thread

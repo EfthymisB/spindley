@@ -191,14 +191,6 @@
   display: flex;
 }
 
-/* Edited indicator */
-.message-edited {
-  font-size: var(--font-size-xs);
-  color: var(--text-secondary);
-  font-style: italic;
-  margin-left: var(--spacing-sm);
-}
-
 .edit-timer {
   margin-left: auto;
   font-size: var(--font-size-xs);
@@ -246,7 +238,7 @@
     padding: 0;
   }
 
-  /* Wide messages leave room for the button and the check mark. Only the time may not fit */
+  /* Wide messages leave room for the button and the check mark */
   .message {
     min-width: 0;
   }
@@ -262,10 +254,6 @@
   .message-actions,
   .message-status {
     flex: none;
-  }
-
-  .message-timestamp {
-    white-space: nowrap;
   }
 }
 
@@ -323,10 +311,6 @@
   .message-reply-to {
     padding: var(--spacing-xs);
     font-size: var(--font-size-xs);
-  }
-
-  .message-edited {
-    font-size: 0.65rem;
   }
 
   .edit-timer {

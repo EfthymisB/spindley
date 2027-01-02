@@ -21,6 +21,8 @@ test('holding a message in the Android app opens its actions, scrolling does not
   fireEvent.touchStart(message, { touches })
   act(() => vi.advanceTimersByTime(600))
   screen.getByText('Reply')
+  // Letting go is not also a tap, which would close them again
+  expect(fireEvent.touchEnd(message)).toBe(false)
   vi.useRealTimers()
   vi.unstubAllGlobals()
 })

@@ -8,10 +8,11 @@ function Photo ({ photo }) {
 }
 
 // Photos that were sent together. The first one is on top
-function PhotoStack ({ photos, onOpen }) {
+function PhotoStack ({ photos, time, onOpen }) {
   return (
     <button type='button' className='photo-stack' aria-label={`View ${photos.length} photos`} onClick={onOpen}>
       {photos.slice(0, 3).map(photo => <Photo key={photo.id} photo={photo} />)}
+      {time}
     </button>
   )
 }

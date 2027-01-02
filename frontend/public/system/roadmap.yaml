@@ -1,4 +1,18 @@
 roadmap:
+  - date: "Jan 2 2027"
+    items:
+      - feature: "**Every message shows its time**, at its lower right. On photos it is in the corner of the photo."
+        completed: true
+        time: "00:08"
+        issue: 144
+      - feature: "**Open someone's profile from their messages.** Select their name or photo to message or call them, or to see the rooms you share."
+        completed: true
+        time: "00:08"
+        issue: 148
+    bugfixes:
+      - bug: "**Android app:** the actions of a message stay open when you let go after holding it."
+        fixed: true
+        time: "00:12"
   - date: "Jan 1 2027"
     items:
       - feature: "**Android app: updates install themselves.** Select **Update** and the app downloads and installs the new version. Android asks for permission the first time. This starts with the update after this one."

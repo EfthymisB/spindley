@@ -812,6 +812,23 @@ try {
           row.querySelector('.message-info-container').offsetHeight > message.offsetHeight
       }).map(row => row.innerText.slice(0, 60)))
       assert.deepEqual(wrong, [], `Message actions do not fit at ${width}`)
+      // Every message shows one time, inside it and not over its text
+      const times = await page.locator('.messages .message-container:not(.system) .message').evaluateAll(all => all.filter(message => {
+        const [time, ...more] = message.querySelectorAll('.message-timestamp')
+        if (!time || more.length) return true
+        const box = message.getBoundingClientRect()
+        const { left, right, top, bottom } = time.getBoundingClientRect()
+        if (left < box.left || right > box.right + 1 || top < box.top || bottom > box.bottom + 1) return true
+        const texts = document.createTreeWalker(message, NodeFilter.SHOW_TEXT)
+        const range = document.createRange()
+        while (texts.nextNode()) {
+          if (time.contains(texts.currentNode) || !texts.currentNode.data.trim() || texts.currentNode.parentNode.closest('.collapsed')) continue
+          range.selectNodeContents(texts.currentNode)
+          if ([...range.getClientRects()].some(text => text.width && text.left < right && text.right > left && text.top + 3 < bottom && text.bottom - 3 > top)) return true
+        }
+        return false
+      }).map(message => message.innerText.slice(0, 60)))
+      assert.deepEqual(times, [], `Time misplaced at ${width}`)
     }
     assert.ok(await page.locator('.app-version').isHidden())
   }
@@ -1970,14 +1987,14 @@ try {
   await alice.locator('.chat-header .person-status').getByText('Do not disturb').waitFor()
   // The date is at the top of the chat, and its messages only show the time. Phones leave out the icons
   await alice.locator('.message-day-label').getByText('Today', { exact: true }).waitFor()
-  assert.match(await alice.locator('.messages .message-timestamp').last().textContent(), /^\d{2}:\d{2}( [AP]M)?(\(edited\))?$/)
+  assert.match(await alice.locator('.messages .message-timestamp').last().textContent(), /^\d{2}:\d{2}( \(edited\))?$/)
   for (const [width, shown] of [[390, false], [1440, true]]) {
     await alice.setViewportSize({ width, height: 960 })
     for (const icon of await alice.locator('.messages .message-avatar').all()) assert.equal(await icon.isVisible(), shown)
   }
   // Their card shows the rooms both are in. He was removed from the first one.
-  await alice.getByTitle('About Bobby Tables').click()
   const about = alice.getByRole('dialog', { name: 'Bobby Tables' })
+  await alice.locator('.chat-header').getByTitle('About Bobby Tables').click()
   await about.getByText('Do not disturb').waitFor()
   assert.deepEqual((await about.locator('.person-card-room').allTextContents()).map(text => text.replace(/^[A-Z]+(?=[a-z])/, '')).sort(),
     ['trio', 'trio two'])
@@ -2066,6 +2083,13 @@ try {
   await device.locator('textarea:visible').first().fill('My new name')
   await device.keyboard.press('Enter')
   await alice.locator('.message', { hasText: 'My new name' }).locator('.message-username').getByText('Bobby Tables').waitFor()
+  // His name and photo open his card too
+  for (const from of ['.message-username', '.message-avatar button']) {
+    await alice.locator('.messages ' + from).last().click()
+    await about.getByText('Do not disturb').waitFor()
+    await about.getByLabel('Close').click()
+    await about.waitFor({ state: 'detached' })
+  }
   await openTab(device, 'You')
   // A call shows without ringing
   await device.evaluate(() => {

@@ -45,6 +45,7 @@ const ChatMessageItem = React.memo(
     onStartThread,
     onOpenThread,
     onViewImage,
+    onShowPerson,
     setToast,
     socket,
     currentRoom
@@ -146,8 +147,16 @@ const ChatMessageItem = React.memo(
           setSelected(true)
           if (!onMessage) return
           swipeRef.current = null
+          holdRef.current.opened = true
           messageActionsRef.current?.open()
         }, onMessage ? 500 : 350)
+      }
+      // Letting go is not also a tap, which would close the actions or press one of them.
+      // Listens on the element itself, because opening the actions can replace it
+      if (onMessage) {
+        e.target.addEventListener('touchend', event => {
+          if (holdRef.current?.opened) event.preventDefault()
+        }, { once: true })
       }
       // Swipes from the edge of the screen open the side menu
       swipeRef.current =
@@ -197,6 +206,11 @@ const ChatMessageItem = React.memo(
     if (msg.reply_to?.media_url) {
       replyToMediaFileFormat = msg.reply_to.media_url.split('.').reverse()[1]
     }
+
+    const clock = Utils.formatTime(new Date(msg.timestamp)) + (msg.is_edited ? ' (edited)' : '')
+    // Photos and videos show it themselves, on top of them
+    const onMedia = ['image', 'video', 'gif'].includes(msg.message_type)
+    const time = <span className='message-timestamp'>{clock}</span>
     return (
       <React.Fragment>
         {shouldShowNewMessagesDivider(index) && (
@@ -240,11 +254,14 @@ const ChatMessageItem = React.memo(
           {msg.sender_id !== userId && !Utils.isSystemMessage(msg) ? (
             <div className={`message-avatar ${currentRoomData.room_type}`}>
               {isLastInGroup(messages, index) ? (
-                <Avatar
-                  avatarUrl={msg.sender_avatar_url}
-                  username={msg.sender_username}
-                  size='small'
-                />
+                <button type='button' className='person-button' title={`About ${name(msg.sender_username)}`}
+                  aria-label={`About ${name(msg.sender_username)}`} onClick={() => onShowPerson(msg.sender_id)}>
+                  <Avatar
+                    avatarUrl={msg.sender_avatar_url}
+                    username={msg.sender_username}
+                    size='small'
+                  />
+                </button>
               ) : null}
             </div>
           ) : null}
@@ -266,7 +283,8 @@ const ChatMessageItem = React.memo(
             id={`message-${msg.id}`}
           >
             <div className='message-wrapper'>
-              <div className={'message-content'}>
+              {/* The last line of a text keeps room for the time */}
+              <div className='message-content' style={{ '--clock': `"${clock}"` }}>
                 {/* Message is a reply to another message */}
                 {msg.reply_to && msg.message_type !== 'deleted' && (
                   <div
@@ -361,7 +379,7 @@ const ChatMessageItem = React.memo(
                     roomName={msg.room.name}
                   />
                 ) : photos ? (
-                  <PhotoStack photos={photos} onOpen={() => onViewImage(msg.id)} />
+                  <PhotoStack photos={photos} time={time} onOpen={() => onViewImage(msg.id)} />
                 ) : ['image', 'video', 'gif', 'document'].includes(
                     msg.message_type
                   ) ? (
@@ -375,17 +393,20 @@ const ChatMessageItem = React.memo(
                     compressed={msg.media_compressed}
                     roomName={msg.room.name}
                     onOpen={() => onViewImage(msg.id)}
+                    time={onMedia && time}
                   />
                 ) : (
                   <>
                     {isFirstInGroup(messages, index) &&
                     msg.sender_id !== userId ? (
-                      <span
-                        className='message-username'
+                      <button
+                        type='button'
+                        className='person-button message-username'
                         style={{ color: msg_user_color }}
+                        onClick={() => onShowPerson(msg.sender_id)}
                       >
                         {name(msg.sender_username)}
-                      </span>
+                      </button>
                     ) : null}
                     <ProcessContent
                       content={msg.content}
@@ -398,6 +419,7 @@ const ChatMessageItem = React.memo(
                     />
                   </>
                 )}
+                {!onMedia && !Utils.isSystemMessage(msg) && time}
                 {(photos || opened > 0) && (
                   <StackToggle count={photos?.length ?? opened} open={!photos} onToggle={() => onToggleStack(msg.album_id)} />
                 )}
@@ -465,12 +487,7 @@ const ChatMessageItem = React.memo(
                 setToast={setToast}
               />
             )}
-            <span className='message-timestamp'>
-              {Utils.formatTime(new Date(msg.timestamp))}
-              {msg.is_edited && (
-                <span className='message-edited'>(edited)</span>
-              )}
-            </span>
+            {Utils.isSystemMessage(msg) && time}
           </div>
         </div>
       </React.Fragment>
