@@ -69,7 +69,7 @@ from slowapi.util import get_remote_address
 from slowapi.errors import RateLimitExceeded
 
 from pydantic import BaseModel, Field
-from sqlalchemy import select, and_, or_, func, delete, update
+from sqlalchemy import select, and_, or_, func, delete, literal, update
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import aliased, selectinload
@@ -3828,8 +3828,34 @@ async def disconnect(sid):
         logger.debug(f"🔌 Client disconnected: {sid} (no user data)")
 
 
+async def deliver_waiting(session, user_id):
+    """Messages sent while someone was away arrive when they come back"""
+    waiting = select(
+        Message.id, RoomMember.user_id, literal("delivered"), func.now()
+    ).join(Room, Room.name == Message.room).join(RoomMember, RoomMember.room_id == Room.id).join(
+        User, User.id == RoomMember.user_id
+    ).where(
+        RoomMember.user_id == user_id,
+        User.presence != "nobody",  # Arriving would show that they are online
+        Message.sender_id != user_id,
+        Message.id > func.coalesce(RoomMember.last_read_message_id, 0),
+        Message.timestamp >= RoomMember.joined_at,
+    )
+    arrived = insert(MessageReceipt).from_select(
+        ["message_id", "user_id", "status", "timestamp"], waiting
+    ).on_conflict_do_nothing().returning(MessageReceipt.message_id).cte("arrived")
+    senders = defaultdict(list)
+    for message_id, sender_id in await session.execute(
+            select(Message.id, Message.sender_id).join(arrived, arrived.c.message_id == Message.id)):
+        senders[sender_id].append(message_id)
+    await session.commit()
+    for sender_id, message_ids in senders.items():
+        await emit_users({sender_id}, "message_delivered", {"message_ids": message_ids})
+
+
 @authenticated_event
 async def user_connected(sid, data):
+    user_id = active_users[sid]["user_id"]
     username = active_users[sid]["username"]
     await sio.emit("soft_ban", active_users[sid]["soft_ban"], to=sid)
     for caller, call in list(ringing.items()):
@@ -3839,6 +3865,7 @@ async def user_connected(sid, data):
 
     async with async_session_maker() as session:
         await emit_people(session)
+        await deliver_waiting(session, user_id)
     logger.info(f"✅ {username} came online ({len(active_users)} users online)")
 
 
@@ -4032,7 +4059,7 @@ async def post_message(user_data, data, sid=None):
         # room_result = await session.execute(select(Room).where(Room.name == room_name))
         # room = room_result.scalar_one_or_none()
 
-        delivered_to_users = []  # Track who it was delivered to
+        delivered = False
         if room:
             room.last_message_id = msg.id
 
@@ -4058,13 +4085,11 @@ async def post_message(user_data, data, sid=None):
 
                 # Arriving at once would show that they are online
                 if is_online and user.presence != "nobody":
-                    receipt = MessageReceipt(
+                    # They may have come back just now, which delivers it as well
+                    await session.execute(insert(MessageReceipt).values(
                         message_id=msg.id, user_id=member.user_id, status="delivered"
-                    )
-                    session.add(receipt)
-                    delivered_to_users.append(
-                        {"user_id": user.id, "username": user.username}
-                    )
+                    ).on_conflict_do_nothing())
+                    delivered = True
 
             await session.commit()
 
@@ -4124,7 +4149,7 @@ async def post_message(user_data, data, sid=None):
                 ),
                 "is_edited": False,
                 "edited_at": None,
-                "status": "sent",
+                "status": "delivered" if delivered else "sent",
                 "reactions": {},
                 "thread_id": thread_id,  # Thread support
                 "poll_data": msg.poll_data if message_type == "poll" else None,
@@ -4133,16 +4158,6 @@ async def post_message(user_data, data, sid=None):
 
         push.dispatch(async_session_maker, room, msg, msg.sender, data["key_version"], quiet=continues)
 
-        # Notify sender about delivery receipts
-        if delivered_to_users:
-            await tell(
-                "message_delivered",
-                {
-                    "message_id": msg.id,
-                    "delivered_to": delivered_to_users,
-                    "timestamp": datetime.now(timezone.utc).isoformat(),
-                },
-            )  # Only to sender
         return msg.id
 
 

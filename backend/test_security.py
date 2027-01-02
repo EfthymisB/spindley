@@ -98,7 +98,18 @@ async def presence(main, request, ta, tb, dm, dm_key):
     async def delivered():
         with patch.object(main.sio, "emit", new_callable=AsyncMock) as emit:
             await main.send_message("a", {"room": dm, "content": "opaque", "key_version": dm_key})
-            return "message_delivered" in [c.args[0] for c in emit.await_args_list]
+            [status] = {c.args[1]["status"] for c in emit.await_args_list if c.args[0] == "new_message"}
+            return status == "delivered"
+
+    async def back():
+        """The messages that alice hears about when bob's connection comes back"""
+        with patch.object(main.sio, "emit", new_callable=AsyncMock) as emit:
+            await main.user_connected("b", {})
+            told = [(c.kwargs["to"], c.args[1]["message_ids"]) for c in emit.await_args_list if c.args[0] == "message_delivered"]
+        return sorted(id for to, ids in told for id in ids if to == "a")
+
+    async def statuses(count):
+        return [m["status"] for m in (await request("GET", f"messages?room={dm}", ta))["messages"][-count:]]
 
     await request("PUT", "users/me", tb, 422, json={"presence": "friends"})
     assert await seen() and await delivered()
@@ -111,11 +122,26 @@ async def presence(main, request, ta, tb, dm, dm_key):
     assert await choose("everyone")
     await request("PUT", "users/me", tb, json={"status": "available"})
 
+    # What was sent while bob was away is delivered when he comes back, not only what follows
+    await back()
+    bob = main.active_users.pop("b")
+    assert not await delivered() and not await delivered() and await statuses(2) == ["sent", "sent"]
+    main.active_users["b"] = bob
+    async with main.async_session_maker() as db:
+        await db.execute(main.update(main.User).where(main.User.username == "bob").values(presence="nobody"))
+        await db.commit()
+    assert not await back() and await statuses(2) == ["sent", "sent"]  # It would show that he is online
+    async with main.async_session_maker() as db:
+        await db.execute(main.update(main.User).where(main.User.username == "bob").values(presence="everyone"))
+        await db.commit()
+    assert len(await back()) >= 2 and await delivered() and await statuses(3) == ["delivered"] * 3
+    assert not await back()  # Once
+
 
 async def albums(main, request, ta, tb, dm, dm_key):
     """Files sent together count once for slow mode and make one sound"""
     async def history():
-        return (await request("GET", f"messages?room={dm}", tb))["messages"]
+        return (await request("GET", f"messages?room={dm}&limit=100", tb))["messages"]
 
     async def slow(enabled):
         async with main.async_session_maker() as db:

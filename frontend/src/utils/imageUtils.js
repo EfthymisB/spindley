@@ -32,7 +32,7 @@ const generateImageThumbnailAndGetMetadata = async (file, maxWidth = 80) => {
         const ctx = canvas.getContext('2d')
         ctx.drawImage(img, 0, 0, width, height)
 
-        // Convert to blob (JPEG with 0.8 quality for smaller size)
+        // Small, and JPEG cannot store transparency. Safari cannot write WebP and makes a PNG instead
         canvas.toBlob(
           blob => {
             if (blob) {
@@ -44,7 +44,7 @@ const generateImageThumbnailAndGetMetadata = async (file, maxWidth = 80) => {
               reject(new Error('Failed to generate thumbnail'))
             }
           },
-          'image/jpeg',
+          file.type === 'image/jpeg' ? 'image/jpeg' : 'image/webp',
           0.8
         )
       }

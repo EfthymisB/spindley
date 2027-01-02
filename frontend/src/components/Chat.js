@@ -750,8 +750,7 @@ function Chat ({ username, userId, onLogout }) {
                   return {
                     ...data,
                     content: msg.content,
-                    reply_to: msg.reply_to,
-                    status: 'sent'
+                    reply_to: msg.reply_to
                   }
                 })
               }
@@ -767,7 +766,7 @@ function Chat ({ username, userId, onLogout }) {
               ...prev,
               {
                 ...decryptedMessage,
-                status: data.sender_id === userId ? 'sent' : 'delivered'
+                status: data.sender_id === userId ? data.status : 'delivered'
               }
             ]
           })
@@ -1025,15 +1024,10 @@ function Chat ({ username, userId, onLogout }) {
     if (!socket) return
 
     const handleMessageDelivered = data => {
-      // Update message status to 'delivered'
-      setMessages(prev =>
-        prev.map(msg => {
-          if (msg.id === data.message_id && msg.sender_id === userId) {
-            return { ...msg, status: 'delivered' }
-          }
-          return msg
-        })
-      )
+      const ids = new Set(data.message_ids)
+      const deliver = msg => ids.has(msg?.id) && msg.status === 'sent' ? { ...msg, status: 'delivered' } : msg
+      setMessages(prev => prev.map(deliver))
+      setRooms(prev => prev.map(room => ({ ...room, last_message: deliver(room.last_message) })))
     }
 
     socket.off('message_delivered', handleMessageDelivered)
@@ -1434,7 +1428,13 @@ function Chat ({ username, userId, onLogout }) {
         if (request.signal.aborted) return
 
         if (isInitial) {
-          setMessages(page)
+          // After a lost connection, the older messages that were loaded stay if the new ones follow them
+          setMessages(prev => {
+            const loaded = prev.filter(msg => msg.room?.name === currentRoom && typeof msg.id === 'number')
+            return loaded.some(msg => msg.id >= page[0]?.id)
+              ? [...loaded.filter(msg => msg.id < page[0].id), ...page]
+              : page
+          })
           setLastReadMessageId(data.last_read_message_id)
         } else if (page.length) {
           const container = messagesContainerRef.current
@@ -1476,7 +1476,7 @@ function Chat ({ username, userId, onLogout }) {
   )
 
   useEffect(() => {
-    if (!socket || Capacitor.getPlatform() !== 'android') return
+    if (!socket) return
     let disposed = false
     const resume = async () => {
       if (disposed || inBackground()) return
@@ -1493,17 +1493,19 @@ function Chat ({ username, userId, onLogout }) {
         if (!disposed) setToast({ type: 'error', message: 'Could not refresh the conversation.' })
       }
     }
-    const pauseListener = NativeApp.addListener('pause', () => { paused.current = true })
-    const resumeListener = NativeApp.addListener('resume', () => {
-      paused.current = false
-      requestAnimationFrame(resume)
-    })
+    // Browsers would also count looking at another tab, and there the connection stays
+    const listeners = Capacitor.getPlatform() !== 'android' ? [] : [
+      NativeApp.addListener('pause', () => { paused.current = true }),
+      NativeApp.addListener('resume', () => {
+        paused.current = false
+        requestAnimationFrame(resume)
+      })
+    ]
     window.addEventListener('online', resume)
     socket.on('connect', resume)
     return () => {
       disposed = true
-      pauseListener.then(listener => listener.remove())
-      resumeListener.then(listener => listener.remove())
+      listeners.forEach(added => added.then(listener => listener.remove()))
       window.removeEventListener('online', resume)
       socket.off('connect', resume)
     }
