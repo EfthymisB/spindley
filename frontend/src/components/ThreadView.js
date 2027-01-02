@@ -95,11 +95,19 @@ function ThreadView ({
       ))
     }
 
+    const handleDelivered = ({ message_ids: ids }) => {
+      setThreadMessages(prev => prev.map(msg =>
+        ids.includes(msg.id) && msg.status === 'sent' ? { ...msg, status: 'delivered' } : msg
+      ))
+    }
+
     socket.on('new_message', handleNewMessage)
+    socket.on('message_delivered', handleDelivered)
     socket.on('message_starred', handleStarred)
 
     return () => {
       socket.off('message_starred', handleStarred)
+      socket.off('message_delivered', handleDelivered)
       socket.off('new_message', handleNewMessage)
     }
   }, [socket, parentMessage?.id])

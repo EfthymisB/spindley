@@ -1141,6 +1141,26 @@ try {
     await alice.locator('.media-preview-container').getByLabel('Cancel').click()
     console.log('Photo taken with the camera of a computer')
   }
+  {
+    // Transparent parts of a picture stay transparent in the chat
+    const data = await alice.evaluate(() => {
+      const canvas = Object.assign(document.createElement('canvas'), { width: 600, height: 400 })
+      const context = canvas.getContext('2d')
+      context.fillStyle = 'red'
+      context.fillRect(300, 0, 300, 400)
+      return canvas.toDataURL().split(',')[1]
+    })
+    await chooseFile({ name: 'half.png', mimeType: 'image/png', buffer: Buffer.from(data, 'base64') })
+    await sendFile()
+    assert.deepEqual(await received.last().locator('img[src^="blob:"]').evaluate(async image => {
+      await image.decode()
+      const canvas = Object.assign(document.createElement('canvas'), { width: image.naturalWidth, height: image.naturalHeight })
+      const context = canvas.getContext('2d')
+      context.drawImage(image, 0, 0)
+      return [0.25, 0.75].map(x => context.getImageData(canvas.width * x, canvas.height / 2, 1, 1).data[3])
+    }), [0, 255])
+    console.log('Transparent picture stays transparent')
+  }
   const clip = await sample('video')
   await chooseFile(clip)
   await alice.locator('.send-media-btn').click()
@@ -1979,7 +1999,7 @@ try {
   await tab.getByRole('radio', { name: 'Do not disturb' }).click()
   await alice.locator('.user-item .person-status').getByText('Do not disturb').waitFor()
   await alice.locator('.user-item .status-dot.dnd').waitFor()
-  assert.equal(await tab.locator('.user-tab-profile .status-dot.dnd').count(), 1)
+  await tab.locator('.user-tab-profile .status-dot.dnd').waitFor()
   // Also in their chat
   await alice.locator('.person-name').getByText('Bobby Tables').click()
   await alice.locator('.chat-header .room-name').getByText('Bobby Tables').waitFor()
@@ -2083,6 +2103,16 @@ try {
   await device.locator('textarea:visible').first().fill('My new name')
   await device.keyboard.press('Enter')
   await alice.locator('.message', { hasText: 'My new name' }).locator('.message-username').getByText('Bobby Tables').waitFor()
+  // An open chat catches up after the connection was lost
+  await alice.context().setOffline(true)
+  await alice.waitForTimeout(300)
+  await device.locator('textarea:visible').first().fill('While you were offline')
+  await device.keyboard.press('Enter')
+  await device.locator('.message', { hasText: 'While you were offline' }).waitFor()
+  assert.equal(await alice.locator('.message', { hasText: 'While you were offline' }).count(), 0)
+  await alice.context().setOffline(false)
+  await alice.locator('.message', { hasText: 'While you were offline' }).waitFor()
+  await alice.locator('.message', { hasText: 'My new name' }).waitFor()
   // His name and photo open his card too
   for (const from of ['.message-username', '.message-avatar button']) {
     await alice.locator('.messages ' + from).last().click()

@@ -9,7 +9,22 @@ roadmap:
         completed: true
         time: "00:08"
         issue: 148
+      - feature: "**The times in the list of chats** stay up to date while the app is open."
+        completed: true
+        time: "13:20"
+        issue: 151
     bugfixes:
+      - bug: "**Transparent pictures** no longer show black in the chat. Pictures sent before stay as they are."
+        fixed: true
+        time: "13:26"
+        issue: 153
+      - bug: "**Messages sent while someone was away** show as delivered when they come back, as do the check marks in the list of chats."
+        fixed: true
+        time: "13:20"
+        issue: 152
+      - bug: "**An open chat catches up after the connection was lost.** Before, browsers and iPhones did not show the messages that came in the meantime."
+        fixed: true
+        time: "13:20"
       - bug: "**Android app:** the actions of a message stay open when you let go after holding it."
         fixed: true
         time: "00:12"

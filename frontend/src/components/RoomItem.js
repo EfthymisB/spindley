@@ -17,6 +17,23 @@ import cryptoService from '../services/crypto'
 import Utils from './Utils'
 import { useName } from '../utils/people'
 
+// How long ago, such as 5m. Counts on by itself, as nothing else in the list may change
+export function Ago ({ time }) {
+  const [, tick] = useState(0)
+
+  useEffect(() => {
+    const update = () => tick(n => n + 1)
+    const timer = setInterval(update, 60000)
+    document.addEventListener('visibilitychange', update) // Phones stop the timer in the background
+    return () => {
+      clearInterval(timer)
+      document.removeEventListener('visibilitychange', update)
+    }
+  }, [])
+
+  return Utils.formatTimestamp(time)
+}
+
 // What a chat looks like in the list and on the landing page
 export function RoomSummary ({ room, userId }) {
   const [decryptedPreview, setDecryptedPreview] = useState('[Encrypted]')
@@ -76,7 +93,7 @@ export function RoomSummary ({ room, userId }) {
           )}
           {room.last_message?.time && (
             <span className='room-timestamp'>
-              {Utils.formatTimestamp(room.last_message.time)}
+              <Ago time={room.last_message.time} />
             </span>
           )}
         </div>
@@ -214,7 +231,7 @@ const RoomItem = memo(
                         </span>
                         {thread.thread_last_reply_at && (
                           <span className='thread-time'>
-                            {Utils.formatTimestamp(thread.thread_last_reply_at)}
+                            <Ago time={thread.thread_last_reply_at} />
                           </span>
                         )}
                       </div>
@@ -237,6 +254,7 @@ const RoomItem = memo(
       prevProps.room.last_message?.id === nextProps.room.last_message?.id &&
       prevProps.room.last_message?.content ===
         nextProps.room.last_message?.content &&
+      prevProps.room.last_message?.status === nextProps.room.last_message?.status &&
       prevProps.room.unread_count === nextProps.room.unread_count &&
       prevProps.room.call?.user_ids.length === nextProps.room.call?.user_ids.length &&
       prevProps.room.notifications_muted ===
