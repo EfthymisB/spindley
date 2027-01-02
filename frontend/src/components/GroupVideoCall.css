@@ -89,8 +89,7 @@
 }
 
 .call-interface.pip-mode .video-grid {
-  padding: var(--spacing-sm);
-  gap: var(--spacing-sm);
+  border-width: calc(var(--tile-gap) / 2);
 }
 
 .call-interface.pip-mode .call-controls {
@@ -162,68 +161,39 @@
 }
 
 .video-grid {
-  display: grid;
-  gap: var(--spacing-sm);
-  padding: var(--spacing-md);
+  --tile-gap: var(--spacing-sm);
+  position: relative;
   width: 100%;
   height: 100%;
+  /* Not padding, which people placed inside would ignore. They keep half a gap around them. */
+  border: calc(var(--spacing-md) - var(--tile-gap) / 2) solid transparent;
   overflow: hidden;
-  /* Grid will adapt based on number of participants */
-  grid-auto-rows: 1fr;
   box-sizing: border-box;
 }
 
-/* 1 participant (just you) */
-.video-grid:has(.video-container:nth-child(1):last-child) {
-  grid-template-columns: 1fr;
+/* People can be dragged to another place */
+.video-grid.movable .video-container {
+  cursor: grab;
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
 }
 
-/* 2 participants */
-.video-grid:has(.video-container:nth-child(2):last-child) {
-  grid-template-columns: repeat(2, 1fr);
+.video-grid.movable .video-container:active {
+  cursor: grabbing;
 }
 
-/* 3-4 participants */
-.video-grid:has(.video-container:nth-child(3):last-child),
-.video-grid:has(.video-container:nth-child(4):last-child) {
-  grid-template-columns: repeat(2, 1fr);
-  grid-template-rows: repeat(2, 1fr);
-}
-
-/* 5-6 participants */
-.video-grid:has(.video-container:nth-child(5):last-child),
-.video-grid:has(.video-container:nth-child(6):last-child) {
-  grid-template-columns: repeat(3, 1fr);
-  grid-template-rows: repeat(2, 1fr);
-}
-
-/* 7-9 participants */
-.video-grid:has(.video-container:nth-child(7):last-child),
-.video-grid:has(.video-container:nth-child(8):last-child),
-.video-grid:has(.video-container:nth-child(9):last-child) {
-  grid-template-columns: repeat(3, 1fr);
-  grid-template-rows: repeat(3, 1fr);
-}
-
-/* 10+ participants - scrollable grid */
-.video-grid:has(.video-container:nth-child(10)) {
-  grid-template-columns: repeat(auto-fill, minmax(250px, 1fr));
-  grid-auto-rows: minmax(200px, auto);
-  overflow-y: auto;
-}
-
-/* A shared screen fills the top, whole; everyone else in rows below.
-   As specific as the rules above, so it wins by coming later. */
-.call-interface .video-grid.presenting:has(.presenter) {
-  grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
-  grid-template-rows: minmax(0, 1fr);
-  grid-auto-rows: 110px;
-  overflow-y: auto;
-}
-
-.video-grid.presenting .presenter {
-  grid-column: 1 / -1;
-  order: -1;
+/* Where the dragged person lands */
+.video-landing {
+  position: absolute;
+  z-index: 4;
+  box-sizing: border-box;
+  margin: calc(var(--tile-gap) / 2);
+  border: 3px solid var(--accent-primary);
+  border-radius: var(--radius-xl);
+  background: color-mix(in srgb, var(--accent-primary) 30%, transparent);
+  pointer-events: none;
 }
 
 .video-container.whole video {
@@ -287,19 +257,10 @@
   text-align: center;
 }
 
-.video-grid.presenting .video-container:not(.presenter) .avatar-circle {
-  width: 56px;
-  height: 56px;
-  font-size: var(--font-size-xl);
-}
-
-/* The minimized call only has room for the screen */
-.call-interface.pip-mode .video-grid.presenting .video-container:not(.presenter) {
-  display: none;
-}
-
 .video-container {
-  position: relative;
+  position: absolute;
+  margin: calc(var(--tile-gap) / 2);
+  container-type: size;
   box-sizing: border-box;
   border: 3px solid transparent;
   transition: border-color var(--transition-base);
@@ -309,10 +270,6 @@
   display: flex;
   align-items: center;
   justify-content: center;
-  min-width: 0;
-  min-height: 0;
-  width: 100%;
-  height: 100%;
 }
 
 .video-container video {
@@ -347,14 +304,14 @@
 }
 
 .avatar-circle {
-  width: 120px;
-  height: 120px;
+  width: min(120px, 50cqmin);
+  height: min(120px, 50cqmin);
   border-radius: var(--radius-full);
   background: var(--gradient-primary);
   display: flex;
   align-items: center;
   justify-content: center;
-  font-size: var(--font-size-4xl);
+  font-size: min(var(--font-size-4xl), 20cqmin);
   font-weight: var(--font-weight-bold);
   color: white;
 }
@@ -377,6 +334,13 @@
   display: flex;
   align-items: center;
   gap: var(--spacing-sm);
+}
+
+/* The name goes above the buttons of a narrow picture */
+@container (max-width: 200px) {
+  .remote .video-label {
+    bottom: calc(var(--spacing-sm) + 48px);
+  }
 }
 
 .call-start-buttons .call-controls {
@@ -652,29 +616,8 @@
     font-size: var(--font-size-xs);
   }
 
-  /* Mobile: Always single column, scrollable */
-  .video-grid,
-  .video-grid:has(.video-container:nth-child(2):last-child),
-  .video-grid:has(.video-container:nth-child(3):last-child),
-  .video-grid:has(.video-container:nth-child(4):last-child),
-  .video-grid:has(.video-container:nth-child(5):last-child),
-  .video-grid:has(.video-container:nth-child(6):last-child),
-  .video-grid:has(.video-container:nth-child(7):last-child),
-  .video-grid:has(.video-container:nth-child(8):last-child),
-  .video-grid:has(.video-container:nth-child(9):last-child) {
-    grid-template-columns: 1fr !important;
-    /* Equal rows, or the first picture takes the height of the others */
-    grid-template-rows: none !important;
-    grid-auto-rows: minmax(160px, 1fr);
-    gap: var(--spacing-sm);
-    padding: var(--spacing-sm);
-    overflow-y: auto;
-  }
-
-  .avatar-circle {
-    width: 80px;
-    height: 80px;
-    font-size: var(--font-size-2xl);
+  .video-grid {
+    border-width: calc(var(--tile-gap) / 2);
   }
 
   .call-interface .call-controls {
@@ -702,31 +645,6 @@
 }
 
 @media (min-width: 481px) and (max-width: 768px) {
-  /* Tablet: Max 2 columns for better visibility */
-  .video-grid:has(.video-container:nth-child(3):last-child),
-  .video-grid:has(.video-container:nth-child(4):last-child),
-  .video-grid:has(.video-container:nth-child(5):last-child),
-  .video-grid:has(.video-container:nth-child(6):last-child),
-  .video-grid:has(.video-container:nth-child(7):last-child),
-  .video-grid:has(.video-container:nth-child(8):last-child),
-  .video-grid:has(.video-container:nth-child(9):last-child) {
-    grid-template-columns: repeat(2, 1fr) !important;
-    grid-template-rows: none !important;
-    grid-auto-rows: minmax(160px, 1fr);
-    overflow-y: auto;
-  }
-
-  .video-grid {
-    gap: var(--spacing-md);
-    padding: var(--spacing-md);
-  }
-
-  .avatar-circle {
-    width: 100px;
-    height: 100px;
-    font-size: var(--font-size-3xl);
-  }
-
   .control-btn,
   .end-call-btn {
     width: 54px;
@@ -760,7 +678,7 @@
     position: absolute;
     width: 1px;
     height: 1px;
-    padding: 0;
+    border: 0;
     opacity: 0;
     pointer-events: none;
   }

@@ -1394,6 +1394,42 @@ try {
     const call = win.document.querySelector('.call-interface')
     return [win.getComputedStyle(call).borderTopWidth, call.querySelector('.video-grid').offsetHeight > 100]
   }), ['2px', true])
+  {
+    // People follow the shape of the window, and can be dragged to another place
+    const own = bob.context().pages().find(page => page !== bob)
+    const order = async () => {
+      const [me, other] = await Promise.all(['.local', '.remote'].map(side => own.locator('.video-container' + side).boundingBox()))
+      return [Math.sign(Math.round(other.x - me.x)), Math.sign(Math.round(other.y - me.y))].join()
+    }
+    const ordered = async expected => {
+      for (let i = 0; i < 20 && await order() !== expected; i++) await own.waitForTimeout(100)
+      assert.equal(await order(), expected)
+    }
+    await own.setViewportSize({ width: 900, height: 400 })
+    await ordered('1,0')
+    await own.setViewportSize({ width: 300, height: 760 })
+    await ordered('0,1')
+    const drag = async (x, y) => {
+      const me = await own.locator('.video-container.local').boundingBox()
+      const other = await own.locator('.video-container.remote').boundingBox()
+      await own.mouse.move(me.x + me.width / 2, me.y + me.height / 2)
+      await own.mouse.down()
+      await own.mouse.move(other.x + other.width * x, other.y + other.height * y, { steps: 3 })
+      await own.mouse.up()
+    }
+    await drag(0.5, 0.5)
+    await ordered('0,1') // Not while it is automatic
+    await own.getByTitle('Call settings').click()
+    await own.getByRole('button', { name: 'Manual' }).click()
+    await drag(0.5, 0.5)
+    await ordered('0,-1') // Swapped
+    await drag(0.95, 0.5)
+    await ordered('-1,0') // To the right of the other
+    await own.getByTitle('Call settings').click()
+    await own.getByRole('button', { name: 'Automatic' }).click()
+    await ordered('0,1')
+    console.log('Call fits its window, people dragged to another place')
+  }
   // Closing the window keeps the call, minimized in the tab.
   await bob.evaluate(() => documentPictureInPicture.window.close())
   await bob.locator('.call-interface.pip-mode .pip-toggle-btn').click()
@@ -1423,7 +1459,7 @@ try {
     assert.equal(await shared.evaluate(video => getComputedStyle(video).objectFit), 'contain')
     const big = await alice.locator('.video-container.presenter').boundingBox()
     const small = await alice.locator('.video-container.local').boundingBox()
-    assert.ok(big.width > small.width * 3 && big.height > small.height * 2, 'The shared screen is not large')
+    assert.ok(big.width * big.height > small.width * small.height * 4, 'The shared screen is not large')
     await bob.locator('.video-container.local.presenter').waitFor()
     assert.ok(await bob.getByTitle('Stop video').isDisabled())
     if (stop === 'browser') {
@@ -1454,16 +1490,17 @@ try {
   // Auto starts at FHD 30fps and climbs, because this connection is fast.
   await sentAs(30, 3000000)
   await sentAs(30, 5000000)
-  await bob.getByTitle('Change quality').click()
+  await bob.getByTitle('Call settings').click()
   const menu = bob.locator('.call-menu')
-  assert.deepEqual(await menu.locator('.call-menu-title').allTextContents(), ['Screen share quality'])
+  assert.deepEqual(await menu.locator('.call-menu-title').allTextContents(), ['Layout', 'Screen share quality'])
   assert.deepEqual(await menu.locator('.quality-option').allTextContents(), [
+    'Automatic', 'Manual (hold and drag to arrange)',
     'Auto (adapts to connection)', 'HD 10fps', 'HD 30fps', 'FHD 10fps', 'FHD 30fps',
     'QHD 10fps', 'QHD 30fps', 'UHD 10fps', 'UHD 30fps'
   ])
   await menu.getByText('UHD 30fps').click()
   await sentAs(30, 10000000)
-  await bob.getByTitle('Change quality').click()
+  await bob.getByTitle('Call settings').click()
   await menu.getByText('HD 10fps', { exact: true }).click()
   await sentAs(10, 800000)
   // Alice zooms in up to 5x, moves around and goes back.

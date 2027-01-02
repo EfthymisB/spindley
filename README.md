@@ -25,6 +25,7 @@ Built with [Claude Code](https://claude.com/claude-code), FastAPI and React.
 ### Calls
 
 - Voice and video calls with one person or a whole room, over WebRTC
+- A layout that fits the shape of the window, or your own: drag people where you want them
 - Screen sharing from a computer, up to 4K, with zoom for the people watching
 - Direct calls ring on all devices of the other person for 40 seconds, and leave a missed call in the chat
 - Sound and picture go directly between the devices. Where that is not possible they take a relay on your own server
