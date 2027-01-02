@@ -24,6 +24,7 @@ function MediaDisplay ({
   isReply = false,
   compressed = false,
   roomName,
+  time, // Shown on top of photos and videos
   onOpen // Shows the image full screen
 }) {
   const [lightboxOpen, setLightboxOpen] = useState(false)
@@ -75,7 +76,7 @@ function MediaDisplay ({
       ? getFullMediaUrl(thumbnailUrl) || fullMediaUrl
       : decryptedThumbnailUrl || getFullMediaUrl(thumbnailUrl)
 
-  if (isExternalUrl && !fullMediaUrl) return <span>External media disabled</span>
+  if (isExternalUrl && !fullMediaUrl) return <><span>External media disabled</span>{time}</>
 
   const compressedBadge = compressed && (
     <span className='media-compressed' title='Compressed version of the original'>Compressed</span>
@@ -100,6 +101,7 @@ function MediaDisplay ({
       >
         <img src={fullThumbnailUrl} alt='Image' />
         {compressedBadge}
+        {time}
       </div>
     )
   }
@@ -109,6 +111,7 @@ function MediaDisplay ({
       <div className='media-message'>
         <video src={fullMediaUrl} controls />
         {compressedBadge}
+        {time}
       </div>
     )
   }

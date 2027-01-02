@@ -38,6 +38,7 @@ const ChatMessages = React.memo(
     currentRoom,
     onStartThread,
     onOpenThread,
+    onShowPerson,
     messagesEndRef,
     messagesContainerRef,
     socket,
@@ -232,6 +233,7 @@ const ChatMessages = React.memo(
                   onStartThread={onStartThread}
                   onOpenThread={onOpenThread}
                   onViewImage={setViewedImageId}
+                  onShowPerson={onShowPerson}
                   setToast={setToast}
                   socket={socket}
                   currentRoom={currentRoom}

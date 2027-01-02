@@ -2159,6 +2159,7 @@ function Chat ({ username, userId, onLogout }) {
               currentRoom={currentRoom}
               onStartThread={handleStartThread}
               onOpenThread={handleOpenThread}
+              onShowPerson={setShownPerson}
               messagesEndRef={messagesEndRef}
               messagesContainerRef={messagesContainerRef}
               socket={socket}
@@ -2282,6 +2283,7 @@ function Chat ({ username, userId, onLogout }) {
           setToast={setToast}
           socket={socket}
           roomKeyVersion={roomKeyVersion}
+          onShowPerson={setShownPerson}
           onClose={handleCloseThread}
         />
         </ResizablePanel>
