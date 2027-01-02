@@ -290,6 +290,35 @@ def remove_attachment_files(urls):
             logger.warning("Could not remove attachment %s", match[2])
 
 
+def quoted(reply, room):
+    """The message that another one in the room replies to. The same when it arrives as when it is loaded"""
+    if not reply or reply.room != room.name:
+        return None
+    return {
+        "id": reply.id,
+        "content": reply.content,
+        "room": {
+            "name": room.name,
+            "display_name": room.display_name or room.name,
+            "room_type": room.room_type,
+            "avatar_url": room.avatar_url,
+        },
+        "sender_id": reply.sender_id,
+        "sender_username": reply.sender.username,
+        "sender_avatar_url": reply.sender.avatar_url,
+        "message_type": reply.message_type,
+        "voice_memo_url": reply.voice_memo_url,
+        "voice_memo_duration": reply.voice_memo_duration,
+        "media_url": reply.media_url,
+        "media_thumbnail_url": reply.media_thumbnail_url,
+        "media_width": reply.media_width,
+        "media_height": reply.media_height,
+        "media_size": reply.media_size,
+        "media_filename": reply.media_filename,
+        "encrypted_filename": reply.encrypted_filename,
+    }
+
+
 async def drop_unreferenced(session, condition):
     linked = select(Message.id).where(or_(
         Message.media_url == Attachment.url, Message.media_thumbnail_url == Attachment.url,
@@ -2877,33 +2906,7 @@ async def get_messages(
                 "is_edited": msg.is_edited,
                 "edited_at": msg.edited_at.isoformat() if msg.edited_at else None,
                 "reply_to_message_id": msg.reply_to_message_id,
-                "reply_to": (
-                    {
-                        "id": msg.reply_to.id,
-                        "content": msg.reply_to.content,
-                        "room": {
-                            "name": _room.name,
-                            "display_name": _room.display_name or _room.name,
-                            "room_type": _room.room_type,
-                            "avatar_url": _room.avatar_url,
-                        },
-                        "sender_id": msg.reply_to.sender_id,
-                        "sender_username": msg.reply_to.sender.username,
-                        "sender_avatar_url": msg.reply_to.sender.avatar_url,
-                        "message_type": msg.reply_to.message_type,
-                        "voice_memo_url": msg.reply_to.voice_memo_url,
-                        "voice_memo_duration": msg.reply_to.voice_memo_duration,
-                        "media_url": msg.reply_to.media_url,
-                        "media_thumbnail_url": msg.reply_to.media_thumbnail_url,
-                        "media_width": msg.reply_to.media_width,
-                        "media_height": msg.reply_to.media_height,
-                        "media_size": msg.reply_to.media_size,
-                        "media_filename": msg.reply_to.media_filename,
-                        "encrypted_filename": msg.reply_to.encrypted_filename,
-                    }
-                    if msg.reply_to and msg.reply_to.room == msg.room
-                    else None
-                ),
+                "reply_to": quoted(msg.reply_to, _room),
                 "thread_id": msg.thread_id,
                 "is_thread_parent": msg.is_thread_parent,
                 "thread_reply_count": msg.thread_reply_count,
@@ -3977,7 +3980,7 @@ async def post_message(user_data, data, sid=None):
             upload = await session.get(Attachment, url, with_for_update=True)
             if not upload or upload.room_id != room_id or upload.uploader_id != user_data["user_id"]:
                 return
-        reply_to_data = None
+        reply_msg = None
         if reply_to_message_id:
             reply_result = await session.execute(
                 select(Message)
@@ -3987,13 +3990,6 @@ async def post_message(user_data, data, sid=None):
             reply_msg = reply_result.scalar_one_or_none()
             if not reply_msg or reply_msg.room != room_name:
                 return
-            if reply_msg:
-                reply_to_data = {
-                    "id": reply_msg.id,
-                    "content": reply_msg.content,
-                    "sender_username": reply_msg.sender.username,
-                    "message_type": reply_msg.message_type,
-                }
 
         # If this is a thread message, update the parent thread
         if thread_id:
@@ -4127,18 +4123,7 @@ async def post_message(user_data, data, sid=None):
                 "album_id": album_id,
                 "mentioned_user_ids": mentioned_user_ids,
                 "reply_to_message_id": reply_to_message_id,
-                "reply_to": (
-                    {
-                        "id": reply_msg.id,
-                        "content": reply_msg.content,
-                        "sender_username": reply_msg.sender.username,
-                        "sender_avatar_url": reply_msg.sender.avatar_url,
-                        "message_type": reply_msg.message_type,
-                        "room": reply_msg.room,
-                    }
-                    if reply_to_data
-                    else None
-                ),
+                "reply_to": quoted(reply_msg, room),
                 "thread_id": msg.thread_id,
                 "is_thread_parent": msg.is_thread_parent,
                 "thread_reply_count": msg.thread_reply_count,

@@ -12,10 +12,16 @@ emoji.replace_mode = 'unified' // output Unicode emojis
 emoji.allow_native = true // keep native emojis
 emoji.use_emoticons = true // :) <3 :D
 
+const withEmojis = text => emoji.replace_emoticons(emoji.replace_colons(text))
+
+// A flag, a key like 1\uFE0F\u20E3, or a picture with its skin colour and what is joined to it, like a family
+const ONE_EMOJI = /^(?:\p{RI}{2}|[\d#*]\uFE0F?\u20E3|\p{ExtPict}[\uFE0F\p{EMod}]?[\u{E0020}-\u{E007F}]*(?:\u200D\p{ExtPict}[\uFE0F\p{EMod}]?)*)$/u
+export const isOneEmoji = text => ONE_EMOJI.test(withEmojis((text ?? '').trim()))
+
 // Only in text, so that code stays as it was written
 const remarkEmojis = () => function convert (node) {
   if (node.type === 'text') {
-    node.value = emoji.replace_emoticons(emoji.replace_colons(node.value))
+    node.value = withEmojis(node.value)
   }
   node.children?.forEach(convert)
 }
@@ -68,6 +74,7 @@ export function ProcessContent ({ content, currentUser, mentionedUsers = [], tag
     })
   })
   const link = firstLink(content)
+  const paragraph = isOneEmoji(content) ? 'message-paragraph one-emoji' : 'message-paragraph'
   return (
     <>
     <LongText>
@@ -79,7 +86,7 @@ export function ProcessContent ({ content, currentUser, mentionedUsers = [], tag
           // The stylesheet keeps the line breaks, so a markdown break would add a second one
           br: () => null,
           pre: CodeBlock,
-          p: ({ children }) => <p className='message-paragraph'>{highlight(children)}</p>
+          p: ({ children }) => <p className={paragraph}>{highlight(children)}</p>
         }}
         remarkPlugins={remarkPlugins}
         rehypePlugins={rehypePlugins}

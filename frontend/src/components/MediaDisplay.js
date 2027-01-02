@@ -67,14 +67,14 @@ function MediaDisplay ({
     }
   }, [file, filename])
 
-  // Use decrypted URLs if available, otherwise fall back to encrypted/external
+  // Nothing until it is decrypted, because the encrypted file shows as a broken image
   const fullMediaUrl = isExternalUrl
     ? getFullMediaUrl(mediaUrl)
-    : decryptedMediaUrl || getFullMediaUrl(mediaUrl)
+    : decryptedMediaUrl
   const fullThumbnailUrl =
     isExternalUrl || !thumbnailUrl
       ? getFullMediaUrl(thumbnailUrl) || fullMediaUrl
-      : decryptedThumbnailUrl || getFullMediaUrl(thumbnailUrl)
+      : decryptedThumbnailUrl
 
   if (isExternalUrl && !fullMediaUrl) return <><span>External media disabled</span>{time}</>
 
@@ -82,7 +82,7 @@ function MediaDisplay ({
     <span className='media-compressed' title='Compressed version of the original'>Compressed</span>
   )
 
-  const handleDownload = () => downloadFile(fullMediaUrl, filename)
+  const handleDownload = () => fullMediaUrl && downloadFile(fullMediaUrl, filename)
 
   if (mediaType === 'image' || mediaType === 'gif') {
     return (
@@ -100,6 +100,7 @@ function MediaDisplay ({
         })}
       >
         <img src={fullThumbnailUrl} alt='Image' />
+        {!fullThumbnailUrl && <span className='media-loading'>Photo</span>}
         {compressedBadge}
         {time}
       </div>

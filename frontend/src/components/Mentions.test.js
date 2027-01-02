@@ -1,4 +1,4 @@
-import { parseMentions } from './MentionUtils'
+import { isOneEmoji, parseMentions } from './MentionUtils'
 import { searchEmojis } from '../utils/emojiSearch'
 
 const users = [
@@ -20,6 +20,11 @@ test('@all tags every member and @here only those online', () => {
 test('words and email addresses are not tags', () => {
   expect(tagged('me@all.com @allow here all')).toEqual([])
   expect(parseMentions('@all', users).mentionedUserIds).toEqual([])
+})
+
+test('only a message of a single emoji shows it larger', () => {
+  for (const text of ['👍', '👍🏽 ', '❤️', '👨‍👩‍👧', '🇬🇷', '1️⃣', ':heart:', ':)']) expect(isOneEmoji(text), text).toBe(true)
+  for (const text of ['', undefined, '5', 'a', '👍👍', '🇬🇷🇮🇹', '👍 ok']) expect(isOneEmoji(text), text).toBe(false)
 })
 
 test('emojis are found by name first, then by description', () => {
