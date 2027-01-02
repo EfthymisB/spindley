@@ -42,6 +42,7 @@ import CallTimer from './CallTimer'
 import ConfirmModal from './ConfirmModal'
 import { useAloneTimeout } from '../utils/useAloneTimeout'
 import { useName } from '../utils/people'
+import { useCallLayout } from '../utils/useCallLayout'
 import { MAX_ZOOM, useZoomPan } from '../utils/useZoomPan'
 import './GroupVideoCall.css'
 
@@ -79,7 +80,7 @@ function GroupVideoCall ({ socket, username, userId, roomName, rooms, buttonSlot
   const [audioEnabled, setAudioEnabled] = useState(true)
   const [videoEnabled, setVideoEnabled] = useState(true)
   const [isVideoCall, setIsVideoCall] = useState(false)
-  // Open menu in the call: 'audio', 'video' (devices) or 'quality'
+  // Open menu in the call: 'audio', 'video' (devices) or 'settings'
   const [menu, setMenu] = useState(null)
   // People silenced on this device only
   const [mutedIds, setMutedIds] = useState([])
@@ -108,6 +109,12 @@ function GroupVideoCall ({ socket, username, userId, roomName, rooms, buttonSlot
   const peersRef = useRef({})
   const pipWindowRef = useRef(null)
   const dragStateRef = useRef({ isDragging: false, offsetX: 0, offsetY: 0 })
+  const layout = useCallLayout(
+    ['local', ...Object.keys(peers)],
+    [sharing && 'local', ...Object.keys(peers).filter(id => peers[id].sharing)].filter(Boolean),
+    // Dragging moves the minimized call itself while it is in the tab
+    { minimized: pipMode, movable: !pipMode || Boolean(ownWindow) }
+  )
   const speaking = useSpeaking(inCall ? localStreamRef.current : null, audioContextRef.current)
 
   // Auto-switch to PiP mode when room changes while in a call
@@ -338,6 +345,7 @@ function GroupVideoCall ({ socket, username, userId, roomName, rooms, buttonSlot
     setPipMode(false)
     setMenu(null)
     setMutedIds([])
+    layout.reset()
 
     // Notify server using the room where the call was started
     if (notify && socket.connected && activeRoomRef.current) {
@@ -707,9 +715,13 @@ function GroupVideoCall ({ socket, username, userId, roomName, rooms, buttonSlot
         {pipMode ? <Maximize2 size={20} /> : <Minimize2 size={20} />}
       </button>
 
-      <div className={`video-grid ${presenting ? 'presenting' : ''}`}>
+      <div
+        ref={layout.gridRef}
+        {...layout.handlers}
+        className={`video-grid ${presenting ? 'presenting' : ''} ${layout.canMove ? 'movable' : ''}`}
+      >
         {/* Local video */}
-        <div className={`video-container local ${mirrored ? 'mirrored' : ''} ${speaking ? 'speaking' : ''} ${sharing ? 'presenter' : ''} ${localWhole ? 'whole' : ''}`}>
+        <div {...layout.tile('local')} className={`video-container local ${mirrored ? 'mirrored' : ''} ${speaking ? 'speaking' : ''} ${sharing ? 'presenter' : ''} ${localWhole ? 'whole' : ''}`}>
           {isVideoCall ? (
             <>
               <video ref={localVideoRef} autoPlay muted playsInline />
@@ -733,6 +745,7 @@ function GroupVideoCall ({ socket, username, userId, roomName, rooms, buttonSlot
         {Object.entries(peers).map(([peerId, peerData]) => (
           <RemoteVideo
             key={peerId}
+            tile={layout.tile(peerId)}
             stream={peerData.stream}
             presenter={peerData.sharing}
             username={name(peerData.username)}
@@ -741,14 +754,22 @@ function GroupVideoCall ({ socket, username, userId, roomName, rooms, buttonSlot
             onToggleMuted={() => toggleMuted(peerId)}
           />
         ))}
+        {layout.landing && <div className='video-landing' style={layout.landing} />}
       </div>
 
       <div className='call-controls'>
-        {menu === 'quality' && (
+        {menu === 'settings' && (
           <CallMenu
             sections={[
+              {
+                title: 'Layout',
+                options: [
+                  { key: 'automatic', label: 'Automatic', active: !layout.arranged, choose: layout.reset },
+                  { key: 'manual', label: 'Manual (hold and drag to arrange)', active: layout.arranged, choose: layout.arrange }
+                ]
+              },
               // The camera is not sent while sharing
-              !sharing && {
+              isVideoCall && !sharing && {
                 title: 'Video quality',
                 options: Object.entries(VIDEO_QUALITY_PRESETS).map(([key, preset]) => ({
                   key,
@@ -835,18 +856,16 @@ function GroupVideoCall ({ socket, username, userId, roomName, rooms, buttonSlot
           </button>
         )}
 
-        {/* Quality settings during call */}
-        {isVideoCall && (
-          <button
-            className='control-btn quality-control-in-call'
-            onClick={() => toggleMenu('quality')}
-            disabled={switching}
-            aria-expanded={menu === 'quality'}
-            title='Change quality'
-          >
-            <Settings size={20} />
-          </button>
-        )}
+        {/* Layout and quality during call */}
+        <button
+          className='control-btn quality-control-in-call'
+          onClick={() => toggleMenu('settings')}
+          disabled={switching}
+          aria-expanded={menu === 'settings'}
+          title='Call settings'
+        >
+          <Settings size={20} />
+        </button>
 
         <button onClick={() => endCall()} className='end-call-btn'>
           <PhoneOff size={20} />
@@ -931,7 +950,7 @@ function FitButton ({ whole, onToggle }) {
   )
 }
 
-function RemoteVideo ({ stream, presenter, username, audioContext, muted, onToggleMuted }) {
+function RemoteVideo ({ tile, stream, presenter, username, audioContext, muted, onToggleMuted }) {
   const videoRef = useRef(null)
   const [whole, toggleWhole] = useWhole(presenter)
   const zoom = useZoomPan(Boolean(presenter && stream))
@@ -946,7 +965,7 @@ function RemoteVideo ({ stream, presenter, username, audioContext, muted, onTogg
 
   if (!stream) {
     return (
-      <div className='video-container remote loading'>
+      <div {...tile} className='video-container remote loading'>
         <div className='loading-indicator'>Connecting to {username}...</div>
       </div>
     )
@@ -957,6 +976,7 @@ function RemoteVideo ({ stream, presenter, username, audioContext, muted, onTogg
   return (
     <div
       ref={zoom.boxRef}
+      {...tile}
       {...zoom.handlers}
       className={`video-container remote ${hasVideo ? '' : 'audio-only'} ${speaking ? 'speaking' : ''} ${presenter ? 'presenter' : ''} ${zoom.scale > 1 ? 'zoomed' : ''} ${whole ? 'whole' : ''}`}
     >

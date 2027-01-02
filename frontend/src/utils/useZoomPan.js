@@ -55,7 +55,7 @@ export function useZoomPan (enabled) {
   const handlers = enabled
     ? {
         onPointerDown: event => {
-          if (event.target.closest('button')) return
+          if (event.target.closest('button, .video-label')) return
           event.currentTarget.setPointerCapture?.(event.pointerId)
           pointers.current.set(event.pointerId, { x: event.clientX, y: event.clientY })
         },

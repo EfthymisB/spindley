@@ -1,6 +1,14 @@
 roadmap:
   - date: "Jan 2 2027"
     items:
+      - feature: "**Arrange a call your way.** In the settings of a call choose **Manual**, then drag people beside, above or below each other, or onto each other to swap them. On phones, hold first. Only you see your layout."
+        completed: true
+        time: "16:38"
+        issue: 156
+      - feature: "**Calls fit the shape of their window.** In a tall window people are above each other, in a wide one side by side. Phones too, also when turned."
+        completed: true
+        time: "16:38"
+        issue: 155
       - feature: "**Every message shows its time**, at its lower right. On photos it is in the corner of the photo."
         completed: true
         time: "00:08"
