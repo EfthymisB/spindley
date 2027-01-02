@@ -17,11 +17,19 @@ roadmap:
         completed: true
         time: "00:08"
         issue: 148
+      - feature: "**A message with a single emoji** shows it larger."
+        completed: true
+        time: "16:50"
+        issue: 159
       - feature: "**The times in the list of chats** stay up to date while the app is open."
         completed: true
         time: "13:20"
         issue: 151
     bugfixes:
+      - bug: "**Replies to a photo** show the photo right away, instead of a broken image."
+        fixed: true
+        time: "16:50"
+        issue: 158
       - bug: "**Transparent pictures** no longer show black in the chat. Pictures sent before stay as they are."
         fixed: true
         time: "13:26"

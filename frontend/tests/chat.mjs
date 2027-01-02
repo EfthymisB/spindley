@@ -1160,6 +1160,16 @@ try {
       return [0.25, 0.75].map(x => context.getImageData(canvas.width * x, canvas.height / 2, 1, 1).data[3])
     }), [0, 255])
     console.log('Transparent picture stays transparent')
+    // A reply that arrives shows the photo it is about, and a single emoji is large
+    await rows(alice).last().hover()
+    await rows(alice).last().getByTitle('Message actions').click()
+    await rows(alice).last().getByRole('button', { name: 'Reply', exact: true }).click()
+    await field.fill('👍')
+    await field.press('Enter')
+    const reply = rows(bob).filter({ has: bob.locator('.one-emoji') }).last()
+    await reply.locator('.message-reply-to img[src^="blob:"]').waitFor()
+    assert.ok(await reply.locator('.one-emoji').evaluate(text => parseFloat(getComputedStyle(text).fontSize)) > 30)
+    console.log('Reply shows its photo, single emoji large')
   }
   const clip = await sample('video')
   await chooseFile(clip)

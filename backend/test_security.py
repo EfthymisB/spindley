@@ -171,6 +171,14 @@ async def albums(main, request, ta, tb, dm, dm_key):
     await slow(False)
     main.user_last_message_time.clear()
 
+    # A reply that arrives quotes the photo like one that is loaded, with where the photo is
+    with patch.object(main.sio, "emit", new_callable=AsyncMock) as emit:
+        await main.send_message("a", {"room": dm, "content": "opaque", "key_version": dm_key,
+                                      "reply_to_message_id": (await history())[-1]["id"]})
+        arrived = [c.args[1]["reply_to"] for c in emit.await_args_list if c.args[0] == "new_message"]
+    loaded = (await history())[-1]["reply_to"]
+    assert "media_thumbnail_url" in loaded and arrived and all(quote == loaded for quote in arrived)
+
 
 async def notification_buttons(main, request, ta, tb, dm, dm_key):
     """Bob answers, reads and mutes from a notification. A reply that fails leaves the message unread"""
